@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
 import BenchSelectModal from "./BenchSelectModal.jsx";
+import ResultModal from "./ResultModal.jsx";
 import "./BattleScreen.css";
 
 // 開発中、props が未定義でもクラッシュしないためのダミーフォールバック
@@ -90,6 +91,17 @@ const countAlive = (field, bench) => {
   return fieldAlive + bench.length;
 };
 
+// 残りHP合計を算出するヘルパー（Step 2-4b-3）：
+// 場の生存ポケモンの currentHp 合計と、控えに残っているポケモンの maxHp 合計を足し合わせる
+const calcTotalRemainingHp = (field, bench) => {
+  const fieldHp = field.reduce(
+    (sum, p) => sum + (p.isFainted ? 0 : Math.max(0, p.currentHp)),
+    0,
+  );
+  const benchHp = bench.reduce((sum, p) => sum + p.maxHp, 0);
+  return fieldHp + benchHp;
+};
+
 // ブラインド選択のターンフェーズ（Step 2-2）+ すばやさ判定結果（Step 2-3a）
 // + 攻撃実行・テスト終了（Step 2-3b）
 const PHASE_SELECT_P1 = "SELECT_P1";
@@ -102,6 +114,7 @@ const PHASE_REPLACE_P1 = "REPLACE_P1"; // P1の控え選択中（Step 2-4a-2）
 const PHASE_HANDOVER_REPLACE_P2 = "HANDOVER_REPLACE_P2"; // P2交代前のスマホ受け渡し（目隠し）画面（Step 2-4a-3）
 const PHASE_REPLACE_P2 = "REPLACE_P2"; // P2の控え選択中（Step 2-4a-3）
 const PHASE_TEST_END = "TEST_END";
+const PHASE_RESULT = "RESULT"; // 勝敗判定結果の表示（Step 2-4b-3）
 
 // すばやさ比較による先攻・後攻の決定（純粋関数：Step 2-3a）
 // 同速の場合はランダムで先攻を決め、isTie = true を返す。
@@ -150,6 +163,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const [turnOrder, setTurnOrder] = useState(null);
   // 攻撃実行・テスト終了フェーズのメッセージ（Step 2-3b）
   const [message, setMessage] = useState("");
+  // 勝敗判定結果（Step 2-4b-3：バトル終了時だけ保持）
+  const [battleResult, setBattleResult] = useState(null);
 
   // P1が選んだ：インデックス保存 → 即座に目隠し画面へ
   const selectP1 = (i) => {
@@ -246,6 +261,20 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setP1SelectedIndex(null);
     setP2SelectedIndex(null);
     setTurnOrder(null);
+
+    // バトル終了判定（Step 2-4b-3）：攻撃計算・疲労更新直後、P1交代チェックに入る直前
+    // ReactのState更新遅延を防ぐため、攻撃計算直後の最新配列（p1F/p2F）と現在の控え・ターンを使う
+    const p1AliveAfterAttack = countAlive(p1F, p1Bench);
+    const p2AliveAfterAttack = countAlive(p2F, p2Bench);
+    const isBattleOver =
+      p1AliveAfterAttack === 0 || p2AliveAfterAttack === 0 || turn >= MAX_TURNS;
+
+    if (isBattleOver) {
+      const result = judgeBattleResult(p1F, p1Bench, p2F, p2Bench);
+      setBattleResult(result);
+      setTurnPhase(PHASE_RESULT);
+      return; // 交代モーダルや次ターン遷移には進まず、ここで終了する
+    }
 
     // P1交代チェック（Step 2-4a-2）：攻撃計算直後の最新状態（p1F）で判定する
     if (p1F.some((p) => p.isFainted) && p1Bench.length > 0) {
@@ -377,6 +406,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setP2SelectedIndex(null);
     setTurnOrder(null);
     setTurnPhase(PHASE_SELECT_P1);
+    setBattleResult(null); // リザルト画面を閉じる（Step 2-4b-3）
   };
 
   const p1Selected = p1SelectedIndex !== null ? p1Field[p1SelectedIndex] : null;
@@ -390,6 +420,43 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   // KO数（倒した数）：現在と初期の生存ポケモン数の差分（Step 2-4b-2：導出状態）
   const p1KoCount = Math.max(0, p2InitialTotal - countAlive(p2Field, p2Bench));
   const p2KoCount = Math.max(0, p1InitialTotal - countAlive(p1Field, p1Bench));
+
+  // 勝敗判定（純粋関数：Step 2-4b-3）：
+  // 最新フィールド・控えを受け取り、優先順位（KO数 → 残りHP合計 → 引き分け）で勝敗オブジェクトを返す
+  const judgeBattleResult = (p1Field, p1Bench, p2Field, p2Bench) => {
+    const p1Alive = countAlive(p1Field, p1Bench);
+    const p2Alive = countAlive(p2Field, p2Bench);
+    const p1Ko = Math.max(0, p2InitialTotal - p2Alive);
+    const p2Ko = Math.max(0, p1InitialTotal - p1Alive);
+    const p1RemainingHp = calcTotalRemainingHp(p1Field, p1Bench);
+    const p2RemainingHp = calcTotalRemainingHp(p2Field, p2Bench);
+
+    let winner;
+    let reason;
+    // 第1基準（KO数）
+    if (p1Ko > p2Ko) {
+      winner = "P1";
+      reason =
+        p2Alive === 0 ? "あいてを ぜんめつさせて しょうり！" : "たおした かずで しょうり！";
+    } else if (p2Ko > p1Ko) {
+      winner = "P2";
+      reason =
+        p1Alive === 0 ? "あいてを ぜんめつさせて しょうり！" : "たおした かずで しょうり！";
+    } else if (p1RemainingHp > p2RemainingHp) {
+      // 第2基準（KO数が同点 → 残りHP合計）
+      winner = "P1";
+      reason = "のこりHP ごうけいで はんていがち！";
+    } else if (p2RemainingHp > p1RemainingHp) {
+      winner = "P2";
+      reason = "のこりHP ごうけいで はんていがち！";
+    } else {
+      // 第3基準（KO数も残りHP合計も同点）
+      winner = "DRAW";
+      reason = "たおした かずも HPも おなじ！";
+    }
+
+    return { winner, reason, p1Ko, p2Ko, p1RemainingHp, p2RemainingHp };
+  };
 
   // メッセージウィンドウのテキスト（フェーズごとに切替）
   let displayMessage;
@@ -700,6 +767,19 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         playerLabel="P2"
         benchPokemons={p2Bench}
         onSelect={handleSelectP2Bench}
+      />
+
+      {/* ⑧ リザルトモーダル（Step 2-4b-3：6ターン終了または全滅時の勝敗表示） */}
+      <ResultModal
+        isOpen={turnPhase === PHASE_RESULT && battleResult !== null}
+        winner={battleResult?.winner ?? "DRAW"}
+        reason={battleResult?.reason ?? ""}
+        p1Ko={battleResult?.p1Ko ?? 0}
+        p2Ko={battleResult?.p2Ko ?? 0}
+        p1RemainingHp={battleResult?.p1RemainingHp ?? 0}
+        p2RemainingHp={battleResult?.p2RemainingHp ?? 0}
+        onRematch={resetAll}
+        onReturnTitle={onBack}
       />
     </div>
   );
