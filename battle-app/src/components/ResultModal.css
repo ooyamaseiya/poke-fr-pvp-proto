@@ -1,0 +1,164 @@
+/* ===== リザルト画面モーダル（Step 2-4b-1）===== */
+/* 金銀風：DotGothic16 / #F8F8F8背景＋太め黒枠＋二重枠 / スマホ縦画面 */
+
+/* オーレイ（背景）：画面全体を覆う */
+.result-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.7);
+}
+
+/* モーダル本体（金銀風ウィンドウ） */
+.result-modal-window {
+  width: 90%;
+  max-width: 380px;
+  background: #F8F8F8;
+  color: #181818;
+  font-family: "DotGothic16", "Dot Gothic 16", monospace, sans-serif;
+  border: 4px solid #181818;
+  /* 金銀風二重枠：外側4px黒 → 白2px → 内側黒2px */
+  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #181818;
+  padding: 16px;
+  user-select: none;
+}
+
+/* ヘッダー（winner でアクセントカラーを切り替え） */
+.result-modal-header {
+  background: #fff;
+  border-bottom: 3px solid #181818;
+  padding: 10px 8px 8px;
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+/* P1：青 */
+.result-modal-header-p1 {
+  background: #2860D8;
+  color: #fff;
+}
+
+/* P2：赤 */
+.result-modal-header-p2 {
+  background: #D82828;
+  color: #fff;
+}
+
+/* DRAW：ニュートラルグレー */
+.result-modal-header-draw {
+  background: #585858;
+  color: #fff;
+}
+
+.result-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  line-height: 1.4;
+}
+
+.result-modal-reason {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1.3;
+}
+
+/* スコア詳細ボックス（金銀風の内枠） */
+.result-modal-score {
+  background: #fff;
+  border: 3px solid #181818;
+  box-shadow: 2px 2px 0 #181818;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.result-modal-score-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.result-modal-score-label {
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.result-modal-score-values {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.result-modal-score-vs {
+  font-size: 11px;
+  font-weight: bold;
+}
+
+/* P1側：青 */
+.result-modal-score-value-p1 {
+  color: #2860D8;
+}
+
+/* P2側：赤 */
+.result-modal-score-value-p2 {
+  color: #D82828;
+}
+
+/* アクションボタンエリア（下部：縦並び） */
+.result-modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.result-modal-button {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  background: #fff;
+  color: #181818;
+  border: 3px solid #181818;
+  box-shadow: 2px 2px 0 #181818;
+  padding: 10px 8px;
+  cursor: pointer;
+}
+
+.result-modal-button:hover {
+  background: #e8e8e8;
+}
+
+/* アクティブ：枠色・背景の変化＋金銀風押し込み */
+.result-modal-button:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 #181818;
+  background: #ffe13b;
+}
+
+/* メインボタン：青 */
+.result-modal-button-main {
+  background: #2860D8;
+  color: #fff;
+}
+
+.result-modal-button-main:hover {
+  background: #1e4cc0;
+}
+
+/* サブボタン */
+.result-modal-button-sub {
+  background: #fff;
+  color: #181818;
+}
