@@ -81,6 +81,15 @@ export function updateFatigue(field, attacked) {
 // 待機関数（非同期フェーズの自動進行用）
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// 最大ターン数（Step 2-4b-2）
+const MAX_TURNS = 6;
+
+// 生存ポケモン数を数えるヘルパー（Step 2-4b-2：KO数の算出用）
+const countAlive = (field, bench) => {
+  const fieldAlive = field.filter((p) => !p.isFainted).length;
+  return fieldAlive + bench.length;
+};
+
 // ブラインド選択のターンフェーズ（Step 2-2）+ すばやさ判定結果（Step 2-3a）
 // + 攻撃実行・テスト終了（Step 2-3b）
 const PHASE_SELECT_P1 = "SELECT_P1";
@@ -133,6 +142,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   // P2の控え（p2Teamの後半3体：Step 2-4a-3）
   const [p2Bench, setP2Bench] = useState(() => (p2Team || []).slice(3, 6));
   const [turnPhase, setTurnPhase] = useState(PHASE_SELECT_P1);
+  // 現在ターン数（Step 2-4b-2：1ターン完了時に+1）
+  const [turn, setTurn] = useState(1);
   const [p1SelectedIndex, setP1SelectedIndex] = useState(null);
   const [p2SelectedIndex, setP2SelectedIndex] = useState(null);
   // 先攻・後攻の判定結果（Step 2-3a：P2選択後に決定）
@@ -264,6 +275,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       return;
     }
     // それ以外：選択状態は既にリセット済み、次のターンへ
+    // （交代あり・なしいずれのルートもここで収束するため、ここで1回だけ+1）
+    setTurn((prev) => prev + 1);
     setTurnPhase(PHASE_SELECT_P1);
   };
 
@@ -359,6 +372,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setP2Field(makeField(p2));
     setP1Bench((p1Team || []).slice(3, 6));
     setP2Bench((p2Team || []).slice(3, 6));
+    setTurn(1); // KO数はフィールド/控えが初期化されるため自動で 0-0 に戻る
     setP1SelectedIndex(null);
     setP2SelectedIndex(null);
     setTurnOrder(null);
@@ -367,6 +381,15 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
 
   const p1Selected = p1SelectedIndex !== null ? p1Field[p1SelectedIndex] : null;
   const p2Selected = p2SelectedIndex !== null ? p2Field[p2SelectedIndex] : null;
+
+  // 初期チーム総数（フィールド3 + 控え3、初期化時の長さと同じ値。
+  // フォールバック時でもズレないよう、初期化と同一式で取得）
+  const p1InitialTotal = p1.length + (p1Team || []).slice(3, 6).length;
+  const p2InitialTotal = p2.length + (p2Team || []).slice(3, 6).length;
+
+  // KO数（倒した数）：現在と初期の生存ポケモン数の差分（Step 2-4b-2：導出状態）
+  const p1KoCount = Math.max(0, p2InitialTotal - countAlive(p2Field, p2Bench));
+  const p2KoCount = Math.max(0, p1InitialTotal - countAlive(p1Field, p1Bench));
 
   // メッセージウィンドウのテキスト（フェーズごとに切替）
   let displayMessage;
@@ -403,9 +426,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     <div className="battle-screen">
       {/* ① ヘッダーバー */}
       <header className="battle-header">
-        <span className="battle-turn">TURN 1/6</span>
+        <span className="battle-turn">TURN {turn}/{MAX_TURNS}</span>
         <div className="battle-header-right">
-          <span className="battle-score">P1 0 - 0 P2</span>
+          <span className="battle-score">P1 {p1KoCount} - {p2KoCount} P2</span>
           <span className="battle-bench-count" title="P1の控え残数">
             P1ひかえ: {p1Bench.length}
           </span>
