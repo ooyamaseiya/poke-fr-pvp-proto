@@ -13,5 +13,12 @@ export default defineConfig({
   // IPv4/IPv6/外部IP すべてにbindし、ブラウザから必ずアクセスできるようにする。
   server: {
     host: true,
+    // /api を認識サーバー（Express）へプロキシ（Step B-4-2）
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3001',
+        changeOrigin: true,
+      },
+    },
   },
 });
