@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { POKEMON_MASTER, TEAM_SIZE, LEAD_COUNT } from "../data/pokemonMaster.js";
+import CameraScanModal from "./CameraScanModal.jsx";
+import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js";
+import { recognizePickImage } from "../utils/pickApi.js";
 
 // 6体エントリー画面（P1 / P2 共用）
 // 将来、ステップB（カメラOCR読み取り）に差し替えやすいよう独立コンポーネント。
@@ -10,6 +13,13 @@ export default function EntryScreen({
   onConfirm,
 }) {
   const [team, setTeam] = useState(selected);
+
+  // カメラスキャン関連State（Step B-3）
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [scanStatusMessage, setScanStatusMessage] = useState("");
+  const [isModelReady, setIsModelReady] = useState(false);
+  const [entryNotice, setEntryNotice] = useState("");
 
   const isComplete = team.length === TEAM_SIZE;
 
@@ -26,6 +36,82 @@ export default function EntryScreen({
     setTeam(shuffled.slice(0, TEAM_SIZE));
   };
 
+  // ===== カメラスキャン関連（Step B-3） =====
+
+  // 「📷 ピックを スキャン」ボタン押下：モーダルを開き、ONNXモデルを読み込む
+  const handleOpenCamera = async () => {
+    setScanStatusMessage("モデルを じゅんびちゅう...");
+    setIsCameraOpen(true);
+    try {
+      await loadPickDetectorModel();
+      setIsModelReady(true);
+      setScanStatusMessage(""); // モダル標準の案内メッセージに戻す
+    } catch (err) {
+      console.error("ONNXモデルの読み込みが失敗しました", err);
+      setIsModelReady(false);
+      setScanStatusMessage("じどうけんしゅつ オフ。しゅどうボタンで とってね！");
+    }
+  };
+
+  // 定期フレームでのONNX自動検出（canvas224：224×224に描画済み）
+  const handleCameraFrame = async (canvas224) => {
+    try {
+      return await detectPickBack(canvas224);
+    } catch (err) {
+      console.error(err);
+      return false; // 例外でも画面を止めない
+    }
+  };
+
+  // 手動・自動キャプチャ時のサーバー送信 → チーム登録
+  const handleCameraCapture = async (highResDataUrl) => {
+    if (isSubmitting) return; // 多重送信防止
+    setIsSubmitting(true);
+    setScanStatusMessage("ピックを にんしき ちゅう...");
+
+    try {
+      const result = await recognizePickImage(highResDataUrl);
+
+      // アプリ内マスターデータとの照合（id → name の優先順）
+      const matchedPokemon =
+        POKEMON_MASTER.find(
+          (p) => String(result.pokemonId) === String(p.id)
+        ) ??
+        POKEMON_MASTER.find((p) => result.name === p.name);
+
+      if (!matchedPokemon) {
+        setScanStatusMessage(
+          "ポケモンが みつかりませんでした。もういちど ためしてね！"
+        );
+        return; // モダルは開いたまま
+      }
+
+      // 既存の手動選択と同じルール（6体枠の上限）に従う
+      if (team.length >= TEAM_SIZE) {
+        setScanStatusMessage("すでに えらばれている ポケモンだよ！");
+        return;
+      }
+
+      // 登録成功：手動選択と同じロジックでチーム配列に追加
+      setTeam((t) => (t.length < TEAM_SIZE ? [...t, matchedPokemon] : t));
+      setEntryNotice(`${matchedPokemon.name} を スキャンで とうろくした！`);
+      // 1体登録ごとにモーダルを閉じ、プレイヤーが枠を確認して次へ進む安全設計
+      setIsCameraOpen(false);
+    } catch (err) {
+      console.error(err);
+      setScanStatusMessage("つうしんエラー。もういちど ためしてね！");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // モダルを閉じる
+  const handleCloseCamera = () => {
+    setIsCameraOpen(false);
+    setIsSubmitting(false);
+    setScanStatusMessage("");
+  };
+
   return (
     <div className="window">
       <div className="window-title">
@@ -34,6 +120,20 @@ export default function EntryScreen({
       <p className="window-subtitle">
         ポケモンのカードをタップして追加する（重複もOK）
       </p>
+
+      {entryNotice && <p className="entry-notice">{entryNotice}</p>}
+
+      {/* 上部：カメラスキャンボタン（6体未満のみ有効） */}
+      <div className="scan-bar">
+        <button
+          className="btn btn-scan"
+          onClick={handleOpenCamera}
+          disabled={isComplete}
+          aria-label="カメラでピックをスキャン"
+        >
+          📷 ピックを スキャン
+        </button>
+      </div>
 
       {/* 上部：選出スロット（6枠） */}
       <div className="slot-grid">
@@ -104,6 +204,16 @@ export default function EntryScreen({
           これで けつい！
         </button>
       </div>
+
+      {/* カメラスキャンモーダル（Step B-3） */}
+      <CameraScanModal
+        isOpen={isCameraOpen}
+        isSubmitting={isSubmitting}
+        statusMessage={scanStatusMessage}
+        onFrame={isModelReady ? handleCameraFrame : undefined}
+        onCapture={handleCameraCapture}
+        onClose={handleCloseCamera}
+      />
     </div>
   );
 }

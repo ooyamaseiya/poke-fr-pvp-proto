@@ -228,6 +228,30 @@ img {
   gap: 8px;
 }
 
+/* カメラでスキャンボタン（Step B-3） */
+.scan-bar {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.btn-scan {
+  background: #ffd93b;
+}
+
+/* スキャン登録通知（Step B-3） */
+.entry-notice {
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  color: var(--ink);
+  background: #ffe9a3;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 4px 8px;
+  margin: 0 0 12px;
+}
+
 /* ===== 中継画面 ===== */
 .handover-message {
   font-size: 20px;
