@@ -1,14 +1,64 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./CameraScanModal.css";
 
-// カメラ撮影モーダル（Step B-1：独立UIコンポーネント）
+// カメラ撮影モーダル（Step B-1 / B-2：独立UIコンポーネント）
 // 背面カメラ（優先）を起動して映像を表示し、定期フレームを外部判定関数
 // onFrame(canvas) に渡す。ピックのうらめんを検出（連続2回）したら
 // 自動でキャプチャし、JPEG Data URL を onCapture に返す。
-// ONNX推論・サーバー送信は親コンポーネント側の責任（Step B-2）。
+//
+// クロップ仕様（Step B-2）：
+//   - 推論用   ：ガイド枠領域を 224×224 にスケーリングして描画（ONNX推論用）
+//   - 送信用   ：元カメラ映像解像度（sw × sh）のままガイド枠領域を切り抜く
+// ONNX推論・サーバー送信の呼び出し自体は親コンポーネント側の責任（Step B-2）。
+
 const FRAME_INTERVAL_MS = 250; // 定期フレーム取得間隔（ms）
 const DETECTION_CONFIRM_COUNT = 2; // 連続検出回数（誤検知・ブレ防止）
-const MAX_SIDE = 640; // キャプチャ画像の長辺最大ピクセル
+const INFERENCE_SIZE = 224; // 推論用 canvas のサイズ（モデル入力の解像度）
+const GUIDE_WIDTH_RATIO = 0.55; // ガイド枠の幅（ビューファインダーに対する比例）
+const GUIDE_HEIGHT_RATIO = 0.75; // ガイド枠の高さ（ビューファインダーに対する比例）
+// CSS（CameraScanModal.css の .camera-scan-modal-guide）の width: 55%; height: 75% と一致
+
+/**
+ * object-fit: cover によるトリミングを考慮し、見た目のガイド枠（中央・幅55%×高さ75%）に
+ * 対応する元カメラ映像（videoWidth × videoHeight）上の矩形 (sx, sy, sw, sh) を算出する。
+ */
+function getGuideCropRect(
+  videoEl,
+  guideWidthRatio = GUIDE_WIDTH_RATIO,
+  guideHeightRatio = GUIDE_HEIGHT_RATIO,
+) {
+  const vw = videoEl.videoWidth;
+  const vh = videoEl.videoHeight;
+  const cw = videoEl.clientWidth;
+  const ch = videoEl.clientHeight;
+
+  const videoAspect = vw / vh;
+  const containerAspect = cw / ch;
+
+  // object-fit: cover で実際に画面に見えている元映像の範囲
+  let visibleW = vw;
+  let visibleH = vh;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  if (videoAspect > containerAspect) {
+    // 映像の方が横長 → 左右がトリミングされている
+    visibleW = vh * containerAspect;
+    offsetX = (vw - visibleW) / 2;
+  } else {
+    // 映像の方が縦長 → 上下がトリミングされている
+    visibleH = vw / containerAspect;
+    offsetY = (vh - visibleH) / 2;
+  }
+
+  // 見えている範囲の中央（guideWidthRatio × guideHeightRatio）を切り出す
+  const sw = Math.round(visibleW * guideWidthRatio);
+  const sh = Math.round(visibleH * guideHeightRatio);
+  const sx = Math.round(offsetX + (visibleW - sw) / 2);
+  const sy = Math.round(offsetY + (visibleH - sh) / 2);
+
+  return { sx, sy, sw, sh };
+}
 
 export default function CameraScanModal({
   isOpen,
@@ -19,7 +69,8 @@ export default function CameraScanModal({
   statusMessage,
 }) {
   const videoRef = useRef(null);
-  const canvasRef = useRef(null);
+  const inferenceCanvasRef = useRef(null); // 推論用 canvas（固定 224×224）
+  const captureCanvasRef = useRef(null); // 送信用 canvas（元映像解像度 sw × sh）
   const streamRef = useRef(null);
   const timerRef = useRef(null);
   const captureLockRef = useRef(false);
@@ -35,7 +86,7 @@ export default function CameraScanModal({
   onFrameRef.current = onFrame;
   onCaptureRef.current = onCapture;
 
-  // カメラの起動（isOpen: true）と安全な停止（isOpen: false / アンマウント）
+  // カメラの起動（isOpen: true）と安全な停止（isOpen: false / アンマント）
   useEffect(() => {
     if (!isOpen) return undefined;
 
@@ -85,10 +136,11 @@ export default function CameraScanModal({
     }
   }, [isOpen]);
 
-  // 現在の映像フレームを非表示の canvas に描画（長辺最大640px・アスペクト比維持）
-  const drawVideoToCanvas = useCallback(() => {
+  // 推論用 canvas にガイド枠領域を 224×224 にスケーリングして描画
+  // 映像が未準備なら false を返す
+  const drawInferenceFrame = useCallback(() => {
     const video = videoRef.current;
-    const canvas = canvasRef.current;
+    const canvas = inferenceCanvasRef.current;
     if (
       !video ||
       !canvas ||
@@ -98,23 +150,41 @@ export default function CameraScanModal({
       return false;
     }
 
-    const { videoWidth: width, videoHeight: height } = video;
-    let drawWidth = width;
-    let drawHeight = height;
-    if (width >= height) {
-      drawWidth = MAX_SIDE;
-      drawHeight = Math.round((MAX_SIDE / width) * height);
-    } else {
-      drawHeight = MAX_SIDE;
-      drawWidth = Math.round((MAX_SIDE / height) * width);
-    }
+    const { sx, sy, sw, sh } = getGuideCropRect(video);
+    if (sw <= 0 || sh <= 0) return false;
 
-    canvas.width = drawWidth;
-    canvas.height = drawHeight;
+    canvas.width = INFERENCE_SIZE;
+    canvas.height = INFERENCE_SIZE;
     const ctx = canvas.getContext("2d");
     if (!ctx) return false;
-    ctx.drawImage(video, 0, 0, drawWidth, drawHeight);
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, INFERENCE_SIZE, INFERENCE_SIZE);
     return true;
+  }, []);
+
+  // 高解像度送信用：送信用 canvas を sw × sh（元映像解像度）に設定し、
+  // ガイド枠領域をそのまま切り抜いて JPEG Data URL を onCapture に返す
+  const captureHighRes = useCallback(() => {
+    const video = videoRef.current;
+    const canvas = captureCanvasRef.current;
+    if (
+      !video ||
+      !canvas ||
+      video.videoWidth === 0 ||
+      video.videoHeight === 0
+    ) {
+      return;
+    }
+
+    const { sx, sy, sw, sh } = getGuideCropRect(video);
+    if (sw <= 0 || sh <= 0) return;
+
+    canvas.width = sw;
+    canvas.height = sh;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+
+    onCaptureRef.current?.(canvas.toDataURL("image/jpeg", 0.92));
   }, []);
 
   // 定期フレーム取得と自動キャプチャ（onFrame が渡された場合のみ有効）
@@ -124,11 +194,14 @@ export default function CameraScanModal({
     let active = true;
     const tick = async () => {
       if (!active) return;
-      if (!drawVideoToCanvas()) return; // 映像未準備ならスキップ
+      if (!drawInferenceFrame()) return; // 映像未準備ならスキップ
 
       let detected = false;
       try {
-        detected = await onFrameRef.current(canvasRef.current);
+        const result = await onFrameRef.current(inferenceCanvasRef.current);
+        // onFrame の戻り値は boolean または { isDetected: boolean, score?: number } の両方に対応
+        detected =
+          typeof result === "boolean" ? result : !!result?.isDetected;
       } catch (err) {
         detected = false; // 判定関数が例外を投げても画面がクラッシュしない
       }
@@ -138,14 +211,11 @@ export default function CameraScanModal({
         detectCountRef.current += 1;
         setDetectState("DETECTED");
         if (detectCountRef.current >= DETECTION_CONFIRM_COUNT) {
-          // 2回連続で検出された：その時点のフレームを自動キャプチャ
+          // 2回連続で検出された：その時点のフレームを自動キャプチャ（高解像度）
           detectCountRef.current = 0;
           if (captureLockRef.current) return; // 多重送信防止（ロック中）
           captureLockRef.current = true;
-          const canvas = canvasRef.current;
-          if (canvas) {
-            onCaptureRef.current?.(canvas.toDataURL("image/jpeg", 0.85));
-          }
+          captureHighRes();
           // ロックは onFrame が false を返す（検出状態がリセットされる）時点まで保持
         }
       } else {
@@ -167,16 +237,13 @@ export default function CameraScanModal({
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = null;
     };
-  }, [isOpen, onFrame, isSubmitting, drawVideoToCanvas]);
+  }, [isOpen, onFrame, isSubmitting, drawInferenceFrame, captureHighRes]);
 
-  // 手動キャプチャ（ボタン押下）
+  // 手動キャプチャ（ボタン押下）：高解像度クロップを送信用画像にする
   const handleManualCapture = () => {
     if (captureLockRef.current || isSubmitting) return;
-    if (!drawVideoToCanvas()) return;
-    const canvas = canvasRef.current;
-    if (canvas) {
-      onCaptureRef.current?.(canvas.toDataURL("image/jpeg", 0.85));
-    }
+    if (!drawInferenceFrame()) return; // 映像未準備なら無視
+    captureHighRes();
   };
 
   if (!isOpen) return null;
@@ -247,9 +314,15 @@ export default function CameraScanModal({
           </button>
         </div>
 
-        {/* 撮影用（非表示）キャンバス */}
+        {/* 推論用 canvas（非表示・固定 224×224） */}
         <canvas
-          ref={canvasRef}
+          ref={inferenceCanvasRef}
+          className="camera-scan-modal-canvas"
+          aria-hidden="true"
+        />
+        {/* 高解像度送信用 canvas（非表示・元映像解像度 sw × sh） */}
+        <canvas
+          ref={captureCanvasRef}
           className="camera-scan-modal-canvas"
           aria-hidden="true"
         />
