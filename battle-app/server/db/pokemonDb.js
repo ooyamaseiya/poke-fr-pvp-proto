@@ -207,3 +207,168 @@ export function estimatePokemonFromDb({ rawName, hp }) {
   if (best && best.confidence >= 0.45) return best;
   return null;
 }
+
+/**
+ * OCR 複合ファジー検索用正規化ヘルパー。
+ * null/undefined は ''、NFKC 正規化、空白・記号（・・ー以外）を除去、
+ * ひらがなを全角カタカナへ統一、小書き文字を大文字へ寄せる
+ * （例：ァィゥェォッャュョ → アイウエオツヤユヨ）ことで
+ * 「トゲチツク」と「トゲチック」のような 1 文字の誤読を吸収する。
+ */
+export function normalizeForMatch(str) {
+  if (str === null || str === undefined) return '';
+  let s = String(str).normalize('NFKC');
+  // 空白・記号・改行を除去（・ と ー のみ保持）
+  s = s.replace(/[\s\p{P}\p{S}]/gu, (ch) =>
+    ch === '・' || ch === 'ー' ? ch : '',
+  );
+  // ひらがな（\u3041-\u3096）を全角カタカナへ（\u30A2-\u30F6。オフセット +0x60）
+  s = s.replace(/[\u3041-\u3096]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) + 0x60),
+  );
+  // 小書きカタカナを通常カタカナへ寄せる（濁点・促音の揺れ吸収）
+  const smallKanaMap = {
+    '\u30A1': '\u30A2',
+    '\u30A3': '\u30A4',
+    '\u30A5': '\u30A6',
+    '\u30A7': '\u30A8',
+    '\u30A9': '\u30AA',
+    '\u30C3': '\u30C4',
+    '\u30C5': '\u30C6',
+    '\u30E3': '\u30E4',
+    '\u30E5': '\u30E6',
+    '\u30E7': '\u30E8',
+    '\u30EE': '\u30EF',
+    '\u30FA': '\u30B9',
+    '\u30FD': '\u30C4',
+    '\u30FE': '\u30C4',
+    '\u30FF': '\u30EF',
+  };
+  s = s.replace(/[\u30A1-\u30F6]/g, (ch) => smallKanaMap[ch] ?? ch);
+  return s;
+}
+
+/**
+ * OCR テキスト群から数値候補（2〜3桁、20 <= num <= 500）を重複除去して抽出する。
+ * 文字列配列 / { text, score?, box? } オブジェクト配列の混在に対応する。
+ */
+export function extractNumberCandidates(texts) {
+  if (!Array.isArray(texts)) return [];
+  const candidates = new Set();
+  for (const item of texts) {
+    const raw =
+      typeof item === 'string'
+        ? item
+        : item && typeof item.text === 'string'
+          ? item.text
+          : '';
+    const matches = raw.match(/\d{2,3}/g) || [];
+    for (const m of matches) {
+      const num = Number(m);
+      if (num >= 20 && num <= 500) candidates.add(num);
+    }
+  }
+  return [...candidates];
+}
+
+/**
+ * 2文字列の類似度（0.0〜1.0）。normalizeForMatch で正規化してから比較する。
+ * 片方が空（または OCR 側が 1 文字のみ）の場合は 0。
+ * 完全一致: 1.0 / 部分一致: 0.75 + 0.25 * 長さ比 / その他: レーベンシュタイン距離ベース。
+ */
+export function calcTextSimilarity(ocrText, targetText) {
+  const a = normalizeForMatch(ocrText);
+  const b = normalizeForMatch(targetText);
+  if (a === '' || b === '' || a.length === 1) return 0;
+  if (a === b) return 1.0;
+  if (a.includes(b) || b.includes(a)) {
+    const ratio = Math.min(a.length, b.length) / Math.max(a.length, b.length);
+    return 0.75 + 0.25 * ratio;
+  }
+  const dist = levenshteinDistance(a, b);
+  return Math.max(0, 1 - dist / Math.max(a.length, b.length));
+}
+
+/**
+ * Python OCR サーバーの texts 配列（名前・技名・HP 数値・ノイズ混じり）を受け取り、
+ * 「ポケモン名＋技名＋HP（数値）」の複合ファジー検索で
+ * 最も確度の高いポケモンを特定する。
+ *
+ * @param {Array<string|{text: string, score?: number, box?: any}>} texts
+ * @param {{threshold?: number}} [options]
+ * @returns {null | {pokemon: object, confidence: number, matchedDetails: object}}
+ */
+export function estimatePokemonFromOcrTexts(texts, options = {}) {
+  if (!Array.isArray(texts) || texts.length === 0) return null;
+
+  const pokemons = getAllPokemons();
+  const numberCandidates = extractNumberCandidates(texts);
+
+  // OCR テキスト候補（正規化・空文字除外）を作成。score は未指定なら 1.0。
+  const textItems = [];
+  for (const item of texts) {
+    const raw =
+      typeof item === 'string'
+        ? item
+        : item && typeof item.text === 'string'
+          ? item.text
+          : '';
+    const norm = normalizeForMatch(raw);
+    if (norm === '') continue;
+    const score =
+      item && typeof item.score === 'number' && !Number.isNaN(item.score)
+        ? item.score
+        : 1.0;
+    textItems.push({ text: norm, score });
+  }
+
+  const threshold = options.threshold ?? 0.45;
+
+  let best = null;
+  for (const p of pokemons) {
+    // A. 名前スコア（重み 0.55）
+    let bestNameSim = 0;
+    for (const t of textItems) {
+      const sim = calcTextSimilarity(t.text, p.name);
+      if (sim > bestNameSim) bestNameSim = sim;
+    }
+    const nameScore = bestNameSim * 0.55;
+
+    // B. 技名スコア（重み 0.25）
+    let moveScore = 0;
+    if (p.moveName) {
+      let bestMoveSim = 0;
+      for (const t of textItems) {
+        const sim = calcTextSimilarity(t.text, p.moveName);
+        if (sim > bestMoveSim) bestMoveSim = sim;
+      }
+      moveScore = bestMoveSim * 0.25;
+    }
+
+    // C. HP スコア（重み 0.20）
+    let hpScore = 0;
+    if (numberCandidates.includes(p.maxHp)) {
+      hpScore = 0.2;
+    } else if (numberCandidates.some((n) => Math.abs(n - p.maxHp) <= 10)) {
+      hpScore = 0.08;
+    }
+
+    const confidence = Number(Math.min(1, nameScore + moveScore + hpScore).toFixed(3));
+    if (best === null || confidence > best.confidence) {
+      best = { pokemon: p, confidence, nameScore, moveScore, hpScore };
+    }
+  }
+
+  if (!best || best.confidence < threshold) return null;
+
+  return {
+    pokemon: best.pokemon,
+    confidence: best.confidence,
+    matchedDetails: {
+      nameScore: Number(best.nameScore.toFixed(3)),
+      moveScore: Number(best.moveScore.toFixed(3)),
+      hpScore: Number(best.hpScore.toFixed(3)),
+      numberCandidates,
+    },
+  };
+}
