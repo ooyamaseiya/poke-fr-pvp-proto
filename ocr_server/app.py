@@ -8,8 +8,9 @@ Pipeline:
   Stage 2: RapidOCR (Japanese) -> extract text from upright image
 
 Endpoints:
-  GET  /health  -> { "status": "ok", "orient_model_loaded": bool }
-  POST /extract -> { "orientation": {...}, "texts": [...] }
+  GET  /health      -> { "status": "ok", "orient_model_loaded": bool }
+  POST /extract     -> { "orientation": {...}, "texts": [...] }
+  POST /ocr-upright -> { "texts": [...] }   (upright image only, no orientation model needed)
 
 Run:
   uvicorn ocr_server.app:app --host 127.0.0.1 --port 8001
@@ -293,6 +294,30 @@ async def extract(image: UploadFile = File(...)):
         },
         "texts": texts,
     }
+
+
+@app.post("/ocr-upright")
+async def ocr_upright(image: UploadFile = File(...)):
+    """Accept a multipart/form-data upload with an `image` field.
+
+    Runs OCR on an already-upright image only (orientation model NOT required).
+    Returns a list of {text, score, box} entries as JSON.
+    """
+    # --- Decode image ---
+    data = await image.read()
+    bgr_img = decode_image(data)
+    if bgr_img is None:
+        return JSONResponse(status_code=400, content={"detail": "Failed to decode image"})
+
+    # --- OCR only (Stage 1 orientation is skipped) ---
+    if ocr_engine is None:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "OCR engine not loaded"},
+        )
+
+    texts = run_ocr(bgr_img)
+    return {"texts": texts}
 
 
 if __name__ == "__main__":

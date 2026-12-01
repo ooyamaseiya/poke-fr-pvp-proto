@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>フレンダピック DB 管理者コンソール</title>
+  <style>
+    /* ===== 既存アプリ（レトロ金銀風）のデザイントークンを踏襲 ===== */
+    :root {
+      --bg: #f8f8f8;
+      --ink: #181818;
+      --p1: #2860d8;   /* 青 */
+      --p2: #d82828;   /* 赤 */
+      --ok: #1f7a1f;
+      --ok-bg: #e2f3e2;
+      --err: #c02020;
+      --err-bg: #fde2e2;
+      --shadow: 4px 4px 0 rgba(24, 24, 24, 0.22);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Hiragino Sans",
+        "Meiryo", "Yu Gothic", system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .admin-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 18px 16px 40px;
+    }
+
+    /* ===== ヘッダー ===== */
+    .admin-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: #fff;
+      border: 4px solid var(--ink);
+      box-shadow: var(--shadow);
+      padding: 14px 18px;
+      margin-bottom: 14px;
+    }
+    .admin-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 1px;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .count-badge {
+      font-weight: 700;
+      background: var(--ink);
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 3px;
+      white-space: nowrap;
+    }
+
+    /* ===== 通知バー ===== */
+    .notification {
+      display: none;
+      font-weight: 700;
+      border: 3px solid var(--ink);
+      box-shadow: 2px 2px 0 var(--ink);
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      border-radius: 3px;
+      word-break: break-word;
+    }
+    .notification.show { display: block; }
+    .notification.success {
+      background: var(--ok-bg);
+      color: var(--ok);
+      border-color: var(--ok);
+      box-shadow: 2px 2px 0 var(--ok);
+    }
+    .notification.error {
+      background: var(--err-bg);
+      color: var(--err);
+      border-color: var(--err);
+      box-shadow: 2px 2px 0 var(--err);
+    }
+
+    /* ===== 2カラムレイアウト ===== */
+    .admin-layout {
+      display: grid;
+      grid-template-columns: minmax(340px, 5fr) minmax(400px, 6fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 920px) {
+      .admin-layout { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: #fff;
+      border: 4px solid var(--ink);
+      box-shadow: var(--shadow);
+      padding: 16px;
+    }
+    .panel-title {
+      margin: 0 0 12px;
+      font-size: 16px;
+      font-weight: 800;
+      border-bottom: 3px solid var(--ink);
+      padding-bottom: 8px;
+      letter-spacing: 1px;
+    }
+    .sub-title {
+      margin: 18px 0 8px;
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    /* ===== ボタン ===== */
+    .btn {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 9px 14px;
+      cursor: pointer;
+      background: #fff;
+      color: var(--ink);
+      border: 3px solid var(--ink);
+      box-shadow: 3px 3px 0 var(--ink);
+      border-radius: 3px;
+      user-select: none;
+    }
+    .btn:active:not(:disabled) {
+      transform: translate(3px, 3px);
+      box-shadow: 0 0 0 var(--ink);
+    }
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    .btn-primary { background: var(--ink); color: #fff; }
+    .btn-accent { background: var(--p1); color: #fff; border-color: var(--ink); }
+    .btn-mini { font-size: 12px; padding: 5px 10px; }
+    .btn-edit { background: #dbe6ff; }
+    .btn-delete { background: #fddcdc; }
+
+    /* ===== 画像自動取得エリア ===== */
+    .field-row { margin-bottom: 10px; }
+    .field-row label {
+      display: block;
+      font-weight: 700;
+      margin-bottom: 4px;
+      font-size: 13px;
+    }
+    .hint {
+      font-size: 12px;
+      color: #666;
+      margin: 4px 0 0;
+    }
+    input[type="text"],
+    input[type="number"],
+    .search {
+      font-family: inherit;
+      font-size: 14px;
+      padding: 8px 10px;
+      border: 3px solid var(--ink);
+      border-radius: 3px;
+      background: #fff;
+      color: var(--ink);
+      width: 100%;
+    }
+    input[type="file"] {
+      font-family: inherit;
+      font-size: 13px;
+      width: 100%;
+    }
+
+    .image-area {
+      border: 3px dashed #b9b9b9;
+      border-radius: 3px;
+      padding: 12px;
+      margin-bottom: 6px;
+      background: #fcfcfc;
+    }
+    .image-area .field-row { margin-bottom: 10px; }
+    .preview-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    #imagePreview {
+      display: none;
+      max-height: 180px;
+      max-width: 180px;
+      border: 3px solid var(--ink);
+      border-radius: 3px;
+      background: #fff;
+      object-fit: contain;
+    }
+    .preview-label { font-size: 12px; color: #666; }
+
+    .ocr-box {
+      margin-top: 8px;
+      border: 2px solid #cfcfcf;
+      border-radius: 3px;
+      background: #fafafa;
+      padding: 8px 10px;
+      min-height: 42px;
+      max-height: 160px;
+      overflow-y: auto;
+      font-size: 12px;
+      color: #444;
+    }
+    .ocr-box .ocr-empty { color: #999; }
+    .ocr-line { margin-bottom: 3px; }
+    .ocr-line .ocr-score { color: #888; font-size: 11px; }
+
+    /* ===== モードバッジ ===== */
+    .mode-badge-row { margin-bottom: 12px; }
+    .mode-badge {
+      display: inline-block;
+      font-weight: 800;
+      font-size: 13px;
+      padding: 4px 12px;
+      border: 3px solid var(--ink);
+      border-radius: 3px;
+    }
+    .mode-new { background: #e6edff; color: var(--p1); }
+    .mode-edit { background: #fff3d6; color: #8a6d00; }
+
+    /* ===== フォーム ===== */
+    .form-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+    .form-actions .btn { flex: 1 1 auto; }
+
+    /* ===== 一覧テーブル ===== */
+    .search { margin-bottom: 10px; }
+    .table-wrap {
+      max-height: 440px;
+      overflow-y: auto;
+      border: 3px solid var(--ink);
+      border-radius: 3px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    thead th {
+      position: sticky;
+      top: 0;
+      background: var(--ink);
+      color: #fff;
+      text-align: left;
+      padding: 8px 10px;
+      font-size: 12px;
+      letter-spacing: 1px;
+      z-index: 1;
+    }
+    tbody td {
+      padding: 8px 10px;
+      border-top: 1px solid #e2e2e2;
+      vertical-align: middle;
+    }
+    tbody tr:nth-child(even) { background: #f7f7f7; }
+    tbody tr:hover { background: #eef3ff; }
+    .cell-id { font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, monospace; font-weight: 700; }
+    .cell-name { font-weight: 700; }
+    .cell-num { text-align: center; }
+    .cell-move { color: #333; }
+    .cell-op { white-space: nowrap; }
+    .cell-op .btn { margin-left: 6px; }
+    .cell-op .btn:first-child { margin-left: 0; }
+    .empty-row {
+      text-align: center;
+      color: #999;
+      font-style: italic;
+      padding: 18px !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="admin-shell">
+    <!-- ヘッダー -->
+    <header class="admin-header">
+      <h1 class="admin-title">フレンダピック DB 管理者コンソール</h1>
+      <div class="header-actions">
+        <span id="countBadge" class="count-badge">登録件数: 0 件</span>
+        <button id="reloadBtn" class="btn" type="button">一覧を再読み込み</button>
+      </div>
+    </header>
+
+    <!-- 通知バー -->
+    <div id="notificationBar" class="notification" role="alert" aria-live="polite"></div>
+
+    <div class="admin-layout">
+      <!-- ===== パネル①：ピック登録・編集エリア ===== -->
+      <section class="panel" id="panelForm">
+        <h2 class="panel-title">1. ピック画像から自動取得（正立画像）</h2>
+
+        <div class="image-area">
+          <div class="field-row">
+            <label for="pickImageInput">正立画像を選択</label>
+            <input type="file" accept="image/*" id="pickImageInput" />
+          </div>
+          <div class="preview-row">
+            <img id="imagePreview" alt="ピック画像プレビュー" />
+            <span class="preview-label">プレビュー（最大高さ 180px）</span>
+          </div>
+          <button id="analyzeBtn" class="btn btn-accent" type="button">スペックを自動取得</button>
+          <div class="hint">画像を正立（上向き）で撮影してください。OCR の読み取り結果を目視で確認のうえ、下の手動フォームから登録します。</div>
+          <div id="ocrRawBox" class="ocr-box" aria-label="OCR 読み取り結果（目視確認用）"></div>
+        </div>
+
+        <h3 class="sub-title">スペック確認・手動登録フォーム</h3>
+        <div class="mode-badge-row">
+          <span id="modeBadge" class="mode-badge mode-new">新規登録モード</span>
+        </div>
+
+        <form id="pickForm" novalidate>
+          <div class="field-row">
+            <label for="fieldId">ID（任意）</label>
+            <input type="text" id="fieldId" placeholder="空欄なら自動生成" />
+          </div>
+          <div class="field-row">
+            <label for="fieldName">ポケモン名（必須）</label>
+            <input type="text" id="fieldName" required placeholder="例: リザードン" />
+          </div>
+          <div class="field-row">
+            <label for="fieldMaxHp">HP（必須）</label>
+            <input type="number" id="fieldMaxHp" required min="1" placeholder="例: 160" />
+          </div>
+          <div class="field-row">
+            <label for="fieldSpd">すばやさ段階（任意・初期値 3）</label>
+            <input type="number" id="fieldSpd" min="1" max="10" value="3" />
+          </div>
+          <div class="field-row">
+            <label for="fieldMoveName">技名（任意）</label>
+            <input type="text" id="fieldMoveName" placeholder="例: だいもんじ" />
+          </div>
+          <div class="field-row">
+            <label for="fieldSpriteFront">スプライトURL・正面（任意）</label>
+            <input type="text" id="fieldSpriteFront" placeholder="任意" />
+          </div>
+          <div class="field-row">
+            <label for="fieldSpriteBack">スプライトURL・背面（任意）</label>
+            <input type="text" id="fieldSpriteBack" placeholder="任意" />
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="submitBtn" class="btn btn-primary">DBに登録 / 更新</button>
+            <button type="button" id="clearBtn" class="btn">フォームをクリア（新規へ）</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- ===== パネル②：登録済みポケモン DB 一覧 ===== -->
+      <section class="panel" id="panelList">
+        <h2 class="panel-title">2. 登録済みポケモン一覧</h2>
+        <input type="text" id="searchInput" class="search" placeholder="名前・技名・IDで絞り込み..." />
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>名前</th>
+                <th>HP</th>
+                <th>すばやさ</th>
+                <th>技名</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="pokemonTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    // =======================================================================
+    // フレンダピック DB 管理者コンソール（Vanilla JS・外部依存なし）
+    // API: GET/POST /api/admin/pokemons、DELETE /api/admin/pokemons/:id、
+    //       POST /api/admin/analyze-pick
+    // =======================================================================
+    (function () {
+      'use strict';
+
+      const $ = (id) => document.getElementById(id);
+
+      // ---- DOM 参照 ----
+      const notificationBar = $('notificationBar');
+      const countBadge = $('countBadge');
+      const reloadBtn = $('reloadBtn');
+
+      const pickImageInput = $('pickImageInput');
+      const imagePreview = $('imagePreview');
+      const analyzeBtn = $('analyzeBtn');
+      const ocrRawBox = $('ocrRawBox');
+
+      const modeBadge = $('modeBadge');
+      const formEl = $('pickForm');
+      const fieldId = $('fieldId');
+      const fieldName = $('fieldName');
+      const fieldMaxHp = $('fieldMaxHp');
+      const fieldSpd = $('fieldSpd');
+      const fieldMoveName = $('fieldMoveName');
+      const fieldSpriteFront = $('fieldSpriteFront');
+      const fieldSpriteBack = $('fieldSpriteBack');
+      const submitBtn = $('submitBtn');
+      const clearBtn = $('clearBtn');
+
+      const searchInput = $('searchInput');
+      const pokemonTableBody = $('pokemonTableBody');
+
+      // ---- 状態 ----
+      let editingId = null;      // null = 新規、それ以外 = 編集中の ID
+      let selectedImage = null;  // 選択された画像 File
+      let previewUrl = null;     // プレビュー用の object URL
+      let pokemons = [];         // 一覧データ
+      let notifyTimer = null;
+
+      // ---- 通知 ----
+      function setNotification(type, message) {
+        notificationBar.textContent = message;
+        notificationBar.className = 'notification show ' + type;
+        if (notifyTimer) clearTimeout(notifyTimer);
+        notifyTimer = setTimeout(() => {
+          notificationBar.className = 'notification';
+          notificationBar.textContent = '';
+        }, 8000);
+      }
+
+      // ---- 一覧取得・描画 ----
+      async function loadPokemons() {
+        try {
+          const res = await fetch('/api/admin/pokemons');
+          const data = await res.json();
+          pokemons = Array.isArray(data) ? data : [];
+          countBadge.textContent = `登録件数: ${pokemons.length} 件`;
+          renderTable();
+        } catch (err) {
+          setNotification('error', `一覧の取得に失敗しました（${err.message}）`);
+        }
+      }
+
+      function renderTable() {
+        const q = (searchInput.value || '').trim().toLowerCase();
+        const rows = pokemons.filter((p) => {
+          if (!q) return true;
+          const name = (p.name || '').toLowerCase();
+          const move = (p.moveName || '').toLowerCase();
+          const id = (p.id || '').toLowerCase();
+          return name.includes(q) || move.includes(q) || id.includes(q);
+        });
+
+        // 安全にクリア（innerHTML を使わない）
+        pokemonTableBody.textContent = '';
+
+        if (rows.length === 0) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 6;
+          td.className = 'empty-row';
+          td.textContent = q
+            ? '該当するポケモンが見つかりません'
+            : '登録済みポケモンはまだありません';
+          tr.appendChild(td);
+          pokemonTableBody.appendChild(tr);
+          return;
+        }
+
+        for (const p of rows) {
+          const tr = document.createElement('tr');
+          tr.dataset.id = p.id;
+
+          const cells = [
+            { text: p.id, cls: 'cell-id' },
+            { text: p.name, cls: 'cell-name' },
+            { text: String(p.maxHp), cls: 'cell-num' },
+            { text: String(p.spd), cls: 'cell-num' },
+            { text: p.moveName, cls: 'cell-move' },
+          ];
+          for (const c of cells) {
+            const td = document.createElement('td');
+            td.className = c.cls;
+            td.textContent = c.text; // XSS 防止
+            tr.appendChild(td);
+          }
+
+          const tdOp = document.createElement('td');
+          tdOp.className = 'cell-op';
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'btn btn-mini btn-edit';
+          editBtn.textContent = '編集';
+          editBtn.addEventListener('click', () => startEdit(p));
+          tdOp.appendChild(editBtn);
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn btn-mini btn-delete';
+          delBtn.textContent = '削除';
+          delBtn.addEventListener('click', () => deletePokemon(p));
+          tdOp.appendChild(delBtn);
+
+          tr.appendChild(tdOp);
+          pokemonTableBody.appendChild(tr);
+        }
+      }
+
+      // ---- 画像プレビュー ----
+      function handleImageChange() {
+        const file = pickImageInput.files && pickImageInput.files[0];
+        if (previewUrl) {
+          URL.revokeObjectURL(previewUrl);
+          previewUrl = null;
+        }
+        imagePreview.style.display = 'none';
+        imagePreview.removeAttribute('src');
+        if (file) {
+          selectedImage = file;
+          previewUrl = URL.createObjectURL(file);
+          imagePreview.src = previewUrl;
+          imagePreview.style.display = 'block';
+        } else {
+          selectedImage = null;
+        }
+      }
+
+      // ---- OCR 生テキスト表示（目視確認用・XSS 防止） ----
+      function renderOcrRaw(rawTexts) {
+        ocrRawBox.textContent = '';
+        if (!Array.isArray(rawTexts) || rawTexts.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'ocr-empty';
+          empty.textContent = '（テキストが読み取れませんでした）';
+          ocrRawBox.appendChild(empty);
+          return;
+        }
+        for (const t of rawTexts) {
+          const line = document.createElement('div');
+          line.className = 'ocr-line';
+          const text = document.createElement('span');
+          text.className = 'ocr-text';
+          text.textContent = t.text || '';
+          const score = document.createElement('span');
+          score.className = 'ocr-score';
+          score.textContent = `（score: ${t.score != null ? t.score : ''}）`;
+          line.appendChild(text);
+          line.appendChild(score);
+          ocrRawBox.appendChild(line);
+        }
+      }
+
+      // ---- スペック自動取得 ----
+      async function handleAnalyze() {
+        if (!selectedImage) {
+          setNotification('error', '画像が選択されていません。正立画像を選んでください。');
+          return;
+        }
+        analyzeBtn.disabled = true;
+        const oldLabel = analyzeBtn.textContent;
+        analyzeBtn.textContent = '解析中...';
+        ocrRawBox.textContent = '';
+        try {
+          const form = new FormData();
+          form.append('image', selectedImage);
+          const res = await fetch('/api/admin/analyze-pick', {
+            method: 'POST',
+            body: form,
+          });
+          const data = await res.json();
+          if (res.ok) {
+            const s = data.suggested || {};
+            // フォームに自動セット（null / undefined は空欄・デフォルトを維持）
+            if (s.name != null && s.name !== '') fieldName.value = s.name;
+            if (s.maxHp != null && s.maxHp !== '') fieldMaxHp.value = s.maxHp;
+            if (s.spd != null && s.spd !== '') fieldSpd.value = s.spd;
+            if (s.moveName != null && s.moveName !== '') fieldMoveName.value = s.moveName;
+            renderOcrRaw(data.rawTexts || []);
+            setNotification(
+              'success',
+              '自動取得が完了しました。値を目視で確認して「DBに登録」を押してください。',
+            );
+          } else {
+            setNotification(
+              'error',
+              data.error || 'OCRサーバーに接続できませんでした（手動入力は利用可能です）',
+            );
+          }
+        } catch (err) {
+          setNotification('error', `自動取得に失敗しました（${err.message}）`);
+        } finally {
+          analyzeBtn.disabled = false;
+          analyzeBtn.textContent = oldLabel;
+        }
+      }
+
+      // ---- 登録・更新 ----
+      function handleFormSubmit(e) {
+        e.preventDefault();
+
+        const payload = {
+          name: fieldName.value.trim(),
+          maxHp: Number(fieldMaxHp.value),
+          spd: Number(fieldSpd.value),
+          moveName: fieldMoveName.value.trim(),
+          spriteFront: fieldSpriteFront.value.trim() || null,
+          spriteBack: fieldSpriteBack.value.trim() || null,
+        };
+        const id = fieldId.value.trim();
+        if (id !== '') payload.id = id; // 空文字は送信せず自動生成させる
+
+        if (payload.name === '') {
+          setNotification('error', 'ポケモン名は必須です');
+          return;
+        }
+        if (!Number.isInteger(payload.maxHp) || payload.maxHp <= 0) {
+          setNotification('error', 'HPは正の整数である必要があります');
+          return;
+        }
+        if (!Number.isInteger(payload.spd) || payload.spd < 1 || payload.spd > 10) {
+          setNotification('error', 'すばやさ段階は 1〜10 の整数である必要があります');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        fetch('/api/admin/pokemons', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+          .then((res) =>
+            res.json().then((data) => ({ ok: res.ok, data, status: res.status })),
+          )
+          .then(({ ok, data, status }) => {
+            if (ok) {
+              setNotification('success', `「${data.name}」をDBに登録しました。`);
+              clearForm();
+              loadPokemons();
+            } else {
+              setNotification('error', data.error || `登録に失敗しました（HTTP ${status}）`);
+            }
+          })
+          .catch((err) => {
+            setNotification('error', `登録に失敗しました（${err.message}）`);
+          })
+          .finally(() => {
+            submitBtn.disabled = false;
+          });
+      }
+
+      // ---- クリア ----
+      function clearForm() {
+        formEl.reset();
+        fieldId.value = '';
+        fieldName.value = '';
+        fieldMaxHp.value = '';
+        fieldSpd.value = '3';
+        fieldMoveName.value = '';
+        fieldSpriteFront.value = '';
+        fieldSpriteBack.value = '';
+
+        pickImageInput.value = '';
+        selectedImage = null;
+        if (previewUrl) {
+          URL.revokeObjectURL(previewUrl);
+          previewUrl = null;
+        }
+        imagePreview.style.display = 'none';
+        imagePreview.removeAttribute('src');
+
+        ocrRawBox.textContent = '';
+        setEditingMode(null);
+        setNotification('success', 'フォームをクリアしました。');
+      }
+
+      // ---- 編集中モード ----
+      function setEditingMode(id) {
+        editingId = id;
+        if (id == null) {
+          modeBadge.textContent = '新規登録モード';
+          modeBadge.className = 'mode-badge mode-new';
+        } else {
+          modeBadge.textContent = `編集中（ID: ${id}）`;
+          modeBadge.className = 'mode-badge mode-edit';
+        }
+      }
+
+      function startEdit(p) {
+        setEditingMode(p.id);
+        fieldId.value = p.id;
+        fieldName.value = p.name;
+        fieldMaxHp.value = p.maxHp;
+        fieldSpd.value = p.spd;
+        fieldMoveName.value = p.moveName;
+        fieldSpriteFront.value = (p.sprites && p.sprites.front) || '';
+        fieldSpriteBack.value = (p.sprites && p.sprites.back) || '';
+        $('panelForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setNotification(
+          'success',
+          `「${p.name}」（${p.id}）を編集中にしました。値を変更して「DBに登録 / 更新」を押してください。`,
+        );
+      }
+
+      // ---- 削除 ----
+      async function deletePokemon(p) {
+        const ok = window.confirm(`${p.name}（${p.id}）を削除しますか？`);
+        if (!ok) return;
+        try {
+          const res = await fetch(
+            `/api/admin/pokemons/${encodeURIComponent(p.id)}`,
+            { method: 'DELETE' },
+          );
+          const data = await res.json();
+          if (res.ok) {
+            setNotification('success', `「${p.name}」を削除しました。`);
+            if (editingId === p.id) clearForm();
+            loadPokemons();
+          } else {
+            setNotification('error', data.error || `削除に失敗しました（HTTP ${res.status}）`);
+          }
+        } catch (err) {
+          setNotification('error', `削除に失敗しました（${err.message}）`);
+        }
+      }
+
+      // ---- 初期化 ----
+      function init() {
+        reloadBtn.addEventListener('click', loadPokemons);
+        pickImageInput.addEventListener('change', handleImageChange);
+        analyzeBtn.addEventListener('click', handleAnalyze);
+        formEl.addEventListener('submit', handleFormSubmit);
+        clearBtn.addEventListener('click', clearForm);
+        searchInput.addEventListener('input', renderTable);
+        loadPokemons();
+      }
+
+      document.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>

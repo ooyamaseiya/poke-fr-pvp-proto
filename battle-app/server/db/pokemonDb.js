@@ -121,10 +121,49 @@ export function levenshteinDistance(a, b) {
 }
 
 /**
- * 名前・HPによる絞り込み推定。
- * OCR・ONNX抽出結果の1文字誤読やHP欠損を許容するスコアリングを行う。
- * confidence >= 0.45 のとき { pokemon, confidence }、それ以外 null を返す。
+ * 新規登録・上書き更新（upsert）。
+ *
+ * 引数 data: { id, name, maxHp, spd, moveName, spriteFront, spriteBack }
+ * id が空・未指定の場合はユニークID（pick_<timestamp>）を自動生成する。
+ * 保存したレコードをフロントエンド互換形式で返す。
  */
+export function upsertPokemon(data) {
+  const db = getDb();
+  const id =
+    data.id != null && String(data.id).trim() !== ''
+      ? String(data.id)
+      : `pick_${Date.now()}`;
+  const name = data.name != null ? data.name : '';
+  const maxHp = data.maxHp;
+  const spd = data.spd != null ? data.spd : 3;
+  const moveName = data.moveName != null ? data.moveName : '';
+  const spriteFront = data.spriteFront != null ? data.spriteFront : null;
+  const spriteBack = data.spriteBack != null ? data.spriteBack : null;
+
+  db.prepare(`
+    INSERT INTO pokemons (id, name, max_hp, spd, move_name, sprite_front, sprite_back)
+    VALUES (@id, @name, @maxHp, @spd, @moveName, @spriteFront, @spriteBack)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      max_hp = excluded.max_hp,
+      spd = excluded.spd,
+      move_name = excluded.move_name,
+      sprite_front = excluded.sprite_front,
+      sprite_back = excluded.sprite_back;
+  `).run({ id, name, maxHp, spd, moveName, spriteFront, spriteBack });
+
+  const row = db.prepare('SELECT * FROM pokemons WHERE id = ?').get(id);
+  return toFrontend(row);
+}
+
+/**
+ * id による削除。削除件数 > 0 なら true、それ以外 false を返す。
+ */
+export function deletePokemon(id) {
+  const result = getDb().prepare('DELETE FROM pokemons WHERE id = ?').run(id);
+  return result.changes > 0;
+}
+
 export function estimatePokemonFromDb({ rawName, hp }) {
   const rows = getDb().prepare('SELECT * FROM pokemons').all();
   const normInput = normalizeKatakana(rawName);
