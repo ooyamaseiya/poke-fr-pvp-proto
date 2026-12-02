@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 import cv2
 from fastapi import FastAPI, File, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 logger = logging.getLogger("ocr_server")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
@@ -108,6 +108,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    """Suppress the browser's automatic favicon.ico request (no icon is served)."""
+    return Response(status_code=204, media_type="image/x-icon")
 
 
 # ---------------------------------------------------------------------------
