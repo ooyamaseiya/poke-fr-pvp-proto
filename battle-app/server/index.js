@@ -14,7 +14,7 @@ import {
   initDb,
   getAllPokemons,
   getPokemonCount,
-  estimatePokemonFromDb,
+  estimatePokemonFromOcrTexts,
   upsertPokemon,
   deletePokemon,
 } from './db/pokemonDb.js';
@@ -44,7 +44,7 @@ app.get('/api/health', (req, res) => {
   res.status(200).json({
     status: 'ok',
     dbCount: getPokemonCount(),
-    mode: 'mock',
+    mode: process.env.MOCK_EXTRACT === 'true' ? 'mock' : 'ocr',
   });
 });
 
@@ -63,20 +63,19 @@ app.post('/api/recognize-pick', upload.single('image'), async (req, res) => {
   }
 
   try {
-    const extracted = await extractPickAttributes(req.file.buffer);
-    const matched = estimatePokemonFromDb({
-      rawName: extracted.rawName,
-      hp: extracted.hp,
-    });
+    const extracted = await extractPickAttributes(req.file.buffer, req.file.mimetype);
+    const matched = estimatePokemonFromOcrTexts(extracted.texts);
 
     if (matched === null) {
-      // 信頼度閾値を下回り、確定できない場合
+      // DB に該当なし（フロントエンドで「ポケモンが みつかりませんでした」と案内される）
       res.status(200).json({
         pokemonId: null,
         name: '',
         confidence: 0,
         pokemon: null,
-        extracted,
+        orientation: extracted.orientation,
+        extractedTexts: extracted.texts,
+        isMock: extracted.isMock,
       });
     } else {
       // フロントエンドの EntryScreen.jsx が参照する pokemonId / name と完全互換
@@ -85,11 +84,19 @@ app.post('/api/recognize-pick', upload.single('image'), async (req, res) => {
         name: matched.pokemon.name,
         confidence: matched.confidence,
         pokemon: matched.pokemon,
-        extracted,
+        matchedDetails: matched.matchedDetails,
+        orientation: extracted.orientation,
+        extractedTexts: extracted.texts,
+        isMock: extracted.isMock,
       });
     }
   } catch (err) {
-    console.error(err);
+    console.error('[recognize-pick error]', err);
+    // 接続拒否・モデル未準備（503）：OCRサーバー側の問題として案内
+    if (err.cause?.code === 'ECONNREFUSED' || err.status === 503) {
+      res.status(503).json({ error: 'OCRサーバーに接続できないか、モデルが未準備です' });
+      return;
+    }
     res.status(500).json({ error: '認識処理中にサーバーエラーが発生しました' });
   }
 });
