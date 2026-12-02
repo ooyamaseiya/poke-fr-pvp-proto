@@ -1,16 +1,20 @@
 """
 ocr_server/app.py
 
-FastAPI inference server for Frienda Pick orientation classification + RapidOCR.
+FastAPI inference server for Frienda Pick orientation classification + RapidOCR (hybrid).
 
 Pipeline:
   Stage 1: ONNX orientation model (frienda_orient_cls.onnx) -> rotate to upright
-  Stage 2: RapidOCR (Japanese) -> extract text from upright image
+  Stage 2: RapidOCR hybrid (Japanese + English, parallel) -> extract text from upright image
+            - ocr_jp: ポケモン名・技名用 (lang="jp")
+            - ocr_en: HP・こうげき等の数値・英字用 (lang="en")
 
 Endpoints:
-  GET  /health      -> { "status": "ok", "orient_model_loaded": bool }
-  POST /extract     -> { "orientation": {...}, "texts": [...] }
-  POST /ocr-upright -> { "texts": [...] }   (upright image only, no orientation model needed)
+  GET  /health      -> { "status": "ok", "orient_model_loaded": bool,
+                          "ocr_jp_loaded": bool, "ocr_en_loaded": bool }
+  POST /extract     -> { "orientation": {...}, "texts": [..., "lang": "jp"|"en"] }
+  POST /ocr-upright -> { "texts": [..., "lang": "jp"|"en"] }
+                        (upright image only, no orientation model needed)
 
 Run:
   uvicorn ocr_server.app:app --host 127.0.0.1 --port 8001
@@ -18,6 +22,8 @@ Run:
 
 import logging
 import os
+import re
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -33,7 +39,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelna
 # Globals (populated at startup)
 # ---------------------------------------------------------------------------
 orient_session: "object | None" = None  # onnxruntime.InferenceSession
-ocr_engine: "object | None" = None       # rapidocr RapidOCR instance
+ocr_jp: "object | None" = None          # rapidocr RapidOCR instance (Japanese model)
+ocr_en: "object | None" = None          # rapidocr RapidOCR instance (English model), None if unavailable
 
 
 # ---------------------------------------------------------------------------
@@ -42,7 +49,7 @@ ocr_engine: "object | None" = None       # rapidocr RapidOCR instance
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Load models exactly once at startup."""
-    global orient_session, ocr_engine
+    global orient_session, ocr_jp, ocr_en
 
     # --- Stage 1: ONNX orientation model ---
     model_path = Path(os.environ.get("ORIENT_MODEL_PATH", "models/frienda_orient_cls.onnx"))
@@ -64,16 +71,38 @@ async def lifespan(app: FastAPI):
         )
         orient_session = None
 
-    # --- Stage 2: RapidOCR (Japanese) ---
+    # --- Stage 2: RapidOCR hybrid (Japanese + English) ---
+    # Load both language models once and keep them resident in memory.
     try:
         from rapidocr import RapidOCR, LangRec
-        ocr_engine = RapidOCR(params={"Rec.lang_type": LangRec.JAPAN})
-        logger.info("RapidOCR initialised with LangRec.JAPAN")
     except Exception:
-        # Fallback for older rapidocr versions without LangRec
-        logger.warning("LangRec unavailable – falling back to default RapidOCR()")
-        from rapidocr import RapidOCR
-        ocr_engine = RapidOCR()
+        LangRec = None
+        logger.warning("LangRec unavailable – falling back to default RapidOCR() for ocr_jp")
+
+    if LangRec is not None:
+        # 日本語モデル（ポケモン名・技名用）
+        try:
+            ocr_jp = RapidOCR(params={"Rec.lang_type": LangRec.JAPAN})
+            logger.info("RapidOCR initialised with LangRec.JAPAN (ocr_jp)")
+        except Exception:
+            # Fallback for rapidocr versions whose constructor rejects params
+            logger.warning(
+                "RapidOCR(params={'Rec.lang_type': LangRec.JAPAN}) failed "
+                "– falling back to default RapidOCR() for ocr_jp"
+            )
+            ocr_jp = RapidOCR()
+
+        # 英語モデル（HP・こうげき等の数値・英字用）
+        # 旧バージョンの rapidocr で LangRec.EN がない場合は None（JP のみフォールバック）
+        try:
+            ocr_en = RapidOCR(params={"Rec.lang_type": LangRec.EN})
+            logger.info("RapidOCR initialised with LangRec.EN (ocr_en)")
+        except Exception:
+            logger.warning("LangRec.EN unavailable – ocr_en disabled (JP-only fallback)")
+            ocr_en = None
+    else:
+        ocr_jp = RapidOCR()
+        ocr_en = None
 
     yield
 
@@ -127,7 +156,7 @@ def rotate_to_upright(bgr_img: np.ndarray, class_idx: int) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# Stage 2: RapidOCR
+# Stage 2: RapidOCR hybrid (Japanese + English, parallel)
 # ---------------------------------------------------------------------------
 def _normalise_rapidocr_result(result) -> list[dict]:
     """Normalise RapidOCR output to a list of {text, score, box} dicts.
@@ -186,10 +215,42 @@ def _normalise_rapidocr_result(result) -> list[dict]:
     return entries
 
 
-def run_ocr(bgr_img: np.ndarray) -> list[dict]:
-    """Run RapidOCR on an upright BGR image and return normalised text entries."""
-    raw = ocr_engine(bgr_img)
-    return _normalise_rapidocr_result(raw)
+def _run_ocr_with_lang(engine, bgr_img: np.ndarray, lang: str) -> list[dict]:
+    """Run a single RapidOCR engine and tag every normalised entry with `lang`."""
+    raw = engine(bgr_img)
+    entries = _normalise_rapidocr_result(raw)
+    for entry in entries:
+        entry["lang"] = lang
+    return entries
+
+
+def run_hybrid_ocr(bgr_img: np.ndarray) -> list[dict]:
+    """Run ocr_jp and ocr_en in parallel on an upright BGR image and merge.
+
+    Role-partitioned merge:
+      - ocr_jp (Japanese): keep all non-empty text entries (lang="jp").
+        数字のみのテキストも安全のため残す（lang で区別可能）。
+      - ocr_en (English): keep only entries containing at least one [0-9A-Za-z]
+        character (lang="en"). This drops garbage the English model produced
+        by mis-reading Japanese text as symbols.
+
+    Returns a single merged list of {text, score, lang, box} entries.
+    """
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        jp_future = executor.submit(_run_ocr_with_lang, ocr_jp, bgr_img, "jp")
+        en_future = (
+            executor.submit(_run_ocr_with_lang, ocr_en, bgr_img, "en")
+            if ocr_en is not None
+            else None
+        )
+        jp_entries = jp_future.result()
+        en_entries = en_future.result() if en_future is not None else []
+
+    # JP side: non-empty text only (empties already stripped by normalisation).
+    jp_texts = [e for e in jp_entries if e["text"]]
+    # EN side: only entries containing at least one digit/letter.
+    en_texts = [e for e in en_entries if re.search(r"[0-9A-Za-z]", e["text"])]
+    return jp_texts + en_texts
 
 
 # ---------------------------------------------------------------------------
@@ -213,6 +274,8 @@ async def health():
     return {
         "status": "ok",
         "orient_model_loaded": orient_session is not None,
+        "ocr_jp_loaded": ocr_jp is not None,
+        "ocr_en_loaded": ocr_en is not None,
     }
 
 
@@ -244,23 +307,23 @@ async def extract(image: UploadFile = File(...)):
     top2_cls = int(sorted_idx[1])
     top2_prob = float(probs[sorted_idx[1]])
 
-    # --- Stage 2: OCR with fallback logic ---
+    # --- Stage 2: hybrid OCR with fallback logic ---
     if top1_prob >= 0.70:
         # Single OCR pass
         upright = rotate_to_upright(bgr_img, top1_cls)
-        texts = run_ocr(upright)
+        texts = run_hybrid_ocr(upright)
         fallback_used = False
         predicted_class = top1_cls
         confidence = round(top1_prob, 4)
     else:
-        # Fallback: OCR on both top-1 and top-2 candidates
+        # Fallback: hybrid OCR on both top-1 and top-2 candidates
         upright1 = rotate_to_upright(bgr_img, top1_cls)
-        texts1 = run_ocr(upright1)
+        texts1 = run_hybrid_ocr(upright1)
 
         upright2 = rotate_to_upright(bgr_img, top2_cls)
-        texts2 = run_ocr(upright2)
+        texts2 = run_hybrid_ocr(upright2)
 
-        # Evaluation: (text_count, avg_score)
+        # Evaluation: (text_count, avg_score) over the full merged texts list
         def _eval(texts: list[dict]) -> tuple[int, float]:
             if not texts:
                 return (0, 0.0)
@@ -300,8 +363,9 @@ async def extract(image: UploadFile = File(...)):
 async def ocr_upright(image: UploadFile = File(...)):
     """Accept a multipart/form-data upload with an `image` field.
 
-    Runs OCR on an already-upright image only (orientation model NOT required).
-    Returns a list of {text, score, box} entries as JSON.
+    Runs hybrid OCR (JP + EN in parallel) on an already-upright image only
+    (orientation model NOT required).
+    Returns a list of {text, score, lang, box} entries as JSON.
     """
     # --- Decode image ---
     data = await image.read()
@@ -309,14 +373,14 @@ async def ocr_upright(image: UploadFile = File(...)):
     if bgr_img is None:
         return JSONResponse(status_code=400, content={"detail": "Failed to decode image"})
 
-    # --- OCR only (Stage 1 orientation is skipped) ---
-    if ocr_engine is None:
+    # --- Hybrid OCR only (Stage 1 orientation is skipped) ---
+    if ocr_jp is None:
         return JSONResponse(
             status_code=503,
             content={"detail": "OCR engine not loaded"},
         )
 
-    texts = run_ocr(bgr_img)
+    texts = run_hybrid_ocr(bgr_img)
     return {"texts": texts}
 
 

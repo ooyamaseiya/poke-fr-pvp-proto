@@ -108,6 +108,30 @@ console.log(`対象ポケモン: ${target.name} (id=${target.id}, maxHp=${target
   check('Test 4', result === null, 'null を期待');
 }
 
+// --- Test 5: ハイブリッド lang: 'en' / 'jp' 混在 ---
+{
+  // jp 側にポケモン名・技名＋誤読した数字（999）、en 側に正しい HP。
+  // en の正しい HP が優先採用され、hpScore === 0.2 になることを確認する。
+  const texts = [
+    { text: target.name, score: 0.99, lang: 'jp' },
+    { text: target.moveName, score: 0.98, lang: 'jp' },
+    { text: '999', score: 0.95, lang: 'jp' },
+    { text: String(target.maxHp), score: 0.99, lang: 'en' },
+  ];
+  const result = estimatePokemonFromOcrTexts(texts);
+  console.log('\n--- Test 5: ハイブリッド lang: en/jp 混在 ---');
+  console.log('入力:', JSON.stringify(texts));
+  console.log('結果:', formatResult(result));
+  check(
+    'Test 5',
+    result !== null &&
+      result.pokemon.id === target.id &&
+      result.confidence >= 0.45 &&
+      result.matchedDetails.hpScore === 0.2,
+    formatResult(result),
+  );
+}
+
 console.log('\n=== 結果サマリー ===');
 if (failures > 0) {
   console.log(`FAIL: ${failures} 件のテストに失敗`);

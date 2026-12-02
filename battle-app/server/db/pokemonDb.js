@@ -250,25 +250,45 @@ export function normalizeForMatch(str) {
 
 /**
  * OCR テキスト群から数値候補（2〜3桁、20 <= num <= 500）を重複除去して抽出する。
- * 文字列配列 / { text, score?, box? } オブジェクト配列の混在に対応する。
+ * 文字列配列 / { text, score?, box?, lang? } オブジェクト配列の混在に対応する。
+ *
+ * ハイブリッド対応：lang === 'en' の要素が 1 件以上含まれる場合は、
+ * まず en 要素のみから抽出した優先候補を採る（日本語モデルの数字誤読ノイズを
+ * 排除するため）。en 要素から 0 件しか見つからなかった場合のみ、全要素から
+ * 抽出するフォールバックを行う。lang 未指定の旧形式データは従来通り全要素から抽出。
  */
 export function extractNumberCandidates(texts) {
   if (!Array.isArray(texts)) return [];
-  const candidates = new Set();
-  for (const item of texts) {
-    const raw =
-      typeof item === 'string'
-        ? item
-        : item && typeof item.text === 'string'
-          ? item.text
-          : '';
-    const matches = raw.match(/\d{2,3}/g) || [];
-    for (const m of matches) {
-      const num = Number(m);
-      if (num >= 20 && num <= 500) candidates.add(num);
+
+  const collect = (items) => {
+    const found = new Set();
+    for (const item of items) {
+      const raw =
+        typeof item === 'string'
+          ? item
+          : item && typeof item.text === 'string'
+            ? item.text
+            : '';
+      const matches = raw.match(/\d{2,3}/g) || [];
+      for (const m of matches) {
+        const num = Number(m);
+        if (num >= 20 && num <= 500) found.add(num);
+      }
     }
+    return found;
+  };
+
+  // ハイブリッド：lang === 'en' 要素からの優先候補（enNumbers）
+  const enItems = texts.filter(
+    (item) => item !== null && typeof item === 'object' && item.lang === 'en',
+  );
+  if (enItems.length > 0) {
+    const enNumbers = collect(enItems);
+    if (enNumbers.size > 0) return [...enNumbers];
   }
-  return [...candidates];
+
+  // フォールバック：lang 未指定の旧形式 / en 要素なし / en 要素に数値なし
+  return [...collect(texts)];
 }
 
 /**
@@ -294,7 +314,7 @@ export function calcTextSimilarity(ocrText, targetText) {
  * 「ポケモン名＋技名＋HP（数値）」の複合ファジー検索で
  * 最も確度の高いポケモンを特定する。
  *
- * @param {Array<string|{text: string, score?: number, box?: any}>} texts
+ * @param {Array<string|{text: string, score?: number, box?: any, lang?: 'en'|'jp'}>} texts
  * @param {{threshold?: number}} [options]
  * @returns {null | {pokemon: object, confidence: number, matchedDetails: object}}
  */
@@ -305,6 +325,7 @@ export function estimatePokemonFromOcrTexts(texts, options = {}) {
   const numberCandidates = extractNumberCandidates(texts);
 
   // OCR テキスト候補（正規化・空文字除外）を作成。score は未指定なら 1.0。
+  // lang（"en" / "jp"）を保持し、ハイブリッド OCR 由来の要素を区別可能にする。
   const textItems = [];
   for (const item of texts) {
     const raw =
@@ -319,8 +340,16 @@ export function estimatePokemonFromOcrTexts(texts, options = {}) {
       item && typeof item.score === 'number' && !Number.isNaN(item.score)
         ? item.score
         : 1.0;
-    textItems.push({ text: norm, score });
+    const lang =
+      item && typeof item === 'object' && typeof item.lang === 'string'
+        ? item.lang
+        : undefined; // 旧形式（lang 未指定）は undefined
+    textItems.push({ text: norm, score, lang });
   }
+
+  // 名前・技名の照合対象：lang === 'jp' または lang 未指定（旧形式）のテキストのみ。
+  // 英語モデルが出した英字ノイズ（lang === 'en'）との不要な類似度比較を減らす。
+  const jpTextItems = textItems.filter((t) => t.lang !== 'en');
 
   const threshold = options.threshold ?? 0.45;
 
@@ -328,7 +357,7 @@ export function estimatePokemonFromOcrTexts(texts, options = {}) {
   for (const p of pokemons) {
     // A. 名前スコア（重み 0.55）
     let bestNameSim = 0;
-    for (const t of textItems) {
+    for (const t of jpTextItems) {
       const sim = calcTextSimilarity(t.text, p.name);
       if (sim > bestNameSim) bestNameSim = sim;
     }
@@ -338,7 +367,7 @@ export function estimatePokemonFromOcrTexts(texts, options = {}) {
     let moveScore = 0;
     if (p.moveName) {
       let bestMoveSim = 0;
-      for (const t of textItems) {
+      for (const t of jpTextItems) {
         const sim = calcTextSimilarity(t.text, p.moveName);
         if (sim > bestMoveSim) bestMoveSim = sim;
       }
