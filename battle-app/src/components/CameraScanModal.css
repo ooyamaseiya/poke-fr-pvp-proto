@@ -101,6 +101,45 @@
   pointer-events: none;
 }
 
+/* デバッグ：ON/OFF トグルボタン（ビューファインダー右上） */
+.camera-scan-modal-debug-toggle {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 20;
+  font-family: monospace;
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1.2;
+  padding: 3px 6px;
+  color: #00ff88;
+  background: rgba(0, 0, 0, 0.75);
+  border: 1px solid #00ff88;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* デバッグ：ON/OFF トグルボタン（押下時の押し込み感） */
+.camera-scan-modal-debug-toggle:active {
+  transform: translate(1px, 1px);
+}
+
+/* デバッグパネル（確率スコア＆224×224クロップ可視化：左下） */
+.camera-scan-modal-debug-panel {
+  position: absolute;
+  bottom: 80px;
+  left: 8px;
+  z-index: 20;
+  padding: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #00ff88;
+  border-radius: 6px;
+  font-family: monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  pointer-events: none; /* 誤タップ防止 */
+}
+
 /* カメラエラー時のメッセージ */
 .camera-scan-modal-error {
   position: absolute;

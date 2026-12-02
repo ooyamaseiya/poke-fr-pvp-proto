@@ -80,11 +80,25 @@ export default function CameraScanModal({
   const [videoReady, setVideoReady] = useState(false);
   const [detectState, setDetectState] = useState("SCANNING"); // "SCANNING" | "DETECTED"
 
+  // デバッグオーバーレイ（確率スコア＆224×224クロップ可視化）
+  const [showDebug, setShowDebug] = useState(true); // 開発中にすぐ確認できるよう初期値 true
+  const [debugInfo, setDebugInfo] = useState({
+    score: null, // number | null（直近の推論スコア 0.0〜1.0）
+    isDetected: false, // boolean（直近の判定結果）
+    consecutiveCount: 0, // number（現在の連続検出回数）
+    cropRect: null, // { sx, sy, sw, sh, vw, vh } | null
+  });
+  const debugCanvasRef = useRef(null); // 224×224 クロップ確認用 canvas
+
   // 親がインライン関数で渡す場合でも、ループ内は常に最新を参照できるように保持
   const onFrameRef = useRef(onFrame);
   const onCaptureRef = useRef(onCapture);
   onFrameRef.current = onFrame;
   onCaptureRef.current = onCapture;
+
+  // showDebug の最新値を ref で保持（トグル操作でループを再構築しない）
+  const showDebugRef = useRef(showDebug);
+  showDebugRef.current = showDebug;
 
   // カメラの起動（isOpen: true）と安全な停止（isOpen: false / アンマント）
   useEffect(() => {
@@ -131,13 +145,19 @@ export default function CameraScanModal({
       setCameraError(null);
       setVideoReady(false);
       setDetectState("SCANNING");
+      setDebugInfo({
+        score: null,
+        isDetected: false,
+        consecutiveCount: 0,
+        cropRect: null,
+      });
       detectCountRef.current = 0;
       captureLockRef.current = false;
     }
   }, [isOpen]);
 
   // 推論用 canvas にガイド枠領域を 224×224 にスケーリングして描画
-  // 映像が未準備なら false を返す
+  // 映像が未準備なら null を返し、成功時はクロップ矩形 { sx, sy, sw, sh } を返す
   const drawInferenceFrame = useCallback(() => {
     const video = videoRef.current;
     const canvas = inferenceCanvasRef.current;
@@ -147,18 +167,18 @@ export default function CameraScanModal({
       video.videoWidth === 0 ||
       video.videoHeight === 0
     ) {
-      return false;
+      return null;
     }
 
     const { sx, sy, sw, sh } = getGuideCropRect(video);
-    if (sw <= 0 || sh <= 0) return false;
+    if (sw <= 0 || sh <= 0) return null;
 
     canvas.width = INFERENCE_SIZE;
     canvas.height = INFERENCE_SIZE;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return false;
+    if (!ctx) return null;
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, INFERENCE_SIZE, INFERENCE_SIZE);
-    return true;
+    return { sx, sy, sw, sh };
   }, []);
 
   // 高解像度送信用：送信用 canvas を sw × sh（元映像解像度）に設定し、
@@ -194,14 +214,31 @@ export default function CameraScanModal({
     let active = true;
     const tick = async () => {
       if (!active) return;
-      if (!drawInferenceFrame()) return; // 映像未準備ならスキップ
+      const crop = drawInferenceFrame(); // 映像未準備なら null
+      if (!crop) return; // スキップ
+
+      // デバッグ①：224×224 クロップ画像をデバッグ canvas へコピー描画
+      if (showDebugRef.current && debugCanvasRef.current) {
+        const dCtx = debugCanvasRef.current.getContext("2d");
+        if (dCtx) {
+          dCtx.clearRect(0, 0, INFERENCE_SIZE, INFERENCE_SIZE);
+          dCtx.drawImage(inferenceCanvasRef.current, 0, 0);
+        }
+      }
 
       let detected = false;
+      let score = null;
       try {
         const result = await onFrameRef.current(inferenceCanvasRef.current);
         // onFrame の戻り値は boolean または { isDetected: boolean, score?: number } の両方に対応
         detected =
           typeof result === "boolean" ? result : !!result?.isDetected;
+        score =
+          typeof result === "object" &&
+          result !== null &&
+          typeof result.score === "number"
+            ? result.score
+            : null;
       } catch (err) {
         detected = false; // 判定関数が例外を投げても画面がクラッシュしない
       }
@@ -223,6 +260,21 @@ export default function CameraScanModal({
         setDetectState("SCANNING");
         captureLockRef.current = false;
       }
+
+      // デバッグ②：確率スコア・判定結果・連続検出回数・クロップ座標を反映
+      setDebugInfo({
+        score,
+        isDetected: detected,
+        consecutiveCount: detectCountRef.current,
+        cropRect: {
+          sx: crop.sx,
+          sy: crop.sy,
+          sw: crop.sw,
+          sh: crop.sh,
+          vw: videoRef.current?.videoWidth ?? 0,
+          vh: videoRef.current?.videoHeight ?? 0,
+        },
+      });
 
       // 前回の await が完了した上で次のフレームを予約（setInterval ではなく setTimeout）
       if (active) {
@@ -293,6 +345,52 @@ export default function CameraScanModal({
           ) : null}
           {cameraError ? (
             <p className="camera-scan-modal-error">{cameraError}</p>
+          ) : null}
+
+          {/* デバッグ：ON/OFF トグルボタン（右上） */}
+          <button
+            type="button"
+            className="camera-scan-modal-debug-toggle"
+            onClick={() => setShowDebug((prev) => !prev)}
+          >
+            DBG: {showDebug ? "ON" : "OFF"}
+          </button>
+
+          {/* デバッグパネル（確率スコア＆224×224クロップ可視化） */}
+          {showDebug ? (
+            <div className="camera-scan-modal-debug-panel">
+              <canvas
+                ref={debugCanvasRef}
+                width={224}
+                height={224}
+                style={{
+                  width: "96px",
+                  height: "96px",
+                  display: "block",
+                  border: debugInfo.isDetected
+                    ? "2px solid #00ff88"
+                    : "2px solid #ff5555",
+                  marginBottom: "4px",
+                }}
+              />
+              <div>
+                {debugInfo.score === null
+                  ? "Score: --"
+                  : `Score: ${debugInfo.score.toFixed(3)} (${(debugInfo.score * 100).toFixed(1)}%)`}
+              </div>
+              <div
+                style={{
+                  color: debugInfo.isDetected ? "#00ff88" : "#ff5555",
+                }}
+              >
+                {`Detect: ${debugInfo.isDetected ? "OK" : "NG"} (連続: ${debugInfo.consecutiveCount})`}
+              </div>
+              {debugInfo.cropRect ? (
+                <div>
+                  {`Video: ${debugInfo.cropRect.vw}x${debugInfo.cropRect.vh} / Crop: ${debugInfo.cropRect.sw}x${debugInfo.cropRect.sh} (${debugInfo.cropRect.sx},${debugInfo.cropRect.sy})`}
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </div>
 
