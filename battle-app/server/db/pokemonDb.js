@@ -321,6 +321,10 @@ export function calcTextSimilarity(ocrText, targetText) {
 export function estimatePokemonFromOcrTexts(texts, options = {}) {
   if (!Array.isArray(texts) || texts.length === 0) return null;
 
+  // 診断ログ：options.debugLog !== false かつ DEBUG_OCR_LOG !== 'false' のときのみ出力
+  const debugLog =
+    options.debugLog !== false && process.env.DEBUG_OCR_LOG !== 'false';
+
   const pokemons = getAllPokemons();
   const numberCandidates = extractNumberCandidates(texts);
 
@@ -354,6 +358,7 @@ export function estimatePokemonFromOcrTexts(texts, options = {}) {
   const threshold = options.threshold ?? 0.45;
 
   let best = null;
+  const allScores = [];
   for (const p of pokemons) {
     // A. 名前スコア（重み 0.55）
     let bestNameSim = 0;
@@ -383,9 +388,56 @@ export function estimatePokemonFromOcrTexts(texts, options = {}) {
     }
 
     const confidence = Number(Math.min(1, nameScore + moveScore + hpScore).toFixed(3));
+    const entry = { pokemon: p, confidence, nameScore, moveScore, hpScore };
+    allScores.push(entry);
     if (best === null || confidence > best.confidence) {
-      best = { pokemon: p, confidence, nameScore, moveScore, hpScore };
+      best = entry;
     }
+  }
+
+  // 上位 3 件（confidence 降順）を診断ログ用に取得
+  const top3 = [...allScores]
+    .sort((a, b) => b.confidence - a.confidence)
+    .slice(0, 3);
+
+  if (debugLog) {
+    const inputDesc = texts.map((item) => {
+      const raw =
+        typeof item === 'string'
+          ? item
+          : item && typeof item.text === 'string'
+            ? item.text
+            : '';
+      const lang =
+        item && typeof item === 'object' && item.lang ? item.lang : '';
+      return `[${lang}] "${raw}"`;
+    });
+
+    const lines = [
+      '-------- [DB Fuzzy Search] --------',
+      `Input texts (${texts.length}): ${inputDesc.join(', ')}`,
+      `Number candidates: [${numberCandidates.join(', ')}]`,
+      `Top 3 matches (threshold=${threshold}):`,
+    ];
+    top3.forEach((e, i) => {
+      lines.push(
+        `  #${i + 1} ${e.pokemon.name} (id=${e.pokemon.id}): ` +
+          `total=${e.confidence.toFixed(3)} ` +
+          `(name=${e.nameScore.toFixed(3)}, move=${e.moveScore.toFixed(3)}, hp=${e.hpScore.toFixed(3)})`,
+      );
+    });
+    const bestConf = best ? best.confidence : 0;
+    if (best && best.confidence >= threshold) {
+      lines.push(
+        `Result: MATCHED -> ${best.pokemon.name} (confidence=${best.confidence.toFixed(3)})`,
+      );
+    } else {
+      lines.push(
+        `Result: NOT MATCHED (best=${bestConf.toFixed(3)} < threshold=${threshold})`,
+      );
+    }
+    lines.push('-----------------------------------');
+    console.log(lines.join('\n'));
   }
 
   if (!best || best.confidence < threshold) return null;

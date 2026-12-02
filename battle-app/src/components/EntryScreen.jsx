@@ -74,6 +74,7 @@ export default function EntryScreen({
 
     try {
       const result = await recognizePickImage(highResDataUrl);
+      console.debug("[EntryScreen] recognize-pick result:", result);
 
       // アプリ内マスターデータとの照合（id → name の優先順）
       const matchedPokemon =
@@ -82,7 +83,26 @@ export default function EntryScreen({
         ) ??
         POKEMON_MASTER.find((p) => result.name === p.name);
 
-      if (!matchedPokemon) {
+      // マスタデータにないポケモン（管理者コンソールで DB に新規登録した場合等）は、
+      // API レスポンスの result.pokemon / pokemonId / name をそのまま採用し、
+      // バトル画面でクラッシュしないよう不足フィールドに安全なデフォルトを補完する。
+      let resolvedPokemon = matchedPokemon;
+      if (!resolvedPokemon && (result.pokemon || result.pokemonId)) {
+        const p = result.pokemon || {};
+        resolvedPokemon = {
+          id: p.id ?? result.pokemonId,
+          name: p.name ?? result.name,
+          type: p.type || "いけい",
+          maxHp: Number(p.maxHp) || 100,
+          atk: Number(p.atk) || 100,
+          def: Number(p.def) || 50,
+          spd: Number(p.spd) || 3,
+          moveName: p.moveName || "たいあたり",
+          sprites: p.sprites || { front: "", back: "" },
+        };
+      }
+
+      if (!resolvedPokemon) {
         setScanStatusMessage(
           "ポケモンが みつかりませんでした。もういちど ためしてね！"
         );
@@ -96,8 +116,8 @@ export default function EntryScreen({
       }
 
       // 登録成功：手動選択と同じロジックでチーム配列に追加
-      setTeam((t) => (t.length < TEAM_SIZE ? [...t, matchedPokemon] : t));
-      setEntryNotice(`${matchedPokemon.name} を スキャンで とうろくした！`);
+      setTeam((t) => (t.length < TEAM_SIZE ? [...t, resolvedPokemon] : t));
+      setEntryNotice(`${resolvedPokemon.name} を スキャンで とうろくした！`);
       // 1体登録ごとにモーダルを閉じ、プレイヤーが枠を確認して次へ進む安全設計
       setIsCameraOpen(false);
     } catch (err) {

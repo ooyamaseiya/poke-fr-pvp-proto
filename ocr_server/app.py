@@ -170,55 +170,71 @@ def _normalise_rapidocr_result(result) -> list[dict]:
     Handles both:
       - New rapidocr: RapidOCROutput object with .boxes, .txts, .scores
       - Old rapidocr: tuple (res, _), where res is a list of [box, text, score]
+
+    Returns [] safely when RapidOCR detected nothing (boxes/txts/scores are
+    None or empty). Avoids implicit truthiness on np.ndarray values.
     """
-    entries: list[dict] = []
+    if result is None:
+        return []
+
+    def _convert_item(box, text, score) -> dict | None:
+        """Build one entry dict, or None if the item should be skipped."""
+        if text is None:
+            return None
+        text = str(text).strip()
+        if not text:
+            return None
+        entry = {
+            "text": text,
+            "score": round(float(score), 4) if score is not None else 0.0,
+        }
+        if box is not None:
+            entry["box"] = [[int(round(p[0])), int(round(p[1]))] for p in box]
+        return entry
+
+    def _convert_items(items) -> list[dict]:
+        entries: list[dict] = []
+        for item in items:
+            box, text, score = item[0], item[1], item[2]
+            entry = _convert_item(box, text, score)
+            if entry is not None:
+                entries.append(entry)
+        return entries
 
     # --- New API: RapidOCROutput object ---
     if hasattr(result, "boxes") and hasattr(result, "txts") and hasattr(result, "scores"):
-        for box, text, score in zip(result.boxes, result.txts, result.scores):
-            text = str(text).strip()
-            if not text:
-                continue
-            entries.append({
-                "text": text,
-                "score": round(float(score), 4),
-                "box": [[int(round(p[0])), int(round(p[1]))] for p in box],
-            })
+        boxes = getattr(result, "boxes", None)
+        txts = getattr(result, "txts", None)
+        scores = getattr(result, "scores", None)
+        # Explicit checks: boxes/txts/scores may be None (no detections) or
+        # np.ndarray (implicit truthiness raises ValueError).
+        if boxes is None or len(boxes) == 0:
+            return []
+        if txts is None or len(txts) == 0:
+            return []
+        if scores is None or len(scores) == 0:
+            return []
+        entries: list[dict] = []
+        for box, text, score in zip(boxes, txts, scores):
+            entry = _convert_item(box, text, score)
+            if entry is not None:
+                entries.append(entry)
         return entries
 
     # --- Old API: tuple (res, _) ---
     if isinstance(result, tuple) and len(result) >= 2:
-        res = result[0]
-        if res is None:
-            return entries
-        for item in res:
-            # item is [box, text, score]
-            box, text, score = item[0], item[1], item[2]
-            text = str(text).strip()
-            if not text:
-                continue
-            entries.append({
-                "text": text,
-                "score": round(float(score), 4),
-                "box": [[int(round(p[0])), int(round(p[1]))] for p in box],
-            })
-        return entries
+        items = result[0]
+        if items is None or len(items) == 0:
+            return []
+        return _convert_items(items)
 
     # --- Fallback: result is already a list of [box, text, score] ---
     if isinstance(result, list):
-        for item in result:
-            box, text, score = item[0], item[1], item[2]
-            text = str(text).strip()
-            if not text:
-                continue
-            entries.append({
-                "text": text,
-                "score": round(float(score), 4),
-                "box": [[int(round(p[0])), int(round(p[1]))] for p in box],
-            })
-        return entries
+        if len(result) == 0:
+            return []
+        return _convert_items(result)
 
-    return entries
+    return []
 
 
 def _run_ocr_with_lang(engine, bgr_img: np.ndarray, lang: str) -> list[dict]:
@@ -270,6 +286,44 @@ def decode_image(data: bytes) -> np.ndarray | None:
         return bgr
     except Exception:
         return None
+
+
+# ---------------------------------------------------------------------------
+# Debug: latest-input / latest-upright image saving
+# ---------------------------------------------------------------------------
+def _debug_save_enabled() -> bool:
+    """Debug image saving is enabled unless DEBUG_OCR_SAVE_IMAGES is "0"/"false"."""
+    val = os.environ.get("DEBUG_OCR_SAVE_IMAGES", "").strip().lower()
+    return val not in ("0", "false")
+
+
+def save_debug_images(bgr_img: np.ndarray, upright_img: np.ndarray) -> list[str]:
+    """Save the latest input + upright images to ocr_server/debug_last/.
+
+    Both files are overwritten on every call (same fixed filenames). Returns
+    the repo-relative display paths when saved, or [] when disabled / on
+    failure. Never raises: every error is swallowed so the /extract handler
+    is never interrupted by a debug-save problem.
+    """
+    if not _debug_save_enabled():
+        return []
+
+    debug_dir = Path(__file__).resolve().parent / "debug_last"
+    input_path = debug_dir / "last_input.jpg"
+    upright_path = debug_dir / "last_upright.jpg"
+
+    try:
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(input_path), bgr_img)
+        cv2.imwrite(str(upright_path), upright_img)
+    except Exception as exc:  # never let debug saving break the handler
+        logger.warning("Failed to save debug images: %s", exc)
+        return []
+
+    return [
+        "ocr_server/debug_last/last_input.jpg",
+        "ocr_server/debug_last/last_upright.jpg",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -344,16 +398,40 @@ async def extract(image: UploadFile = File(...)):
             predicted_class = top1_cls
             texts = texts1
             confidence = round(top1_prob, 4)
+            upright = upright1
         elif eval2 > eval1:
             predicted_class = top2_cls
             texts = texts2
             confidence = round(top2_prob, 4)
+            upright = upright2
         else:
             predicted_class = top1_cls
             texts = texts1
             confidence = round(top1_prob, 4)
+            upright = upright1
 
         fallback_used = True
+
+    # --- Debug: save latest images + emit a per-request console log block ---
+    saved_debug_paths = save_debug_images(bgr_img, upright)
+
+    log_lines = [
+        "================ [OCR /extract] ================",
+        f"Input image: {bgr_img.shape[1]}x{bgr_img.shape[0]} ({len(data)} bytes)",
+        f"Orientation: predicted_class={predicted_class}, "
+        f"confidence={confidence:.4f}, fallback_used={fallback_used}",
+        f"  probs: [{', '.join(f'{p:.3f}' for p in probs)}]",
+    ]
+    if saved_debug_paths:
+        log_lines.append(f"Saved debug images: {', '.join(saved_debug_paths)}")
+    if texts:
+        log_lines.append(f"Extracted texts ({len(texts)} items):")
+        for t in texts:
+            log_lines.append(f'  - [{t["lang"]}:{t["score"]:.4f}] "{t["text"]}"')
+    else:
+        log_lines.append("Extracted texts (0 items): (none)")
+    log_lines.append("================================================")
+    print("\n".join(log_lines), flush=True)
 
     return {
         "orientation": {

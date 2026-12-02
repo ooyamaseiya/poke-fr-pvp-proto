@@ -62,9 +62,19 @@ app.post('/api/recognize-pick', upload.single('image'), async (req, res) => {
     return;
   }
 
+  console.log(
+    `[recognize-pick] received image (${req.file.size} bytes, ${req.file.mimetype})`,
+  );
+
   try {
     const extracted = await extractPickAttributes(req.file.buffer, req.file.mimetype);
+    console.log(
+      `[recognize-pick] ocr done: texts=${extracted.texts.length}, orient=${JSON.stringify(extracted.orientation)}`,
+    );
     const matched = estimatePokemonFromOcrTexts(extracted.texts);
+    console.log(
+      `[recognize-pick] matched=${matched ? `${matched.pokemon.name} (${matched.confidence})` : 'null'}`,
+    );
 
     if (matched === null) {
       // DB に該当なし（フロントエンドで「ポケモンが みつかりませんでした」と案内される）
