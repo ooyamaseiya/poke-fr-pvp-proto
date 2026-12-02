@@ -35,6 +35,40 @@ export function initDb() {
       sprite_back TEXT
     );
   `);
+
+  // 安全なカラム追加マイグレーション：存在しないカラムだけを
+  // ALTER TABLE ... ADD COLUMN で追加する（DROP TABLE はしない）。
+  const NEW_COLUMNS = [
+    ['pick_code', "TEXT DEFAULT ''"],
+    ['name_en', "TEXT DEFAULT ''"],
+    ['atk', 'INTEGER DEFAULT NULL'],
+    ['def', 'INTEGER DEFAULT NULL'],
+    ['sp_atk', 'INTEGER DEFAULT NULL'],
+    ['sp_def', 'INTEGER DEFAULT NULL'],
+    ['type1', "TEXT DEFAULT ''"],
+    ['type2', "TEXT DEFAULT ''"],
+    ['move_name_en', "TEXT DEFAULT ''"],
+    ['move_type', "TEXT DEFAULT ''"],
+    ['move_category', "TEXT DEFAULT ''"],
+    ['move_power', 'INTEGER DEFAULT NULL'],
+    ['gimmick_type', "TEXT DEFAULT ''"],
+    ['special_move_name', "TEXT DEFAULT ''"],
+    ['special_move_name_en', "TEXT DEFAULT ''"],
+    ['grade', 'INTEGER DEFAULT NULL'],
+    ['rank_tier', "TEXT DEFAULT ''"],
+    ['special_tag', "TEXT DEFAULT ''"],
+    ['category', "TEXT DEFAULT ''"],
+  ];
+  const existingColumns = db
+    .prepare('PRAGMA table_info(pokemons)')
+    .all()
+    .map((c) => c.name);
+  for (const [column, definition] of NEW_COLUMNS) {
+    if (!existingColumns.includes(column)) {
+      db.exec(`ALTER TABLE pokemons ADD COLUMN ${column} ${definition}`);
+    }
+  }
+
   const { count } = db.prepare('SELECT COUNT(*) AS count FROM pokemons').get();
   if (count === 0) {
     const insert = db.prepare(`
@@ -53,17 +87,38 @@ export function initDb() {
 
 /**
  * DB行をフロントエンド互換形式に変換する。
+ * 既存フォーマット（id, name, maxHp, spd, moveName, sprites: { front, back }）を
+ * 維持しつつ、拡張フィールドをキャメルケースで含める。
  */
 function toFrontend(row) {
   return {
     id: row.id,
+    pickCode: row.pick_code || '',
     name: row.name,
+    nameEn: row.name_en || '',
     maxHp: row.max_hp,
+    atk: row.atk ?? null,
+    def: row.def ?? null,
+    spAtk: row.sp_atk ?? null,
+    spDef: row.sp_def ?? null,
     spd: row.spd,
-    moveName: row.move_name,
+    type1: row.type1 || '',
+    type2: row.type2 || '',
+    moveName: row.move_name || '',
+    moveNameEn: row.move_name_en || '',
+    moveType: row.move_type || '',
+    moveCategory: row.move_category || '',
+    movePower: row.move_power ?? null,
+    gimmickType: row.gimmick_type || '',
+    specialMoveName: row.special_move_name || '',
+    specialMoveNameEn: row.special_move_name_en || '',
+    grade: row.grade ?? null,
+    rankTier: row.rank_tier || '',
+    specialTag: row.special_tag || '',
+    category: row.category || '',
     sprites: {
-      front: row.sprite_front,
-      back: row.sprite_back,
+      front: row.sprite_front || '',
+      back: row.sprite_back || '',
     },
   };
 }
@@ -124,7 +179,12 @@ export function levenshteinDistance(a, b) {
  * 新規登録・上書き更新（upsert）。
  *
  * 引数 data: { id, name, maxHp, spd, moveName, spriteFront, spriteBack }
+ * ＋拡張: { pickCode, nameEn, atk, def, spAtk, spDef, type1, type2,
+ *          moveNameEn, moveType, moveCategory, movePower, gimmickType,
+ *          specialMoveName, specialMoveNameEn, grade, rankTier,
+ *          specialTag, category }
  * id が空・未指定の場合はユニークID（pick_<timestamp>）を自動生成する。
+ * 未指定の数値項目は null、文字列項目は '' として安全に扱う。
  * 保存したレコードをフロントエンド互換形式で返す。
  */
 export function upsertPokemon(data) {
@@ -140,17 +200,101 @@ export function upsertPokemon(data) {
   const spriteFront = data.spriteFront != null ? data.spriteFront : null;
   const spriteBack = data.spriteBack != null ? data.spriteBack : null;
 
+  // 数値項目：有効な整数のみ採用、それ以外は null
+  const toIntOrNull = (v) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : null;
+  // 文字列項目：文字列のみ採用、それ以外は ''
+  const toStringSafe = (v) => (typeof v === 'string' ? v : '');
+
+  const pickCode = toStringSafe(data.pickCode);
+  const nameEn = toStringSafe(data.nameEn);
+  const atk = toIntOrNull(data.atk);
+  const def = toIntOrNull(data.def);
+  const spAtk = toIntOrNull(data.spAtk);
+  const spDef = toIntOrNull(data.spDef);
+  const type1 = toStringSafe(data.type1);
+  const type2 = toStringSafe(data.type2);
+  const moveNameEn = toStringSafe(data.moveNameEn);
+  const moveType = toStringSafe(data.moveType);
+  const moveCategory = toStringSafe(data.moveCategory);
+  const movePower = toIntOrNull(data.movePower);
+  const gimmickType = toStringSafe(data.gimmickType);
+  const specialMoveName = toStringSafe(data.specialMoveName);
+  const specialMoveNameEn = toStringSafe(data.specialMoveNameEn);
+  const grade = toIntOrNull(data.grade);
+  const rankTier = toStringSafe(data.rankTier);
+  const specialTag = toStringSafe(data.specialTag);
+  const category = toStringSafe(data.category);
+
   db.prepare(`
-    INSERT INTO pokemons (id, name, max_hp, spd, move_name, sprite_front, sprite_back)
-    VALUES (@id, @name, @maxHp, @spd, @moveName, @spriteFront, @spriteBack)
+    INSERT INTO pokemons (
+      id, name, max_hp, spd, move_name, sprite_front, sprite_back,
+      pick_code, name_en, atk, def, sp_atk, sp_def,
+      type1, type2, move_name_en, move_type, move_category, move_power,
+      gimmick_type, special_move_name, special_move_name_en,
+      grade, rank_tier, special_tag, category
+    )
+    VALUES (
+      @id, @name, @maxHp, @spd, @moveName, @spriteFront, @spriteBack,
+      @pickCode, @nameEn, @atk, @def, @spAtk, @spDef,
+      @type1, @type2, @moveNameEn, @moveType, @moveCategory, @movePower,
+      @gimmickType, @specialMoveName, @specialMoveNameEn,
+      @grade, @rankTier, @specialTag, @category
+    )
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
       max_hp = excluded.max_hp,
       spd = excluded.spd,
       move_name = excluded.move_name,
       sprite_front = excluded.sprite_front,
-      sprite_back = excluded.sprite_back;
-  `).run({ id, name, maxHp, spd, moveName, spriteFront, spriteBack });
+      sprite_back = excluded.sprite_back,
+      pick_code = excluded.pick_code,
+      name_en = excluded.name_en,
+      atk = excluded.atk,
+      def = excluded.def,
+      sp_atk = excluded.sp_atk,
+      sp_def = excluded.sp_def,
+      type1 = excluded.type1,
+      type2 = excluded.type2,
+      move_name_en = excluded.move_name_en,
+      move_type = excluded.move_type,
+      move_category = excluded.move_category,
+      move_power = excluded.move_power,
+      gimmick_type = excluded.gimmick_type,
+      special_move_name = excluded.special_move_name,
+      special_move_name_en = excluded.special_move_name_en,
+      grade = excluded.grade,
+      rank_tier = excluded.rank_tier,
+      special_tag = excluded.special_tag,
+      category = excluded.category;
+  `).run({
+    id,
+    name,
+    maxHp,
+    spd,
+    moveName,
+    spriteFront,
+    spriteBack,
+    pickCode,
+    nameEn,
+    atk,
+    def,
+    spAtk,
+    spDef,
+    type1,
+    type2,
+    moveNameEn,
+    moveType,
+    moveCategory,
+    movePower,
+    gimmickType,
+    specialMoveName,
+    specialMoveNameEn,
+    grade,
+    rankTier,
+    specialTag,
+    category,
+  });
 
   const row = db.prepare('SELECT * FROM pokemons WHERE id = ?').get(id);
   return toFrontend(row);

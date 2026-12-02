@@ -1,0 +1,15 @@
+{
+  "pokemons": {
+    "cobalion": {
+      "type1": "はがね",
+      "type2": "かくとう"
+    }
+  },
+  "moves": {
+    "iron-head": {
+      "moveType": "はがね",
+      "moveCategory": "物理",
+      "movePower": 80
+    }
+  }
+}
