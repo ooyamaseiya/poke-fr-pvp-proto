@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { POKEMON_MASTER, TEAM_SIZE, LEAD_COUNT } from "../data/pokemonMaster.js";
 import CameraScanModal from "./CameraScanModal.jsx";
 import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js";
@@ -54,14 +54,17 @@ export default function EntryScreen({
   };
 
   // 定期フレームでのONNX自動検出（canvas224：224×224に描画済み）
-  const handleCameraFrame = async (canvas224) => {
+  // useCallback でメモ化：EntryScreen の毎レンダでの再生成を防ぎ、
+  // CameraScanModal 側の自動推論ループ useEffect が不要に再実行されないようにする。
+  // 戻り値は { isDetected, score } オブジェクトそのもの（score を保持するため）。
+  const handleCameraFrame = useCallback(async (canvas224) => {
     try {
       return await detectPickBack(canvas224);
     } catch (err) {
       console.error(err);
       return false; // 例外でも画面を止めない
     }
-  };
+  }, []);
 
   // 手動・自動キャプチャ時のサーバー送信 → チーム登録
   const handleCameraCapture = async (highResDataUrl) => {

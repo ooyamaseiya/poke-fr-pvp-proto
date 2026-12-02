@@ -72,12 +72,13 @@ export default function CameraScanModal({
   const inferenceCanvasRef = useRef(null); // 推論用 canvas（固定 224×224）
   const captureCanvasRef = useRef(null); // 送信用 canvas（元映像解像度 sw × sh）
   const streamRef = useRef(null);
-  const timerRef = useRef(null);
   const captureLockRef = useRef(false);
   const detectCountRef = useRef(0);
 
   const [cameraError, setCameraError] = useState(null);
   const [videoReady, setVideoReady] = useState(false);
+  // 推論ループ開始のゲート：映像サイズ（videoWidth>0）が確定したタイミングで true
+  const [isCameraReady, setIsCameraReady] = useState(false);
   const [detectState, setDetectState] = useState("SCANNING"); // "SCANNING" | "DETECTED"
 
   // デバッグオーバーレイ（確率スコア＆224×224クロップ可視化）
@@ -144,6 +145,7 @@ export default function CameraScanModal({
     if (!isOpen) {
       setCameraError(null);
       setVideoReady(false);
+      setIsCameraReady(false);
       setDetectState("SCANNING");
       setDebugInfo({
         score: null,
@@ -208,88 +210,98 @@ export default function CameraScanModal({
   }, []);
 
   // 定期フレーム取得と自動キャプチャ（onFrame が渡された場合のみ有効）
+  // 修正：setInterval + isProcessing ガード。
+  // 旧実装は「映像未準備(drawInferenceFrame→null)で tick が即 return」するため、
+  // 最初の 1 回のフレーム取得がスキップされるとループが二度と復活せず
+  // 自動推論が起動しない問題があった。setInterval にすることで
+  // 映像が準備できるまで間隔を維持したまま継続し、準備完了後に必ず推論が走らせる。
   useEffect(() => {
-    if (!isOpen || !onFrame || isSubmitting) return undefined;
+    if (!isOpen || !isCameraReady || !onFrame || isSubmitting) return undefined;
 
-    let active = true;
+    let cancelled = false;
+    let isProcessing = false;
+
     const tick = async () => {
-      if (!active) return;
-      const crop = drawInferenceFrame(); // 映像未準備なら null
-      if (!crop) return; // スキップ
+      if (cancelled || isProcessing) return;
+      const videoEl = videoRef.current;
+      // 映像がまだ再生・準備できていない間は即 return（setInterval が継続するので再開される）
+      if (!videoEl || videoEl.readyState < 2 || videoEl.videoWidth === 0) return;
 
-      // デバッグ①：224×224 クロップ画像をデバッグ canvas へコピー描画
-      if (showDebugRef.current && debugCanvasRef.current) {
-        const dCtx = debugCanvasRef.current.getContext("2d");
-        if (dCtx) {
-          dCtx.clearRect(0, 0, INFERENCE_SIZE, INFERENCE_SIZE);
-          dCtx.drawImage(inferenceCanvasRef.current, 0, 0);
-        }
-      }
-
-      let detected = false;
-      let score = null;
+      isProcessing = true;
       try {
+        // 1. ガイド枠を 224×224 の inferenceCanvas へクロップ描画
+        const crop = drawInferenceFrame();
+        if (!crop) return; // 映像未準備（稀）
+
+        // 2. showDebug が true なら debugCanvasRef.current へコピー描画
+        if (showDebugRef.current && debugCanvasRef.current) {
+          const dCtx = debugCanvasRef.current.getContext("2d");
+          if (dCtx) {
+            dCtx.clearRect(0, 0, INFERENCE_SIZE, INFERENCE_SIZE);
+            dCtx.drawImage(inferenceCanvasRef.current, 0, 0);
+          }
+        }
+
+        // 3. ONNX 推論実行
         const result = await onFrameRef.current(inferenceCanvasRef.current);
+        if (cancelled) return;
+
         // onFrame の戻り値は boolean または { isDetected: boolean, score?: number } の両方に対応
-        detected =
+        const detected =
           typeof result === "boolean" ? result : !!result?.isDetected;
-        score =
+        const score =
           typeof result === "object" &&
           result !== null &&
           typeof result.score === "number"
             ? result.score
             : null;
-      } catch (err) {
-        detected = false; // 判定関数が例外を投げても画面がクラッシュしない
-      }
-      if (!active) return;
 
-      if (detected) {
-        detectCountRef.current += 1;
-        setDetectState("DETECTED");
-        if (detectCountRef.current >= DETECTION_CONFIRM_COUNT) {
-          // 2回連続で検出された：その時点のフレームを自動キャプチャ（高解像度）
+        // 4. 判定結果の反映・連続検出カウント
+        if (detected) {
+          detectCountRef.current += 1;
+          setDetectState("DETECTED");
+          if (detectCountRef.current >= DETECTION_CONFIRM_COUNT) {
+            // 2回連続で検出された：その時点のフレームを自動キャプチャ（高解像度）
+            detectCountRef.current = 0;
+            if (captureLockRef.current) return; // 多重送信防止（ロック中）
+            captureLockRef.current = true;
+            captureHighRes();
+            // ロックは onFrame が false を返す（検出状態がリセットされる）時点まで保持
+          }
+        } else {
           detectCountRef.current = 0;
-          if (captureLockRef.current) return; // 多重送信防止（ロック中）
-          captureLockRef.current = true;
-          captureHighRes();
-          // ロックは onFrame が false を返す（検出状態がリセットされる）時点まで保持
+          setDetectState("SCANNING");
+          captureLockRef.current = false;
         }
-      } else {
-        detectCountRef.current = 0;
-        setDetectState("SCANNING");
-        captureLockRef.current = false;
-      }
 
-      // デバッグ②：確率スコア・判定結果・連続検出回数・クロップ座標を反映
-      setDebugInfo({
-        score,
-        isDetected: detected,
-        consecutiveCount: detectCountRef.current,
-        cropRect: {
-          sx: crop.sx,
-          sy: crop.sy,
-          sw: crop.sw,
-          sh: crop.sh,
-          vw: videoRef.current?.videoWidth ?? 0,
-          vh: videoRef.current?.videoHeight ?? 0,
-        },
-      });
-
-      // 前回の await が完了した上で次のフレームを予約（setInterval ではなく setTimeout）
-      if (active) {
-        timerRef.current = setTimeout(tick, FRAME_INTERVAL_MS);
+        // 5. デバッグ：確率スコア・判定結果・連続検出回数・クロップ座標を反映
+        setDebugInfo({
+          score,
+          isDetected: detected,
+          consecutiveCount: detectCountRef.current,
+          cropRect: {
+            sx: crop.sx,
+            sy: crop.sy,
+            sw: crop.sw,
+            sh: crop.sh,
+            vw: videoEl.videoWidth,
+            vh: videoEl.videoHeight,
+          },
+        });
+      } catch (err) {
+        console.error("[CameraScanModal auto-detect error]", err);
+      } finally {
+        isProcessing = false;
       }
     };
 
-    timerRef.current = setTimeout(tick, FRAME_INTERVAL_MS);
+    const timerId = window.setInterval(tick, FRAME_INTERVAL_MS);
 
     return () => {
-      active = false;
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = null;
+      cancelled = true;
+      window.clearInterval(timerId);
     };
-  }, [isOpen, onFrame, isSubmitting, drawInferenceFrame, captureHighRes]);
+  }, [isOpen, isCameraReady, onFrame, isSubmitting, drawInferenceFrame, captureHighRes]);
 
   // 手動キャプチャ（ボタン押下）：高解像度クロップを送信用画像にする
   const handleManualCapture = () => {
@@ -336,7 +348,12 @@ export default function CameraScanModal({
             playsInline
             muted
             onPlaying={() => {
-              setVideoReady(videoRef.current?.videoWidth > 0);
+              // 再生開始＝映像サイズが確定したタイミング。
+              // videoWidth > 0 の確認と同時に関数化ゲート(isCameraReady)を有効化し、
+              // 自動推論ループが安全に起動できる状態にする。
+              const width = videoRef.current?.videoWidth ?? 0;
+              setVideoReady(width > 0);
+              setIsCameraReady(width > 0);
             }}
           />
           {!cameraError ? <div className={guideClass} aria-hidden="true" /> : null}
