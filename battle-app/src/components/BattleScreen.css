@@ -97,6 +97,8 @@
   justify-content: center;
   gap: 4px;
   background: var(--bg);
+  /* Step UI-1: 演出オーバーレイ（.battle-effect-layer）の絶対定位の基準にする */
+  position: relative;
 }
 
 .battle-row {
@@ -147,6 +149,15 @@
   height: 26px;
   margin: 0 8px;
   border-top: 2px dashed rgba(24, 24, 24, 0.25);
+}
+
+/* Step UI-3: AttackEffectOverlay 差し込み口（タイプ別攻撃エフェクトのオーバーレイ）
+   操作を妨げないよう pointer-events: none、ステージ全体を覆う */
+.battle-effect-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
 }
 
 /* 立ち絵（ドット絵：ピクセル描画）*/
@@ -233,8 +244,8 @@
 .hp-fill {
   height: 100%;
   background: #30b830;
-  /* ダメージ時にHPバーが滑らかに減る（Step 2-3b） */
-  transition: width 0.5s linear;
+  /* ダメージ時にHPバーが滑らかに減る（Step 2-3b / Step UI-1: フェーズ5 hp_drop で State 更新） */
+  transition: width 0.45s ease-out;
 }
 
 .battle-hp {

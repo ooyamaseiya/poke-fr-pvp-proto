@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
 import BenchSelectModal from "./BenchSelectModal.jsx";
 import ResultModal from "./ResultModal.jsx";
@@ -33,14 +33,20 @@ export function calculateDamage(attacker, defender) {
   return Math.max(15, Math.floor(base * variance)); // 最低保証 15 ダメージ
 }
 
-// 全体攻撃の適用：相手の生存ポケモン全員にダメージ（下限0、0なら戦闘不能）
-function applyDamageToField(attacker, field) {
-  return field.map((p) => {
+// 全体攻撃の「結果だけ」を事前計算する（純粋関数：Step UI-1）
+// 相手の生存ポケモン全員にダメージを計算し、HP反映後の新フィールドと総ダメージ量を返す。
+// State（HP）への反映はフェーズ5（hp_drop）で行うため、ここでは計算のみ行う。
+// 既存のダメージ計算（calculateDamage / 下限保証15 / 戦闘不能判定）を維持する。
+export function computeDamageResult(attacker, defenderField) {
+  let totalDamage = 0;
+  const nextField = defenderField.map((p) => {
     if (p.isFainted) return p;
     const dmg = calculateDamage(attacker, p);
     const nextHp = Math.max(0, p.currentHp - dmg);
+    totalDamage += dmg;
     return { ...p, currentHp: nextHp, isFainted: nextHp <= 0 };
   });
+  return { nextField, totalDamage };
 }
 
 // 詰み防止ルール（Step 2-3c）：
@@ -79,8 +85,20 @@ export function updateFatigue(field, attacked) {
   return preventSoftlock(decremented);
 }
 
-// 待機関数（非同期フェーズの自動進行用）
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// 演出状態（Step UI-1：攻撃シーケンスの単一 State。Step UI-2 / UI-3 が参照する）
+// phase: 'idle' | 'announce' | 'windup' | 'effect' | 'hit' | 'hp_drop'
+// attackerSide / defenderSide: 'player'（P1・味方）| 'enemy'（P2・敵）| null
+const INITIAL_ANIM_STATE = {
+  phase: "idle",
+  attackerSide: null,
+  defenderSide: null,
+  moveName: "",
+  moveType: "", // 技タイプ（例: 'はがね'、未設定時は ''）
+  moveCategory: "", // 技分類（'物理' | '特殊' | '変化' | ''）
+  isSpecial: false, // 特殊技（Zワザ等）かどうか
+  effectiveness: 1, // タイプ相性倍率（例: 2, 1, 0.5、未計算時は 1）
+  damage: 0, // 今回のダメージ量
+};
 
 // 最大ターン数（Step 2-4b-2）
 const MAX_TURNS = 6;
@@ -166,6 +184,29 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   // 勝敗判定結果（Step 2-4b-3：バトル終了時だけ保持）
   const [battleResult, setBattleResult] = useState(null);
 
+  // 演出状態（Step UI-1：単一 State。Step UI-2 の CSS モーション / UI-3 のエフェクトが参照する）
+  const [animState, setAnimState] = useState(INITIAL_ANIM_STATE);
+  // 演出実行中フラグ（true の間、ボタン類を disabled にして二重実行を防止）
+  const [isAnimating, setIsAnimating] = useState(false);
+  // シーケンス世代ID（アンマウント・リセット時に ++ して、古い setTimeout の State 書き換えを無効化）
+  const sequenceIdRef = useRef(0);
+
+  // アンマウント時の安全なキャンセル：世代IDを bump して進行中の演出を中断
+  useEffect(() => {
+    return () => {
+      sequenceIdRef.current += 1;
+    };
+  }, []);
+
+  // キャンセル可能な待機関数（Step UI-1：シーケンス世代ID管理）
+  // resolve される値は「まだ有効（true）/ キャンセル済み（false）」を意味する。
+  const waitStep = (ms, seqId) =>
+    new Promise((resolve) => {
+      window.setTimeout(() => {
+        resolve(sequenceIdRef.current === seqId);
+      }, ms);
+    });
+
   // P1が選んだ：インデックス保存 → 即座に目隠し画面へ
   const selectP1 = (i) => {
     setP1SelectedIndex(i);
@@ -181,8 +222,70 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     runTurnFlow(result, p1Field, p2Field, p1SelectedIndex, i);
   };
 
-  // 攻撃実行フロー（Step 2-3b：自動進行）
-  // SPEED_RESULT → EXEC_FIRST → EXEC_SECOND → ターン終了（選択リセット/TEST_END）
+  // 1回の攻撃シーケンス（独立した非同期関数：Step UI-1）
+  // 5 フェーズ：announce → windup → effect → hit → hp_drop を順番に実行する。
+  // ダメージ結果はフェーズ1の前に「結果だけ」を事前計算し、State（HP）への反映は
+  // フェーズ5（hp_drop）で行うことで、「メッセージ → 溜め → エフェクト → 被弾 → HPバー減少」
+  // という自然な流れを実現する。
+  // 戻り値: { canceled, nextDefenderField }
+  //   canceled=true ならアンマウント/リセットで中断された（呼び出し側は後続処理を中断）
+  //   nextDefenderField はダメージ反映後の新フィールド（ひんしチェック用）
+  const executeSingleAttack = async ({
+    seqId,
+    attackerSide,
+    defenderSide,
+    attacker,
+    defenderField,
+  }) => {
+    // フェーズ1の前に結果だけ計算（State 反映はフェーズ5で行う）
+    const { nextField, totalDamage } = computeDamageResult(attacker, defenderField);
+
+    // 演出状態のベース（phase を除く。各フェーズで phase を上書きして set する）
+    const baseAnim = {
+      attackerSide,
+      defenderSide,
+      moveName: attacker.moveName || "",
+      moveType: attacker.moveType || "",
+      moveCategory: attacker.moveCategory || "",
+      isSpecial: !!attacker.isSpecial,
+      effectiveness: 1, // タイプ相性は本ステップでは未実装（既定値 1）
+      damage: totalDamage,
+    };
+
+    const cancel = () => ({ canceled: true, nextDefenderField: defenderField });
+
+    // フェーズ1: announce（攻撃メッセージ表示。この時点では相手のHPを減らさない）
+    setAnimState({ ...baseAnim, phase: "announce" });
+    setMessage(
+      `P${attackerSide === "player" ? "1" : "2"} の ${attacker.name} の ${attacker.moveName}！`
+    );
+    if (!(await waitStep(450, seqId))) return cancel();
+
+    // フェーズ2: windup（攻撃側の予備動作：Step UI-2 で突進・発光モーションを接続する枠）
+    setAnimState({ ...baseAnim, phase: "windup" });
+    if (!(await waitStep(220, seqId))) return cancel();
+
+    // フェーズ3: effect（攻撃エフェクト再生：Step UI-3 でタイプ別エフェクトを接続する枠）
+    setAnimState({ ...baseAnim, phase: "effect" });
+    if (!(await waitStep(450, seqId))) return cancel();
+
+    // フェーズ4: hit（被弾リアクション：Step UI-2 で点滅・シェイクを接続する枠）
+    setAnimState({ ...baseAnim, phase: "hit" });
+    if (!(await waitStep(350, seqId))) return cancel();
+
+    // フェーズ5: hp_drop（ここで初めて相手の HP State を更新し、HPバーが滑らかに減るのを待つ。
+    // あわせて相性メッセージ・ダメージ結果を表示）
+    setAnimState({ ...baseAnim, phase: "hp_drop" });
+    setMessage("あいての ポケモンたちに ダメージ！");
+    if (defenderSide === "player") setP1Field(nextField);
+    else setP2Field(nextField);
+    if (!(await waitStep(550, seqId))) return cancel();
+
+    return { canceled: false, nextDefenderField: nextField };
+  };
+
+  // 攻撃実行フロー（Step 2-3b：自動進行 + Step UI-1：フェーズ別非同期シーケンス）
+  // SPEED_RESULT → 先攻攻撃 → 後攻攻撃（ひんしチェック）→ ターン終了（選択リセット/TEST_END）
   const runTurnFlow = async (order, p1F0, p2F0, p1Sel, p2Sel) => {
     // 非同期処理中に stale state の HP を読んでしまうのを防ぐため、ローカルコピーを管理
     let p1F = p1F0;
@@ -191,99 +294,108 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     const p1Attacked = new Set();
     const p2Attacked = new Set();
 
-    // 1. SPEED_RESULT：判定メッセージを表示中（約1200ms待機）
-    await wait(1200);
+    // シーケンス世代ID（実行開始時点で確定。キャンセル判定に使用）
+    const seqId = sequenceIdRef.current;
 
-    // 2. 先攻の攻撃実行（EXEC_FIRST）
-    const firstPlayer = order.first;
-    const secondPlayer = order.second;
-    const firstPokemon = firstPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
+    try {
+      // 1. SPEED_RESULT：判定メッセージを表示中（約1200ms待機）
+      if (!(await waitStep(1200, seqId))) return;
 
-    // 先攻は必ず攻撃を実行する
-    if (firstPlayer === "P1") p1Attacked.add(p1Sel);
-    else p2Attacked.add(p2Sel);
+      // 演出実行中フラグを true に（攻撃ボタン・交代ボタン・次へボタン等を disabled にして二重実行を防止）
+      setIsAnimating(true);
 
-    setTurnPhase(PHASE_EXEC_FIRST);
-    setMessage(
-      `P${firstPlayer === "P1" ? "1" : "2"} の ${firstPokemon.name} の ${firstPokemon.moveName}！`
-    );
-    await wait(1000);
+      const firstPlayer = order.first;
+      const secondPlayer = order.second;
+      const firstPokemon = firstPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
+      const firstSide = firstPlayer === "P1" ? "player" : "enemy";
+      const secondSide = secondPlayer === "P1" ? "player" : "enemy";
 
-    // 相手フィールドの生存ポケモン全員にダメージを適用
-    if (secondPlayer === "P1") {
-      p1F = applyDamageToField(firstPokemon, p1F);
-      setP1Field(p1F);
-    } else {
-      p2F = applyDamageToField(firstPokemon, p2F);
-      setP2Field(p2F);
-    }
-    setMessage("あいての ポケモンたちに ダメージ！");
-    await wait(1200);
-
-    // 3. 後攻の攻撃実行（EXEC_SECOND）
-    setTurnPhase(PHASE_EXEC_SECOND);
-    // 先攻の攻撃による最新のHP状態に基づいて戦闘不能をチェック
-    const secondPokemon =
-      secondPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
-
-    if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
-      // たおれている：攻撃をキャンセル
-      setMessage(`${secondPokemon.name} は たおれて こうげきできない！`);
-      await wait(1200);
-    } else {
-      // 後攻は実際にかける（攻撃実行のポケモンにマークする）
-      if (secondPlayer === "P1") p1Attacked.add(p1Sel);
+      // 先攻は必ず攻撃を実行する
+      if (firstPlayer === "P1") p1Attacked.add(p1Sel);
       else p2Attacked.add(p2Sel);
-      setMessage(
-        `P${secondPlayer === "P1" ? "1" : "2"} の ${secondPokemon.name} の ${secondPokemon.moveName}！`
-      );
-      await wait(1000);
 
-      // 先攻と同様に相手フィールドの生存ポケモン全員にダメージを適用
-      if (firstPlayer === "P1") {
-        p1F = applyDamageToField(secondPokemon, p1F);
-        setP1Field(p1F);
+      // 2. 先攻の攻撃実行（EXEC_FIRST）
+      setTurnPhase(PHASE_EXEC_FIRST);
+      // 被弾対象フィールド（先攻の相手側）
+      const firstDefenderField = secondPlayer === "P1" ? p1F : p2F;
+      const firstResult = await executeSingleAttack({
+        seqId,
+        attackerSide: firstSide,
+        defenderSide: secondSide,
+        attacker: firstPokemon,
+        defenderField: firstDefenderField,
+      });
+      if (firstResult.canceled) return;
+      // ローカルフィールドを最新に（ひんしチェック・ターン終了処理用）
+      if (secondPlayer === "P1") p1F = firstResult.nextDefenderField;
+      else p2F = firstResult.nextDefenderField;
+
+      // 3. 後攻の攻撃実行（EXEC_SECOND）：先攻の攻撃による最新HP状態に基づいてひんしチェック
+      const secondPokemon =
+        secondPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
+
+      if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
+        // たおれている：後攻の攻撃をスキップし、ひんしメッセージを表示
+        setMessage(`${secondPokemon.name} は たおれた！`);
+        if (!(await waitStep(1200, seqId))) return;
       } else {
-        p2F = applyDamageToField(secondPokemon, p2F);
-        setP2Field(p2F);
+        // 後攻は実際にかける（攻撃実行のポケモンにマークする）
+        if (secondPlayer === "P1") p1Attacked.add(p1Sel);
+        else p2Attacked.add(p2Sel);
+        setTurnPhase(PHASE_EXEC_SECOND);
+        // 被弾対象フィールド（後攻の相手側＝先攻のフィールド）
+        const secondDefenderField = firstPlayer === "P1" ? p1F : p2F;
+        const secondResult = await executeSingleAttack({
+          seqId,
+          attackerSide: secondSide,
+          defenderSide: firstSide,
+          attacker: secondPokemon,
+          defenderField: secondDefenderField,
+        });
+        if (secondResult.canceled) return;
+        // ローカルフィールドを最新に（ターン終了処理用）
+        if (firstPlayer === "P1") p1F = secondResult.nextDefenderField;
+        else p2F = secondResult.nextDefenderField;
       }
-      setMessage("あいての ポケモンたちに ダメージ！");
-      await wait(1200);
-    }
 
-    // 4. ターン終了・次の選択へ
-    // 疲労状態の更新（Step 2-3c）：減算 → 攻撃者に付与 → 詰み防止
-    p1F = updateFatigue(p1F, p1Attacked);
-    p2F = updateFatigue(p2F, p2Attacked);
-    setP1Field(p1F);
-    setP2Field(p2F);
+      // 4. ターン終了・次の選択へ
+      // 疲労状態の更新（Step 2-3c）：減算 → 攻撃者に付与 → 詰み防止
+      p1F = updateFatigue(p1F, p1Attacked);
+      p2F = updateFatigue(p2F, p2Attacked);
+      setP1Field(p1F);
+      setP2Field(p2F);
 
-    setP1SelectedIndex(null);
-    setP2SelectedIndex(null);
-    setTurnOrder(null);
+      setP1SelectedIndex(null);
+      setP2SelectedIndex(null);
+      setTurnOrder(null);
 
-    // バトル終了判定（Step 2-4b-3）：攻撃計算・疲労更新直後、P1交代チェックに入る直前
-    // ReactのState更新遅延を防ぐため、攻撃計算直後の最新配列（p1F/p2F）と現在の控え・ターンを使う
-    const p1AliveAfterAttack = countAlive(p1F, p1Bench);
-    const p2AliveAfterAttack = countAlive(p2F, p2Bench);
-    const isBattleOver =
-      p1AliveAfterAttack === 0 || p2AliveAfterAttack === 0 || turn >= MAX_TURNS;
+      // バトル終了判定（Step 2-4b-3）：攻撃計算・疲労更新直後、P1交代チェックに入る直前
+      // ReactのState更新遅延を防ぐため、攻撃計算直後の最新配列（p1F/p2F）と現在の控え・ターンを使う
+      const p1AliveAfterAttack = countAlive(p1F, p1Bench);
+      const p2AliveAfterAttack = countAlive(p2F, p2Bench);
+      const isBattleOver =
+        p1AliveAfterAttack === 0 || p2AliveAfterAttack === 0 || turn >= MAX_TURNS;
 
-    if (isBattleOver) {
-      const result = judgeBattleResult(p1F, p1Bench, p2F, p2Bench);
-      setBattleResult(result);
-      setTurnPhase(PHASE_RESULT);
-      return; // 交代モーダルや次ターン遷移には進まず、ここで終了する
-    }
+      if (isBattleOver) {
+        const result = judgeBattleResult(p1F, p1Bench, p2F, p2Bench);
+        setBattleResult(result);
+        setTurnPhase(PHASE_RESULT);
+        return; // 交代モーダルや次ターン遷移には進まず、ここで終了する
+      }
 
-    // P1交代チェック（Step 2-4a-2）：攻撃計算直後の最新状態（p1F）で判定する
-    if (p1F.some((p) => p.isFainted) && p1Bench.length > 0) {
-      setTurnPhase(PHASE_REPLACE_P1);
-      setMessage("P1の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！");
-    } else {
-      // P1交代が不要だったとき：P2交代チェックへ（Step 2-4a-3 ティング①）
-      // 攻撃計算直後の最新配列（p1F/p2F）を渡して stale state を避ける
-      proceedAfterP1Replace(p1F, p2F, p2Bench);
+      // P1交代チェック（Step 2-4a-2）：攻撃計算直後の最新状態（p1F）で判定する
+      if (p1F.some((p) => p.isFainted) && p1Bench.length > 0) {
+        setTurnPhase(PHASE_REPLACE_P1);
+        setMessage("P1の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！");
+      } else {
+        // P1交代が不要だったとき：P2交代チェックへ（Step 2-4a-3 ティング①）
+        // 攻撃計算直後の最新配列（p1F/p2F）を渡して stale state を避ける
+        proceedAfterP1Replace(p1F, p2F, p2Bench);
+      }
+    } finally {
+      // 演出終了・キャンセル・エラー時：演出状態とアニメーションフラグを必ずリセット
+      setAnimState(INITIAL_ANIM_STATE);
+      setIsAnimating(false);
     }
   };
 
@@ -388,7 +500,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   };
 
   // リセット：両選択と判定結果を null に戻し、P1選択から再開
+  // （Step UI-1：進行中の演出を世代ID bump でキャンセルし、演出状態をリセット）
   const resetSelection = () => {
+    sequenceIdRef.current += 1;
+    setAnimState(INITIAL_ANIM_STATE);
+    setIsAnimating(false);
     setP1SelectedIndex(null);
     setP2SelectedIndex(null);
     setTurnOrder(null);
@@ -396,7 +512,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   };
 
   // HPリセット（テスト用）：全員のHPを全回復し、最初からやり直す
+  // （Step UI-1：進行中の演出を世代ID bump でキャンセルし、演出状態をリセット）
   const resetAll = () => {
+    sequenceIdRef.current += 1;
+    setAnimState(INITIAL_ANIM_STATE);
+    setIsAnimating(false);
     setP1Field(makeField(p1));
     setP2Field(makeField(p2));
     setP1Bench((p1Team || []).slice(3, 6));
@@ -502,17 +622,30 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           <span className="battle-bench-count" title="P2の控え残数">
             P2ひかえ: {p2Bench.length}
           </span>
-          <button className="battle-reset-hp" onClick={resetAll} title="テスト用：全HP回復して最初からやり直す">
+          <button
+            className="battle-reset-hp"
+            onClick={resetAll}
+            disabled={isAnimating}
+            title="テスト用：全HP回復して最初からやり直す"
+          >
             HPリセット
           </button>
-          <button className="battle-back" onClick={onBack}>
+          <button
+            className="battle-back"
+            onClick={onBack}
+            disabled={isAnimating}
+          >
             もどる
           </button>
         </div>
       </header>
 
       {/* ② バトルフィールド（P2 上段 / P1 下段） */}
-      <section className="battle-field">
+      {/* Step UI-1: ステージに data-battle-phase を付与（Step UI-2 の CSS セレクタ用） */}
+      <section
+        className="battle-field"
+        data-battle-phase={animState.phase}
+      >
         {/* 上段：相手（P2） */}
         <div className="battle-row battle-row-p2">
           {p2Field.map((p, i) => (
@@ -523,6 +656,16 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
                   ? "battle-card-selected battle-card-selected-p2"
                   : ""
               }`}
+              // Step UI-1: 演出状態の data 属性（side='enemy'）。Step UI-2 の CSS セレクタ用
+              data-anim-role={
+                animState.attackerSide === "enemy"
+                  ? "attacker"
+                  : animState.defenderSide === "enemy"
+                  ? "defender"
+                  : "idle"
+              }
+              data-anim-phase={animState.phase}
+              data-move-category={animState.moveCategory || "物理"}
             >
               <div className="battle-status">
                 <span className="battle-name">{p.name}</span>
@@ -587,6 +730,16 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
                   ? "battle-card-selected battle-card-selected-p1"
                   : ""
               }`}
+              // Step UI-1: 演出状態の data 属性（side='player'）。Step UI-2 の CSS セレクタ用
+              data-anim-role={
+                animState.attackerSide === "player"
+                  ? "attacker"
+                  : animState.defenderSide === "player"
+                  ? "defender"
+                  : "idle"
+              }
+              data-anim-phase={animState.phase}
+              data-move-category={animState.moveCategory || "物理"}
             >
               {/* 疲労状態：立ち絵コンテナ（position:relative）の左上に 💦 マークをオーバーレイ表示（Step 2-3c） */}
               <div className="battle-sprite-wrap">
@@ -640,6 +793,15 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             </div>
           ))}
         </div>
+
+        {/* Step UI-3: AttackEffectOverlay 差し込み口（position: relative なステージ末尾） */}
+        <div
+          className="battle-effect-layer"
+          data-phase={animState.phase}
+          data-move-type={animState.moveType}
+          data-move-category={animState.moveCategory}
+          aria-hidden="true"
+        />
       </section>
 
       {/* ③ メッセージウィンドウ */}
@@ -701,11 +863,19 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
               </div>
             </>
           ) : turnPhase === PHASE_TEST_END ? (
-            <button className="battle-reset" onClick={resetAll}>
+            <button
+              className="battle-reset"
+              onClick={resetAll}
+              disabled={isAnimating}
+            >
               もういちど えらぶ（HPリセット）
             </button>
           ) : turnPhase === PHASE_SPEED_RESULT ? (
-            <button className="battle-reset" onClick={resetSelection}>
+            <button
+              className="battle-reset"
+              onClick={resetSelection}
+              disabled={isAnimating}
+            >
               もういちど えらぶ（リセット）
             </button>
           ) : (
