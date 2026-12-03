@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
 import BenchSelectModal from "./BenchSelectModal.jsx";
 import ResultModal from "./ResultModal.jsx";
+import AttackEffectOverlay from "./AttackEffectOverlay.jsx";
 import "./BattleScreen.css";
 
 // 開発中、props が未定義でもクラッシュしないためのダミーフォールバック
@@ -813,7 +814,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           data-move-type={animState.moveType}
           data-move-category={animState.moveCategory}
           aria-hidden="true"
-        />
+        >
+          <AttackEffectOverlay animState={animState} />
+        </div>
       </section>
 
       {/* ③ メッセージウィンドウ */}

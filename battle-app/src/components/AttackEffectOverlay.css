@@ -1,0 +1,295 @@
+/* ===== Step UI-3: タイプ別攻撃エフェクト（AttackEffectOverlay）===== */
+/* インライン SVG + CSS @keyframes のみで完結する軽量エフェクト。
+   配色はルート要素の CSS 変数（--fx-primary / --fx-secondary / --fx-glow）で注入。
+   再生時間はすべて 440ms 以内（effect フェーズ 450ms に収まる）。 */
+
+/* ルート：ステージ全体を覆う非操作オーバーレイ */
+.fx-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+  overflow: hidden;
+}
+
+.fx-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 共有：SVG 要素を「自分自身の中心」基準でスケール・回転するための設定 */
+.fx-ring,
+.fx-slash,
+.fx-sparkle,
+.fx-dot,
+.fx-aura-ring,
+.fx-aura-particle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* ===== ① slash（斬撃・打撃系）===== */
+/* 斜め交差の鋭い光線：被弾点中心でスケールアウト + フェード */
+.fx-slash {
+  stroke: var(--fx-primary);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: fx-slash-pop 380ms ease-out forwards;
+}
+
+/* 2 本目の光線：glow 色 + 若干の時間差 */
+.fx-slash-b {
+  stroke: var(--fx-glow);
+  animation-delay: 50ms;
+}
+
+@keyframes fx-slash-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  35% {
+    opacity: 1;
+  }
+  60% {
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+/* 衝撃リング：被弾点中心から広がる */
+.fx-ring {
+  fill: none;
+  stroke: var(--fx-primary);
+  stroke-width: 2;
+  opacity: 0;
+  animation: fx-ring-burst 360ms ease-out forwards;
+}
+
+/* 2 重目のリング：glow 色 + 時間差 */
+.fx-ring-b {
+  stroke: var(--fx-glow);
+  animation-delay: 60ms;
+}
+
+@keyframes fx-ring-burst {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.2);
+  }
+  70% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+
+/* ドット火花：--fx-dx / --fx-dy で外側へ弾けてフェードアウト */
+.fx-dot {
+  fill: var(--fx-glow);
+  opacity: 0;
+  animation: fx-dot-fly 280ms ease-out forwards;
+}
+
+@keyframes fx-dot-fly {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(0.4);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--fx-dx, 10px), var(--fx-dy, -10px)) scale(1);
+  }
+}
+
+/* ===== ② beam（飛翔・ビーム系）===== */
+/* 起点 → 被弾点へのエネルギー線：dashoffset で一瞬で伸びて消える
+   （pathLength=100 で長さを正規化済み） */
+.fx-beam-outer {
+  stroke: var(--fx-primary);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  animation: fx-beam-draw 420ms ease-out forwards;
+}
+
+/* ビームの芯：細い glow 線 */
+.fx-beam-core {
+  stroke: var(--fx-glow);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  animation: fx-beam-draw 420ms ease-out forwards;
+}
+
+@keyframes fx-beam-draw {
+  0% {
+    stroke-dashoffset: 100;
+    opacity: 1;
+  }
+  30% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+/* ===== ③ burst（爆発・波動系）===== */
+/* でんきのジグザグ稲波パス：チカチカ点滅して消える */
+.fx-bolt {
+  fill: none;
+  stroke: var(--fx-glow);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  opacity: 0;
+  animation: fx-bolt-flash 420ms linear forwards;
+}
+
+@keyframes fx-bolt-flash {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.3;
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ===== ④ sparkle（金属・光沢系）===== */
+/* 十字星（4芒星）：時間差でキラッと拡大・回転・発光して消える */
+.fx-sparkle {
+  fill: var(--fx-glow);
+  opacity: 0;
+  animation: fx-sparkle-pop 250ms ease-out forwards;
+}
+
+@keyframes fx-sparkle-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0) rotate(0deg);
+  }
+  40% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.8;
+    transform: scale(1.2) rotate(60deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.4) rotate(90deg);
+  }
+}
+
+/* 中央の鋭い斜めフラッシュ：slash と同じポップで発光 */
+.fx-spark-flash {
+  stroke: var(--fx-glow);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: fx-slash-pop 360ms ease-out forwards;
+}
+
+/* ===== ⑤ aura（変化・オーラ系）===== */
+/* 楕円リング：攻撃側の足元からふわっと上昇して消える */
+.fx-aura-ring {
+  fill: none;
+  stroke: var(--fx-primary);
+  stroke-width: 1.6;
+  opacity: 0;
+  animation: fx-aura-rise 250ms ease-out forwards;
+}
+
+/* 2 本目：secondary 色 */
+.fx-aura-ring-b {
+  stroke: var(--fx-secondary);
+}
+
+/* 3 本目：glow 色 */
+.fx-aura-ring-c {
+  stroke: var(--fx-glow);
+}
+
+@keyframes fx-aura-rise {
+  0% {
+    opacity: 0.85;
+    transform: translateY(0) scale(0.7);
+  }
+  70% {
+    opacity: 0.4;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-26px) scale(1.5);
+  }
+}
+
+/* オーラ粒子：上方向へふわっと上昇 */
+.fx-aura-particle {
+  fill: var(--fx-glow);
+  opacity: 0;
+  animation: fx-aura-particle-rise 250ms ease-out forwards;
+}
+
+@keyframes fx-aura-particle-rise {
+  0% {
+    opacity: 0.9;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px);
+  }
+}
+
+/* ===== アクセシビリティ：動体過敏対策 ===== */
+/* 移動・回転・点滅を抑制し、被弾点のシンプルなフェードリングのみにする */
+@media (prefers-reduced-motion: reduce) {
+  .fx-overlay * {
+    animation: none !important;
+  }
+
+  .fx-overlay .fx-ring {
+    animation: fx-reduced-fade 420ms ease-in-out forwards !important;
+  }
+}
+
+@keyframes fx-reduced-fade {
+  0% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0;
+  }
+}
