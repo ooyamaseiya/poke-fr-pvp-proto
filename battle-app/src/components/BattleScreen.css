@@ -99,6 +99,8 @@
   background: var(--bg);
   /* Step UI-1: 演出オーバーレイ（.battle-effect-layer）の絶対定位の基準にする */
   position: relative;
+  /* Step UI-2: 突進・画面揺れで一時的にスクロールバーがガタつかないようにする */
+  overflow: hidden;
 }
 
 .battle-row {
@@ -486,4 +488,224 @@
 .battle-handover-btn:active {
   transform: translate(3px, 3px);
   box-shadow: 0 0 0 var(--ink);
+}
+
+/* ===== バトル演出モーション（Step UI-2：攻撃側予備動作 / 被弾側リアクション / 画面揺れ）===== */
+/* 動画像はスプライトラッパー（.battle-sprite-wrap：transform なし）に付与し、
+   .battle-card 側の data-* 属性で条件分岐する。img 直下の transform と競合しない。 */
+
+/* ---- ① 攻撃側の予備動作：物理技（体当たり・突進） ---- */
+/* 味方（P1 下段）：右上方向へ一瞬踏み込んで戻る */
+@keyframes battle-lunge-player {
+  0% {
+    transform: translate(0, 0);
+  }
+  45% {
+    transform: translate(22px, -12px) scale(1.06);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+/* 敵（P2 上段）：左下方向へ一瞬踏み込んで戻る */
+@keyframes battle-lunge-enemy {
+  0% {
+    transform: translate(0, 0);
+  }
+  45% {
+    transform: translate(-22px, 12px) scale(1.06);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+.battle-card[data-anim-role="attacker"][data-anim-phase="windup"][data-side="player"][data-move-category="物理"]
+  .battle-sprite-wrap {
+  animation: battle-lunge-player 220ms ease-out;
+}
+
+.battle-card[data-anim-role="attacker"][data-anim-phase="windup"][data-side="enemy"][data-move-category="物理"]
+  .battle-sprite-wrap {
+  animation: battle-lunge-enemy 220ms ease-out;
+}
+
+/* ---- ① 攻撃側の予備動作：特殊技（発光＋小刻みなチャージ振動） ---- */
+@keyframes battle-special-charge {
+  0% {
+    transform: translateX(0);
+    filter: brightness(1) drop-shadow(0 0 0 rgba(255, 255, 255, 0));
+  }
+  60% {
+    transform: translateX(-3px);
+    filter: brightness(2.2) drop-shadow(0 0 10px rgba(255, 255, 255, 0.9));
+  }
+  80% {
+    transform: translateX(3px);
+    filter: brightness(2.2) drop-shadow(0 0 10px rgba(255, 255, 255, 0.9));
+  }
+  100% {
+    transform: translateX(0);
+    filter: brightness(1) drop-shadow(0 0 0 rgba(255, 255, 255, 0));
+  }
+}
+
+.battle-card[data-anim-role="attacker"][data-anim-phase="windup"][data-move-category="特殊"]
+  .battle-sprite-wrap {
+  animation: battle-special-charge 220ms ease-in-out;
+}
+
+/* ---- ① 攻撃側の予備動作：変化技（軽いバウンド＋淡い発光） ---- */
+@keyframes battle-status-bounce {
+  0% {
+    transform: translateY(0);
+    filter: brightness(1);
+  }
+  50% {
+    transform: translateY(-8px);
+    filter: brightness(1.4);
+  }
+  100% {
+    transform: translateY(0);
+    filter: brightness(1);
+  }
+}
+
+.battle-card[data-anim-role="attacker"][data-anim-phase="windup"][data-move-category="変化"]
+  .battle-sprite-wrap {
+  animation: battle-status-bounce 220ms ease-in-out;
+}
+
+/* ---- ② 被弾側のリアクション：金銀風の点滅（フリッカー）＋左右シェイク ---- */
+/* opacity を 1 → 0.15 → 1 → 0.15 → 1 と素早く切り替えつつ translateX で ±8px 揺らす。
+   steps(1, end) でハードな点滅・震えを再現（ゲームボーイカラー風の被弾演出） */
+@keyframes battle-hit-flicker {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+    filter: brightness(1);
+  }
+  20% {
+    opacity: 0.15;
+    transform: translateX(-8px);
+    filter: brightness(1.8);
+  }
+  40% {
+    opacity: 1;
+    transform: translateX(8px);
+    filter: brightness(1);
+  }
+  60% {
+    opacity: 0.15;
+    transform: translateX(-6px);
+    filter: brightness(1.4);
+  }
+  80% {
+    opacity: 1;
+    transform: translateX(4px);
+    filter: brightness(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+    filter: brightness(1);
+  }
+}
+
+.battle-card[data-anim-role="defender"][data-anim-phase="hit"] .battle-sprite-wrap {
+  animation: battle-hit-flicker 340ms steps(1, end);
+}
+
+/* ---- ③ バトルステージ全体の画面揺れ ---- */
+/* 強ヒット（こうかばつぐん・特殊技）：短く強めにシェイク */
+@keyframes battle-screen-shake-strong {
+  0% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(-6px, 3px);
+  }
+  45% {
+    transform: translate(6px, -3px);
+  }
+  70% {
+    transform: translate(-4px, -2px);
+  }
+  88% {
+    transform: translate(4px, 2px);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+.battle-field[data-battle-phase="hit"][data-hit-intensity="strong"] {
+  animation: battle-screen-shake-strong 280ms ease-out;
+}
+
+/* 通常ヒット：ごく軽い振動（±2px 程度） */
+@keyframes battle-screen-shake-normal {
+  0% {
+    transform: translate(0, 0);
+  }
+  30% {
+    transform: translate(-2px, 1px);
+  }
+  60% {
+    transform: translate(2px, -1px);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+.battle-field[data-battle-phase="hit"][data-hit-intensity="normal"] {
+  animation: battle-screen-shake-normal 180ms ease-out;
+}
+
+/* いまひとつ（data-hit-intensity="weak"）：画面揺れなし（セレクタを設けない） */
+
+/* ---- アクセシビリティ：動体過敏対策 ---- */
+/* 揺れ・突進の移動量を無効化し、ごく緩やかなフェード・発光のみ残す */
+@keyframes battle-hit-fade {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes battle-windup-fade {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 移動・シェイク系アニメーションは無効化 */
+  .battle-card[data-anim-role="attacker"][data-anim-phase="windup"] .battle-sprite-wrap,
+  .battle-card[data-anim-role="defender"][data-anim-phase="hit"] .battle-sprite-wrap,
+  .battle-field[data-battle-phase="hit"] {
+    animation: none;
+  }
+
+  /* 緩やかなフェードのみの代替演出 */
+  .battle-card[data-anim-role="attacker"][data-anim-phase="windup"] .battle-sprite-wrap {
+    animation: battle-windup-fade 220ms ease-in-out;
+  }
+
+  .battle-card[data-anim-role="defender"][data-anim-phase="hit"] .battle-sprite-wrap {
+    animation: battle-hit-fade 340ms ease-in-out;
+  }
 }

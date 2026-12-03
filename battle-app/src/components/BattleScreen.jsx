@@ -642,9 +642,17 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
 
       {/* ② バトルフィールド（P2 上段 / P1 下段） */}
       {/* Step UI-1: ステージに data-battle-phase を付与（Step UI-2 の CSS セレクタ用） */}
+      {/* Step UI-2: data-hit-intensity を付与（強ヒット/いまひとつ時の画面揺れ切替用） */}
       <section
         className="battle-field"
         data-battle-phase={animState.phase}
+        data-hit-intensity={
+          animState.isSpecial || animState.effectiveness > 1
+            ? "strong"
+            : animState.effectiveness < 1
+              ? "weak"
+              : "normal"
+        }
       >
         {/* 上段：相手（P2） */}
         <div className="battle-row battle-row-p2">
@@ -657,6 +665,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
                   : ""
               }`}
               // Step UI-1: 演出状態の data 属性（side='enemy'）。Step UI-2 の CSS セレクタ用
+              // Step UI-2: data-side を付与（突進方向の CSS 分岐用）
+              data-side="enemy"
               data-anim-role={
                 animState.attackerSide === "enemy"
                   ? "attacker"
@@ -731,6 +741,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
                   : ""
               }`}
               // Step UI-1: 演出状態の data 属性（side='player'）。Step UI-2 の CSS セレクタ用
+              // Step UI-2: data-side を付与（突進方向の CSS 分岐用）
+              data-side="player"
               data-anim-role={
                 animState.attackerSide === "player"
                   ? "attacker"
