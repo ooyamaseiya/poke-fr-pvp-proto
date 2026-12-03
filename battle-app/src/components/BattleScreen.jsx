@@ -1,18 +1,18 @@
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
+import {
+  getSfxMuted,
+  playAttackSfx,
+  playCutInSfx,
+  playFaintSfx,
+  playHitSfx,
+  setSfxMuted,
+} from "../utils/battleSfx.js";
+import AttackEffectOverlay from "./AttackEffectOverlay.jsx";
+import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
 import ResultModal from "./ResultModal.jsx";
-import AttackEffectOverlay from "./AttackEffectOverlay.jsx";
 import SpecialCutInOverlay from "./SpecialCutInOverlay.jsx";
-import {
-  setSfxMuted,
-  getSfxMuted,
-  playCutInSfx,
-  playAttackSfx,
-  playHitSfx,
-  playFaintSfx,
-} from "../utils/battleSfx.js";
-import "./BattleScreen.css";
 
 // 開発中、props が未定義でもクラッシュしないためのダミーフォールバック
 // (POKEMON_MASTER の先頭3体を先発3体として使う)
@@ -72,7 +72,7 @@ export function preventSoftlock(field) {
   return field.map((p) =>
     p.isFainted
       ? p
-      : { ...p, fatigueTurns: Math.max(0, p.fatigueTurns - minFatigue) }
+      : { ...p, fatigueTurns: Math.max(0, p.fatigueTurns - minFatigue) },
   );
 }
 
@@ -102,6 +102,8 @@ const INITIAL_ANIM_STATE = {
   phase: "idle",
   attackerSide: null,
   defenderSide: null,
+  attackerIndex: null, // 攻撃する個体のインデックス（チームの描画ループで一意に判定）
+  defenderIndex: null, // 被弾する個体のインデックス
   moveName: "",
   moveType: "", // 技タイプ（例: 'はがね'、未設定時は ''）
   moveCategory: "", // 技分類（'物理' | '特殊' | '変化' | ''）
@@ -254,16 +256,23 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     seqId,
     attackerSide,
     defenderSide,
+    attackerIndex,
+    defenderIndex,
     attacker,
     defenderField,
   }) => {
     // フェーズ1の前に結果だけ計算（State 反映はフェーズ5で行う）
-    const { nextField, totalDamage } = computeDamageResult(attacker, defenderField);
+    const { nextField, totalDamage } = computeDamageResult(
+      attacker,
+      defenderField,
+    );
 
     // 演出状態のベース（phase を除く。各フェーズで phase を上書きして set する）
     const baseAnim = {
       attackerSide,
       defenderSide,
+      attackerIndex,
+      defenderIndex,
       moveName: attacker.moveName || "",
       moveType: attacker.moveType || "",
       moveCategory: attacker.moveCategory || "",
@@ -279,7 +288,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     // フェーズ1: announce（攻撃メッセージ表示。この時点では相手のHPを減らさない）
     setAnimState({ ...baseAnim, phase: "announce" });
     setMessage(
-      `P${attackerSide === "player" ? "1" : "2"} の ${attacker.name} の ${attacker.moveName}！`
+      `P${attackerSide === "player" ? "1" : "2"} の ${attacker.name} の ${attacker.moveName}！`,
     );
     if (!(await waitStep(450, seqId))) return cancel();
 
@@ -359,6 +368,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         seqId,
         attackerSide: firstSide,
         defenderSide: secondSide,
+        attackerIndex: firstPlayer === "P1" ? p1Sel : p2Sel,
+        defenderIndex: secondPlayer === "P1" ? p1Sel : p2Sel,
         attacker: firstPokemon,
         defenderField: firstDefenderField,
       });
@@ -368,8 +379,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       else p2F = firstResult.nextDefenderField;
 
       // 3. 後攻の攻撃実行（EXEC_SECOND）：先攻の攻撃による最新HP状態に基づいてひんしチェック
-      const secondPokemon =
-        secondPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
+      const secondPokemon = secondPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
 
       if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
         // たおれている：後攻の攻撃をスキップし、ひんしメッセージを表示
@@ -386,6 +396,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           seqId,
           attackerSide: secondSide,
           defenderSide: firstSide,
+          attackerIndex: secondPlayer === "P1" ? p1Sel : p2Sel,
+          defenderIndex: firstPlayer === "P1" ? p1Sel : p2Sel,
           attacker: secondPokemon,
           defenderField: secondDefenderField,
         });
@@ -411,7 +423,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       const p1AliveAfterAttack = countAlive(p1F, p1Bench);
       const p2AliveAfterAttack = countAlive(p2F, p2Bench);
       const isBattleOver =
-        p1AliveAfterAttack === 0 || p2AliveAfterAttack === 0 || turn >= MAX_TURNS;
+        p1AliveAfterAttack === 0 ||
+        p2AliveAfterAttack === 0 ||
+        turn >= MAX_TURNS;
 
       if (isBattleOver) {
         const result = judgeBattleResult(p1F, p1Bench, p2F, p2Bench);
@@ -423,7 +437,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       // P1交代チェック（Step 2-4a-2）：攻撃計算直後の最新状態（p1F）で判定する
       if (p1F.some((p) => p.isFainted) && p1Bench.length > 0) {
         setTurnPhase(PHASE_REPLACE_P1);
-        setMessage("P1の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！");
+        setMessage(
+          "P1の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
+        );
       } else {
         // P1交代が不要だったとき：P2交代チェックへ（Step 2-4a-3 ティング①）
         // 攻撃計算直後の最新配列（p1F/p2F）を渡して stale state を避ける
@@ -439,15 +455,24 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   // P2交代チェックのヘルパー（Step 2-4a-3）：
   // P1交代完了後にP2の控え交代が必要か、そうでなければ次のターンへ進む。
   // ReactのState更新遅延によるバグを防ぐため、最新フィールド/控え配列を引数で渡す。
-  const proceedAfterP1Replace = (latestP1Field, latestP2Field, latestP2Bench) => {
+  const proceedAfterP1Replace = (
+    latestP1Field,
+    latestP2Field,
+    latestP2Bench,
+  ) => {
     // P2に戦闘不能ポケモンがおり、控えが残っていれば目隠し画面から（モーダルは後で）
     if (latestP2Field.some((p) => p.isFainted) && latestP2Bench.length > 0) {
       setTurnPhase(PHASE_HANDOVER_REPLACE_P2);
-      setMessage("P2の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！");
+      setMessage(
+        "P2の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
+      );
       return;
     }
     // どちらかの先発3体が全員戦闘不能ならテスト終了
-    if (latestP1Field.every((p) => p.isFainted) || latestP2Field.every((p) => p.isFainted)) {
+    if (
+      latestP1Field.every((p) => p.isFainted) ||
+      latestP2Field.every((p) => p.isFainted)
+    ) {
       setTurnPhase(PHASE_TEST_END);
       setMessage("せんぱつ 3たいが ぜんめつした！ リセットしてね");
       return;
@@ -473,7 +498,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       fatigueTurns: 0,
     };
     const nextP1Field = p1Field.map((p, i) =>
-      i === faintedIndex ? freshPokemon : p
+      i === faintedIndex ? freshPokemon : p,
     );
 
     // 3. 控えリストからの削除
@@ -512,7 +537,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       fatigueTurns: 0,
     };
     const nextP2Field = p2Field.map((p, i) =>
-      i === faintedIndex ? freshPokemon : p
+      i === faintedIndex ? freshPokemon : p,
     );
 
     // 3. 控えリストからの削除
@@ -594,11 +619,15 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     if (p1Ko > p2Ko) {
       winner = "P1";
       reason =
-        p2Alive === 0 ? "あいてを ぜんめつさせて しょうり！" : "たおした かずで しょうり！";
+        p2Alive === 0
+          ? "あいてを ぜんめつさせて しょうり！"
+          : "たおした かずで しょうり！";
     } else if (p2Ko > p1Ko) {
       winner = "P2";
       reason =
-        p1Alive === 0 ? "あいてを ぜんめつさせて しょうり！" : "たおした かずで しょうり！";
+        p1Alive === 0
+          ? "あいてを ぜんめつさせて しょうり！"
+          : "たおした かずで しょうり！";
     } else if (p1RemainingHp > p2RemainingHp) {
       // 第2基準（KO数が同点 → 残りHP合計）
       winner = "P1";
@@ -631,8 +660,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   } else if (turnPhase === PHASE_SELECT_P2) {
     displayMessage = "P2の ターン！ こうげきする ポケモンを えらんでね！";
   } else if (turnPhase === PHASE_SPEED_RESULT && turnOrder) {
-    const firstPokemon =
-      turnOrder.first === "P1" ? p1Selected : p2Selected;
+    const firstPokemon = turnOrder.first === "P1" ? p1Selected : p2Selected;
     if (turnOrder.isTie) {
       displayMessage = `すばやさが おなじ(▲${p1Selected?.spd})！ ランダムで せんこうは ${turnOrder.first} の ${firstPokemon?.name} に きまった！`;
     } else {
@@ -650,9 +678,13 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     <div className="battle-screen">
       {/* ① ヘッダーバー */}
       <header className="battle-header">
-        <span className="battle-turn">TURN {turn}/{MAX_TURNS}</span>
+        <span className="battle-turn">
+          TURN {turn}/{MAX_TURNS}
+        </span>
         <div className="battle-header-right">
-          <span className="battle-score">P1 {p1KoCount} - {p2KoCount} P2</span>
+          <span className="battle-score">
+            P1 {p1KoCount} - {p2KoCount} P2
+          </span>
           <span className="battle-bench-count" title="P1の控え残数">
             P1ひかえ: {p1Bench.length}
           </span>
@@ -712,159 +744,311 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
               : "normal"
         }
       >
-        {/* 上段：相手（P2） */}
-        <div className="battle-row battle-row-p2">
-          {p2Field.map((p, i) => (
-            <div
-              key={`${p.id}-${i}`}
-              className={`battle-card ${
-                turnPhase === PHASE_SPEED_RESULT && i === p2SelectedIndex
-                  ? "battle-card-selected battle-card-selected-p2"
-                  : ""
-              }`}
-              // Step UI-1: 演出状態の data 属性（side='enemy'）。Step UI-2 の CSS セレクタ用
-              // Step UI-2: data-side を付与（突進方向の CSS 分岐用）
-              data-side="enemy"
-              data-anim-role={
-                animState.attackerSide === "enemy"
-                  ? "attacker"
-                  : animState.defenderSide === "enemy"
-                  ? "defender"
-                  : "idle"
-              }
-              data-anim-phase={animState.phase}
-              data-move-category={animState.moveCategory || "物理"}
-            >
-              <div className="battle-status">
-                <span className="battle-name">{p.name}</span>
-                <div className="hp-bar">
-                  <div
-                    className="hp-fill"
-                    style={{
-                      width: `${Math.round((p.currentHp / p.maxHp) * 100)}%`,
-                      background: hpBarColor(p),
-                    }}
-                  />
-                </div>
-              </div>
-              {/* 疲労状態：立ち絵コンテナ（position:relative）の左上に 💦 マークをオーバーレイ表示（Step 2-3c） */}
-              <div className="battle-sprite-wrap">
-                <img
-                  className={`pixel-img battle-sprite battle-sprite-front ${
-                    p.isFainted
-                      ? "battle-sprite-fainted"
-                      : p.fatigueTurns > 0
-                      ? "battle-sprite-fatigued"
-                      : ""
-                  }`}
-                  src={p.sprites.front}
-                  alt={p.name}
+        {/* Layer 1：空とスタジアム遠景（上部 約34%：地平線は 32%〜36% 付近）
+            観客席シルエット・ライトポール・白いフェンスは軽量なインライン SVG で描画。
+            地平線付近の薄い白のもやは .battle-sky::after の linear-gradient（空気遠近法） */}
+        <div className="battle-sky" aria-hidden="true">
+          <svg
+            className="battle-sky-stadium"
+            viewBox="0 0 420 100"
+            preserveAspectRatio="xMidYMax slice"
+          >
+            <defs>
+              <pattern
+                id="battle-crowd-dots"
+                width="14"
+                height="10"
+                patternUnits="userSpaceOnUse"
+              >
+                <circle cx="3" cy="3" r="1.6" fill="rgba(255, 255, 255, 0.4)" />
+                <circle
+                  cx="10"
+                  cy="7"
+                  r="1.4"
+                  fill="rgba(255, 255, 255, 0.26)"
                 />
-                {p.fatigueTurns > 0 && !p.isFainted && (
+              </pattern>
+            </defs>
+            {/* 観客席：上段（カーブしたスタンド）＋ 観客の点描 */}
+            <path d="M0 36 Q210 12 420 36 L420 60 L0 60 Z" fill="#46688f" />
+            <path
+              d="M0 36 Q210 12 420 36 L420 60 L0 60 Z"
+              fill="url(#battle-crowd-dots)"
+            />
+            {/* 観客席：下段＋ 観客の点描 */}
+            <path d="M0 60 L420 60 L420 88 L0 88 Z" fill="#365578" />
+            <path
+              d="M0 60 L420 60 L420 88 L0 88 Z"
+              fill="url(#battle-crowd-dots)"
+            />
+            {/* ライトポール（4本） */}
+            <g>
+              <rect x="30" y="12" width="4" height="26" fill="#5a7391" />
+              <rect x="22" y="5" width="20" height="8" rx="3" fill="#e8f1fa" />
+              <rect x="150" y="12" width="4" height="26" fill="#5a7391" />
+              <rect x="142" y="5" width="20" height="8" rx="3" fill="#e8f1fa" />
+              <rect x="266" y="12" width="4" height="26" fill="#5a7391" />
+              <rect x="258" y="5" width="20" height="8" rx="3" fill="#e8f1fa" />
+              <rect x="386" y="12" width="4" height="26" fill="#5a7391" />
+              <rect x="378" y="5" width="20" height="8" rx="3" fill="#e8f1fa" />
+            </g>
+            {/* 白いフェンス（地平線沿い：横枠＋支柱） */}
+            <rect x="0" y="88" width="420" height="4" fill="#f4f8fc" />
+            <g fill="#e8f0f8">
+              <rect x="18" y="92" width="3" height="8" />
+              <rect x="70" y="92" width="3" height="8" />
+              <rect x="122" y="92" width="3" height="8" />
+              <rect x="174" y="92" width="3" height="8" />
+              <rect x="226" y="92" width="3" height="8" />
+              <rect x="278" y="92" width="3" height="8" />
+              <rect x="330" y="92" width="3" height="8" />
+              <rect x="382" y="92" width="3" height="8" />
+            </g>
+          </svg>
+        </div>
+
+        {/* Layer 2：2D パース芝生フィールド（CSS 3D を使わず、ハの字芝生＋横長楕円で確実に遠近感を出す） */}
+        <div className="battle-ground-2d" aria-hidden="true">
+          <svg
+            className="battle-ground-svg"
+            viewBox="0 0 420 360"
+            preserveAspectRatio="none"
+          >
+            <defs>
+              {/* 奥（明るく淡い緑）→ 手前（濃く鮮やかな緑）の芝生グラデーション */}
+              <linearGradient id="grass-base" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#5cb862" />
+                <stop offset="45%" stopColor="#419449" />
+                <stop offset="100%" stopColor="#2e7336" />
+              </linearGradient>
+            </defs>
+
+            {/* 芝生ベース */}
+            <rect
+              x="0"
+              y="0"
+              width="420"
+              height="360"
+              fill="url(#grass-base)"
+            />
+
+            {/* 奥に向かってすぼまる芝刈り縦ストライプ（ハの字パース） */}
+            <g fill="rgba(255, 255, 255, 0.06)">
+              <polygon points="175,0 245,0 290,360 130,360" />
+              <polygon points="35,0 105,0 -30,360 -190,360" />
+              <polygon points="315,0 385,0 610,360 450,360" />
+            </g>
+
+            {/* 手前に来るほど間隔が広がる横の芝刈り帯 */}
+            <g fill="rgba(10, 40, 14, 0.07)">
+              <rect x="0" y="18" width="420" height="22" />
+              <rect x="0" y="68" width="420" height="36" />
+              <rect x="0" y="148" width="420" height="54" />
+              <rect x="0" y="264" width="420" height="76" />
+            </g>
+
+            {/* フィールド外周の台形白線（奥は細く、手前へ広がる） */}
+            <g fill="none" stroke="rgba(255, 255, 255, 0.55)">
+              <line x1="56" y1="16" x2="364" y2="16" strokeWidth="2" />
+              <line x1="56" y1="16" x2="-8" y2="360" strokeWidth="3.5" />
+              <line x1="364" y1="16" x2="428" y2="360" strokeWidth="3.5" />
+            </g>
+
+            {/* 中央白線＋モンスターボール風センターサークル（横長楕円で斜め視点を表現） */}
+            <g
+              fill="none"
+              stroke="rgba(255, 255, 255, 0.9)"
+              strokeWidth="4.5"
+              filter="drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3))"
+            >
+              {/* 中央ライン（サイドライン〜内円まで） */}
+              <line x1="27" y1="175" x2="182" y2="175" />
+              <line x1="238" y1="175" x2="393" y2="175" />
+              {/* 外側の楕円 */}
+              <ellipse cx="210" cy="175" rx="102" ry="34" />
+            </g>
+
+            {/* 中央ボタン（内側の楕円） */}
+            <ellipse
+              cx="210"
+              cy="175"
+              rx="28"
+              ry="10"
+              fill="rgba(255, 255, 255, 0.88)"
+              stroke="rgba(255, 255, 255, 0.95)"
+              strokeWidth="3.5"
+            />
+          </svg>
+        </div>
+
+        {/* Layer 3：ポケモン配置レイヤー（3D パースの外・2D 通常空間：文字・スプライトが歪まない）
+            奥（敵チーム・前姿・小さめ）：地平線より少し手前 */}
+        <div className="battle-row battle-row-p2">
+          {p2Field.map((p, i) => {
+            // Step UI-5: 演出は「攻撃/被弾の該当 1 体」のみに適用（side + 個体インデックスで判定）
+            const isAttacker =
+              animState.attackerSide === "enemy" &&
+              animState.attackerIndex === i;
+            const isDefender =
+              animState.defenderSide === "enemy" &&
+              animState.defenderIndex === i;
+            return (
+              <div
+                key={`${p.id}-${i}`}
+                className={`battle-card ${
+                  turnPhase === PHASE_SPEED_RESULT && i === p2SelectedIndex
+                    ? "battle-card-selected battle-card-selected-p2"
+                    : ""
+                }`}
+                // Step UI-1: 演出状態の data 属性（side='enemy'）。Step UI-2 の CSS セレクタ用
+                // Step UI-2: data-side を付与（突進方向の CSS 分岐用）
+                // Step UI-5: 該当個体のみに role/phase を付与（他は 'idle'）
+                data-side="enemy"
+                data-anim-role={
+                  isAttacker ? "attacker" : isDefender ? "defender" : "idle"
+                }
+                data-anim-phase={
+                  isAttacker || isDefender ? animState.phase : "idle"
+                }
+                data-move-category={animState.moveCategory || "物理"}
+              >
+                <div className="battle-status">
+                  <span className="battle-name">{p.name}</span>
+                  <div className="hp-bar">
+                    <div
+                      className="hp-fill"
+                      style={{
+                        width: `${Math.round((p.currentHp / p.maxHp) * 100)}%`,
+                        background: hpBarColor(p),
+                      }}
+                    />
+                  </div>
+                </div>
+                {/* 疲労状態：立ち絵コンテナ（position:relative）の左上に 💦 マークをオーバーレイ表示（Step 2-3c） */}
+                <div className="battle-sprite-wrap">
+                  <img
+                    className={`pixel-img battle-sprite battle-sprite-front ${
+                      p.isFainted
+                        ? "battle-sprite-fainted"
+                        : p.fatigueTurns > 0
+                          ? "battle-sprite-fatigued"
+                          : ""
+                    }`}
+                    src={p.sprites.front}
+                    alt={p.name}
+                  />
+                  {p.fatigueTurns > 0 && !p.isFainted && (
+                    <span
+                      className="battle-fatigue-badge"
+                      title={`疲労中（あと${p.fatigueTurns}ターン）`}
+                    >
+                      💦{p.fatigueTurns}
+                    </span>
+                  )}
+                </div>
+                {/* すばやさ判定結果バッジ：先攻「1st せんこう」/ 後攻「2nd こうこう」 */}
+                {turnPhase === PHASE_SPEED_RESULT && i === p2SelectedIndex && (
                   <span
-                    className="battle-fatigue-badge"
-                    title={`疲労中（あと${p.fatigueTurns}ターン）`}
+                    className={`battle-order-badge ${
+                      turnOrder.first === "P2"
+                        ? "battle-order-badge-first"
+                        : "battle-order-badge-second"
+                    }`}
                   >
-                    💦{p.fatigueTurns}
+                    {turnOrder.first === "P2" ? "1st せんこう" : "2nd こうこう"}
                   </span>
                 )}
               </div>
-              {/* すばやさ判定結果バッジ：先攻「1st せんこう」/ 後攻「2nd こうこう」 */}
-              {turnPhase === PHASE_SPEED_RESULT && i === p2SelectedIndex && (
-                <span
-                  className={`battle-order-badge ${
-                    turnOrder.first === "P2"
-                      ? "battle-order-badge-first"
-                      : "battle-order-badge-second"
-                  }`}
-                >
-                  {turnOrder.first === "P2" ? "1st せんこう" : "2nd こうこう"}
-                </span>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
 
-        {/* 中央：対戦の距離感（うっすら中央線） */}
-        <div className="battle-center" aria-hidden="true" />
-
+        {/* Layer 3（つづき）：手前（味方チーム・後ろ姿・大きめ）：手前の芝生上 */}
         {/* 下段：自分（P1） */}
         <div className="battle-row battle-row-p1">
-          {p1Field.map((p, i) => (
-            <div
-              key={`${p.id}-${i}`}
-              className={`battle-card ${
-                turnPhase === PHASE_SPEED_RESULT && i === p1SelectedIndex
-                  ? "battle-card-selected battle-card-selected-p1"
-                  : ""
-              }`}
-              // Step UI-1: 演出状態の data 属性（side='player'）。Step UI-2 の CSS セレクタ用
-              // Step UI-2: data-side を付与（突進方向の CSS 分岐用）
-              data-side="player"
-              data-anim-role={
-                animState.attackerSide === "player"
-                  ? "attacker"
-                  : animState.defenderSide === "player"
-                  ? "defender"
-                  : "idle"
-              }
-              data-anim-phase={animState.phase}
-              data-move-category={animState.moveCategory || "物理"}
-            >
-              {/* 疲労状態：立ち絵コンテナ（position:relative）の左上に 💦 マークをオーバーレイ表示（Step 2-3c） */}
-              <div className="battle-sprite-wrap">
-                <img
-                  className={`pixel-img battle-sprite battle-sprite-back ${
-                    p.isFainted
-                      ? "battle-sprite-fainted"
-                      : p.fatigueTurns > 0
-                      ? "battle-sprite-fatigued"
-                      : ""
-                  }`}
-                  src={p.sprites.back}
-                  alt={p.name}
-                />
-                {p.fatigueTurns > 0 && !p.isFainted && (
+          {p1Field.map((p, i) => {
+            // Step UI-5: 演出は「攻撃/被弾の該当 1 体」のみに適用（side + 個体インデックスで判定）
+            const isAttacker =
+              animState.attackerSide === "player" &&
+              animState.attackerIndex === i;
+            const isDefender =
+              animState.defenderSide === "player" &&
+              animState.defenderIndex === i;
+            return (
+              <div
+                key={`${p.id}-${i}`}
+                className={`battle-card ${
+                  turnPhase === PHASE_SPEED_RESULT && i === p1SelectedIndex
+                    ? "battle-card-selected battle-card-selected-p1"
+                    : ""
+                }`}
+                // Step UI-1: 演出状態の data 属性（side='player'）。Step UI-2 の CSS セレクタ用
+                // Step UI-2: data-side を付与（突進方向の CSS 分岐用）
+                // Step UI-5: 該当個体のみに role/phase を付与（他は 'idle'）
+                data-side="player"
+                data-anim-role={
+                  isAttacker ? "attacker" : isDefender ? "defender" : "idle"
+                }
+                data-anim-phase={
+                  isAttacker || isDefender ? animState.phase : "idle"
+                }
+                data-move-category={animState.moveCategory || "物理"}
+              >
+                {/* 疲労状態：立ち絵コンテナ（position:relative）の左上に 💦 マークをオーバーレイ表示（Step 2-3c） */}
+                <div className="battle-sprite-wrap">
+                  <img
+                    className={`pixel-img battle-sprite battle-sprite-back ${
+                      p.isFainted
+                        ? "battle-sprite-fainted"
+                        : p.fatigueTurns > 0
+                          ? "battle-sprite-fatigued"
+                          : ""
+                    }`}
+                    src={p.sprites.back}
+                    alt={p.name}
+                  />
+                  {p.fatigueTurns > 0 && !p.isFainted && (
+                    <span
+                      className="battle-fatigue-badge"
+                      title={`疲労中（あと${p.fatigueTurns}ターン）`}
+                    >
+                      💦{p.fatigueTurns}
+                    </span>
+                  )}
+                </div>
+                <div className="battle-status">
+                  <span className="battle-name">{p.name}</span>
+                  <div className="hp-bar">
+                    <div
+                      className="hp-fill"
+                      style={{
+                        width: `${Math.round((p.currentHp / p.maxHp) * 100)}%`,
+                        background: hpBarColor(p),
+                      }}
+                    />
+                  </div>
+                  <span className="battle-hp">
+                    {p.currentHp}/{p.maxHp}
+                  </span>
+                </div>
+                {/* すばやさ判定結果バッジ：先攻「1st せんこう」/ 後攻「2nd こうこう」 */}
+                {turnPhase === PHASE_SPEED_RESULT && i === p1SelectedIndex && (
                   <span
-                    className="battle-fatigue-badge"
-                    title={`疲労中（あと${p.fatigueTurns}ターン）`}
+                    className={`battle-order-badge ${
+                      turnOrder.first === "P1"
+                        ? "battle-order-badge-first"
+                        : "battle-order-badge-second"
+                    }`}
                   >
-                    💦{p.fatigueTurns}
+                    {turnOrder.first === "P1" ? "1st せんこう" : "2nd こうこう"}
                   </span>
                 )}
               </div>
-              <div className="battle-status">
-                <span className="battle-name">{p.name}</span>
-                <div className="hp-bar">
-                  <div
-                    className="hp-fill"
-                    style={{
-                      width: `${Math.round((p.currentHp / p.maxHp) * 100)}%`,
-                      background: hpBarColor(p),
-                    }}
-                  />
-                </div>
-                <span className="battle-hp">
-                  {p.currentHp}/{p.maxHp}
-                </span>
-              </div>
-              {/* すばやさ判定結果バッジ：先攻「1st せんこう」/ 後攻「2nd こうこう」 */}
-              {turnPhase === PHASE_SPEED_RESULT && i === p1SelectedIndex && (
-                <span
-                  className={`battle-order-badge ${
-                    turnOrder.first === "P1"
-                      ? "battle-order-badge-first"
-                      : "battle-order-badge-second"
-                  }`}
-                >
-                  {turnOrder.first === "P1" ? "1st せんこう" : "2nd こうこう"}
-                </span>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
 
-        {/* Step UI-3: AttackEffectOverlay 差し込み口（position: relative なステージ末尾） */}
+        {/* Layer 4：エフェクト＆カットイン（Step UI-3 / UI-4：z-index: 15 / 25。既存のオーバーレイをそのまま維持） */}
         <div
           className="battle-effect-layer"
           data-phase={animState.phase}
@@ -884,86 +1068,91 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       </div>
 
       {/* ④ コマンド・選択パネル（目隠し画面中は非表示） */}
-      {turnPhase !== PHASE_HANDOVER_TO_P2 && turnPhase !== PHASE_HANDOVER_REPLACE_P2 && (
-        <section
-          className={`battle-commands ${
-            isP1Turn
-              ? "battle-commands-p1"
-              : turnPhase === PHASE_SELECT_P2
-              ? "battle-commands-p2"
-              : ""
-          }`}
-        >
-          {isP1Turn || turnPhase === PHASE_SELECT_P2 ? (
-            <>
-              <div className="battle-command-label">
-                <span
-                  className={`battle-command-player ${
-                    isP1Turn
-                      ? "battle-command-player-p1"
-                      : "battle-command-player-p2"
-                  }`}
-                >
-                  {isP1Turn ? "P1" : "P2"}
-                </span>
-                <span className="battle-command-label-text">の えらび</span>
-              </div>
-              <div className="battle-command-grid">
-                {activeTeam.map((p, i) => (
-                  <button
-                    key={`${p.id}-${i}`}
-                    className="battle-command"
-                    disabled={p.isFainted || p.fatigueTurns > 0}
-                    onClick={() => (isP1Turn ? selectP1(i) : selectP2(i))}
-                    aria-label={`${p.name} を選択`}
+      {turnPhase !== PHASE_HANDOVER_TO_P2 &&
+        turnPhase !== PHASE_HANDOVER_REPLACE_P2 && (
+          <section
+            className={`battle-commands ${
+              isP1Turn
+                ? "battle-commands-p1"
+                : turnPhase === PHASE_SELECT_P2
+                  ? "battle-commands-p2"
+                  : ""
+            }`}
+          >
+            {isP1Turn || turnPhase === PHASE_SELECT_P2 ? (
+              <>
+                <div className="battle-command-label">
+                  <span
+                    className={`battle-command-player ${
+                      isP1Turn
+                        ? "battle-command-player-p1"
+                        : "battle-command-player-p2"
+                    }`}
                   >
-                    <span className="battle-command-name">{p.name}</span>
-                    {p.isFainted ? (
-                      <span className="battle-command-fainted">ひんし</span>
-                    ) : p.fatigueTurns > 0 ? (
-                      <span className="battle-command-fatigued">
-                        💦 ひろう（あと{p.fatigueTurns}ターン）
-                      </span>
-                    ) : null}
-                    <span className="battle-command-move">{p.moveName}</span>
-                    <span
-                      className="battle-command-speed"
-                      aria-label={`すばやさ${p.spd}段階`}
+                    {isP1Turn ? "P1" : "P2"}
+                  </span>
+                  <span className="battle-command-label-text">の えらび</span>
+                </div>
+                <div className="battle-command-grid">
+                  {activeTeam.map((p, i) => (
+                    <button
+                      key={`${p.id}-${i}`}
+                      className="battle-command"
+                      disabled={p.isFainted || p.fatigueTurns > 0}
+                      onClick={() => (isP1Turn ? selectP1(i) : selectP2(i))}
+                      aria-label={`${p.name} を選択`}
                     >
-                      {"▲".repeat(p.spd)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : turnPhase === PHASE_TEST_END ? (
-            <button
-              className="battle-reset"
-              onClick={resetAll}
-              disabled={isAnimating}
-            >
-              もういちど えらぶ（HPリセット）
-            </button>
-          ) : turnPhase === PHASE_SPEED_RESULT ? (
-            <button
-              className="battle-reset"
-              onClick={resetSelection}
-              disabled={isAnimating}
-            >
-              もういちど えらぶ（リセット）
-            </button>
-          ) : (
-            <p className="battle-commands-waiting">……</p>
-          )}
-        </section>
-      )}
+                      <span className="battle-command-name">{p.name}</span>
+                      {p.isFainted ? (
+                        <span className="battle-command-fainted">ひんし</span>
+                      ) : p.fatigueTurns > 0 ? (
+                        <span className="battle-command-fatigued">
+                          💦 ひろう（あと{p.fatigueTurns}ターン）
+                        </span>
+                      ) : null}
+                      <span className="battle-command-move">{p.moveName}</span>
+                      <span
+                        className="battle-command-speed"
+                        aria-label={`すばやさ${p.spd}段階`}
+                      >
+                        {"▲".repeat(p.spd)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : turnPhase === PHASE_TEST_END ? (
+              <button
+                className="battle-reset"
+                onClick={resetAll}
+                disabled={isAnimating}
+              >
+                もういちど えらぶ（HPリセット）
+              </button>
+            ) : turnPhase === PHASE_SPEED_RESULT ? (
+              <button
+                className="battle-reset"
+                onClick={resetSelection}
+                disabled={isAnimating}
+              >
+                もういちど えらぶ（リセット）
+              </button>
+            ) : (
+              <p className="battle-commands-waiting">……</p>
+            )}
+          </section>
+        )}
 
       {/* ⑤ 目隠し（手渡し）オーバーレイ：P1の選択を隠してP2へ */}
       {turnPhase === PHASE_HANDOVER_TO_P2 && (
         <div className="battle-handover">
           <div className="battle-handover-window">
-            <div className="battle-handover-title">P2に スマホを わたしてね！</div>
-            <p className="battle-handover-sub">P1の せんたくは かくされているよ</p>
+            <div className="battle-handover-title">
+              P2に スマホを わたしてね！
+            </div>
+            <p className="battle-handover-sub">
+              P1の せんたくは かくされているよ
+            </p>
             <button
               className="battle-handover-btn"
               onClick={() => setTurnPhase(PHASE_SELECT_P2)}
@@ -978,7 +1167,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       {turnPhase === PHASE_HANDOVER_REPLACE_P2 && (
         <div className="battle-handover">
           <div className="battle-handover-window">
-            <div className="battle-handover-title">P2に スマホを わたしてね！</div>
+            <div className="battle-handover-title">
+              P2に スマホを わたしてね！
+            </div>
             <p className="battle-handover-sub">
               P2の ポケモンが たおれたよ！ ひかえから えらんでね
             </p>
@@ -987,7 +1178,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
               onClick={() => {
                 setTurnPhase(PHASE_REPLACE_P2);
                 setMessage(
-                  "P2の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！"
+                  "P2の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
                 );
               }}
             >

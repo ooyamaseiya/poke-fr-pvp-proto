@@ -88,25 +88,98 @@
   box-shadow: 0 0 0 var(--ink);
 }
 
-/* ===== ② バトルフィールド ===== */
+/* ===== ② バトルフィールド（Step UI-7：トレーナー視点のスタジアムステージ）===== */
+/* 4 レイヤー構成（奥から手前へ）：
+   Layer 1 空とスタジアム遠景（.battle-sky、z-index: 1）
+   Layer 2 CSS 3D パース芝生（.battle-ground-perspective、z-index: 2）
+   Layer 3 ポケモン配置（.battle-row：3D パースの外・2D 通常空間、z-index: 5）
+   Layer 4 エフェクト＆カットイン（.battle-effect-layer、z-index: 15） */
 .battle-field {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  background: var(--bg);
   /* Step UI-1: 演出オーバーレイ（.battle-effect-layer）の絶対定位の基準にする */
   position: relative;
   /* Step UI-2: 突進・画面揺れで一時的にスクロールバーがガタつかないようにする */
   overflow: hidden;
+  /* 空のベースグラデーション（Layer 1 .battle-sky がこの上を覆う） */
+  background: linear-gradient(180deg, #87cefa 0%, #d8f0ff 100%);
 }
 
+/* ---- Layer 1：空とスタジアム遠景（上部 24%：地平線を少し上げて芝生を広く取る） ---- */
+.battle-sky {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 24%;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(180deg, #4fa3e3 0%, #87cefa 58%, #d8f0ff 100%);
+}
+
+.battle-sky-stadium {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 地平線付近の薄い白のもや（空気遠近法） */
+.battle-sky::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 40%;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.5) 100%
+  );
+  pointer-events: none;
+}
+
+/* ---- Layer 2：2D パース芝生フィールド（地平線 24% 〜 画面下端） ---- */
+.battle-ground-2d {
+  position: absolute;
+  top: 24%;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.battle-ground-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- Layer 3：ポケモン配置レイヤー ---- */
 .battle-row {
+  position: absolute;
+  left: 0;
+  right: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
+  padding: 0 10px;
+  z-index: 5;
+}
+
+/* 奥（敵・前姿）：足元がしっかり芝生（24%より下）に乗る位置＋横幅をやや中央寄せで遠近感 */
+.battle-row-p2 {
+  top: 20%;
+  padding: 0 28px;
+}
+
+/* 手前（味方・後ろ姿）：手前の芝生上に広く構える */
+.battle-row-p1 {
+  bottom: 3%;
   padding: 0 8px;
 }
 
@@ -145,12 +218,17 @@
   border: 3px solid var(--ink);
 }
 
-/* 中央：対戦の距離感（うっすら中央線） */
-.battle-center {
-  flex: 0 0 auto;
-  height: 26px;
-  margin: 0 8px;
-  border-top: 2px dashed rgba(24, 24, 24, 0.25);
+/* Step UI-7: スタジアム白線レイヤー（3D プレーン .battle-ground-plane の内部。
+   SVG 上では正円（<circle>）で描き、rotateX(58deg) によって画面上では
+   「奥に向かってすぼまる楕円」に自然に変換される。
+   pointer-events: none で操作を妨げない。微かな影で白線を引き立てる） */
+.battle-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
 }
 
 /* Step UI-3: AttackEffectOverlay 差し込み口（タイプ別攻撃エフェクトのオーバーレイ）
@@ -168,16 +246,16 @@
   image-rendering: -moz-crisp-edges;
 }
 
-/* 相手：front（80〜96px）*/
+/* Step UI-7: 遠近サイズ調整 — 奥（敵・前姿）はやや小さめ（基準 88px の約 0.84 倍） */
 .battle-sprite-front {
-  width: 88px;
-  height: 88px;
+  width: 74px;
+  height: 74px;
 }
 
-/* 自分：back（88〜104px、相手よりやや大きく手前に見える）*/
+/* 手前（味方・後ろ姿）はやや大きめ（基準 100px の約 1.14 倍：後ろ姿が頼もしく見える） */
 .battle-sprite-back {
-  width: 100px;
-  height: 100px;
+  width: 114px;
+  height: 114px;
 }
 
 /* 戦闘不能（isFainted）の立ち絵：グレースケール＋半透明（Step 2-3b） */
@@ -194,6 +272,47 @@
 /* 立ち絵コンテナ：疲労💦マークの絶対定位の基準にする（Step 2-3c） */
 .battle-sprite-wrap {
   position: relative;
+}
+
+/* Step UI-5: ポケモンの足元の薄い暗緑〜黒半透明の楕円影。
+   芝生の上に立っている立体感（接地感）を出す */
+.battle-sprite-wrap::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 82%;
+  height: 14px;
+  transform: translateX(-50%);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(15, 40, 18, 0.42) 0%,
+    rgba(15, 40, 18, 0) 70%
+  );
+  pointer-events: none;
+}
+
+/* Step UI-7: 遠近の接地影 — 奥（敵）はやや小さく薄め、手前（味方）はやや大きく濃いめ */
+.battle-card[data-side="enemy"] .battle-sprite-wrap::after {
+  width: 66%;
+  height: 10px;
+  bottom: -3px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(15, 40, 18, 0.32) 0%,
+    rgba(15, 40, 18, 0) 70%
+  );
+}
+
+.battle-card[data-side="player"] .battle-sprite-wrap::after {
+  width: 96%;
+  height: 18px;
+  bottom: -6px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(15, 40, 18, 0.52) 0%,
+    rgba(15, 40, 18, 0) 72%
+  );
 }
 
 /* 疲労マーク 💦：立ち絵コンテナの左上にオーバーレイ表示（Step 2-3c） */
@@ -263,7 +382,9 @@
   background: #fff;
   border: 4px solid var(--ink);
   /* 金銀風二重枠：外側4px黒 → 白2px → 内側黒2px */
-  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px var(--ink);
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    inset 0 0 0 4px var(--ink);
   padding: 8px 12px;
 }
 
@@ -495,26 +616,27 @@
    .battle-card 側の data-* 属性で条件分岐する。img 直下の transform と競合しない。 */
 
 /* ---- ① 攻撃側の予備動作：物理技（体当たり・突進） ---- */
-/* 味方（P1 下段）：右上方向へ一瞬踏み込んで戻る */
+/* Step UI-7: トレーナー視点の奥行き化
+   味方（手前 → 奥へ踏み込む）：上方向（奥）へ移動しつつわずかに縮小
+   敵（奥 → 手前へ迫る）：下方向（手前）へ移動しつつわずかに拡大 */
 @keyframes battle-lunge-player {
   0% {
     transform: translate(0, 0);
   }
   45% {
-    transform: translate(22px, -12px) scale(1.06);
+    transform: translate(6px, -18px) scale(0.93);
   }
   100% {
     transform: translate(0, 0);
   }
 }
 
-/* 敵（P2 上段）：左下方向へ一瞬踏み込んで戻る */
 @keyframes battle-lunge-enemy {
   0% {
     transform: translate(0, 0);
   }
   45% {
-    transform: translate(-22px, 12px) scale(1.06);
+    transform: translate(-6px, 18px) scale(1.08);
   }
   100% {
     transform: translate(0, 0);
@@ -613,7 +735,8 @@
   }
 }
 
-.battle-card[data-anim-role="defender"][data-anim-phase="hit"] .battle-sprite-wrap {
+.battle-card[data-anim-role="defender"][data-anim-phase="hit"]
+  .battle-sprite-wrap {
   animation: battle-hit-flicker 340ms steps(1, end);
 }
 
@@ -694,18 +817,22 @@
 
 @media (prefers-reduced-motion: reduce) {
   /* 移動・シェイク系アニメーションは無効化 */
-  .battle-card[data-anim-role="attacker"][data-anim-phase="windup"] .battle-sprite-wrap,
-  .battle-card[data-anim-role="defender"][data-anim-phase="hit"] .battle-sprite-wrap,
+  .battle-card[data-anim-role="attacker"][data-anim-phase="windup"]
+    .battle-sprite-wrap,
+  .battle-card[data-anim-role="defender"][data-anim-phase="hit"]
+    .battle-sprite-wrap,
   .battle-field[data-battle-phase="hit"] {
     animation: none;
   }
 
   /* 緩やかなフェードのみの代替演出 */
-  .battle-card[data-anim-role="attacker"][data-anim-phase="windup"] .battle-sprite-wrap {
+  .battle-card[data-anim-role="attacker"][data-anim-phase="windup"]
+    .battle-sprite-wrap {
     animation: battle-windup-fade 220ms ease-in-out;
   }
 
-  .battle-card[data-anim-role="defender"][data-anim-phase="hit"] .battle-sprite-wrap {
+  .battle-card[data-anim-role="defender"][data-anim-phase="hit"]
+    .battle-sprite-wrap {
     animation: battle-hit-fade 340ms ease-in-out;
   }
 }
