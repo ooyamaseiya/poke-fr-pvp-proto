@@ -200,6 +200,27 @@
   outline-color: var(--p2);
 }
 
+/* 仮選択中（Step UI-8）：選択フェーズ中のみに控えめな選択枠を付与
+   （isSelectingPhase 中のみ適用するため、目隠し仕様に影響しない） */
+.battle-card-pending {
+  outline: 3px dashed var(--p1);
+  outline-offset: 2px;
+}
+
+.battle-card-pending-p2 {
+  outline-color: var(--p2);
+}
+
+/* タップ可能（Step UI-9）：選択可能なポケモンの視覚フィードバック
+   （cursor: pointer と軽いホバー／アクティブ反応で「タップできる」ことを示す） */
+.battle-card-selectable {
+  cursor: pointer;
+}
+
+.battle-card-selectable:active {
+  transform: scale(0.96);
+}
+
 /* すばやさ判定結果バッジ（金銀風の小さなバッジ） */
 .battle-order-badge {
   font-size: 9px;
@@ -378,7 +399,9 @@
 /* ===== ③ メッセージウィンドウ ===== */
 .battle-message {
   flex: 0 0 auto;
-  height: 78px;
+  /* Step UI-8：確認UI（技名・タイプ・素早さ＋OKボタン）が収まるよう高さ可変化 */
+  min-height: 82px;
+  height: auto;
   background: #fff;
   border: 4px solid var(--ink);
   /* 金銀風二重枠：外側4px黒 → 白2px → 内側黒2px */
@@ -398,162 +421,136 @@
   word-break: break-word;
 }
 
-/* ===== ④ コマンド・選択パネル ===== */
-.battle-commands {
-  flex: 0 0 auto;
-  min-height: 132px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  background: #fff;
-  border-top: 3px solid var(--ink);
-}
-
-/* ターンを示すカラーアクセント（P1青 / P2赤） */
-.battle-commands-p1 {
-  border-top: 6px solid var(--p1);
-}
-
-.battle-commands-p2 {
-  border-top: 6px solid var(--p2);
-}
-
-/* ターンラベル：「P1」バッジ + 「の えらび」 */
-.battle-command-label {
+/* ---- 仮選択確認UI（Step UI-8：技名・タイプ・素早さ＋確認メッセージ＋OKボタン） ---- */
+.battle-confirm-box {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: bold;
-  letter-spacing: 1px;
+  justify-content: space-between;
+  gap: 8px;
+  height: 100%;
 }
 
-.battle-command-player {
-  color: #fff;
-  border: 2px solid var(--ink);
-  padding: 1px 6px;
-}
-
-.battle-command-player-p1 {
-  background: var(--p1);
-}
-
-.battle-command-player-p2 {
-  background: var(--p2);
-}
-
-.battle-command-label-text {
-  font-size: 11px;
-  font-weight: bold;
-}
-
-.battle-command-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-
-/* 攻撃実行中は「……」を表示して進行中であることを示す */
-.battle-commands-waiting {
-  margin: auto;
-  font-size: 16px;
-  font-weight: bold;
-  letter-spacing: 2px;
-}
-
-/* リセットボタン（選択結果確認フェーズ用） */
-.battle-reset {
-  width: 100%;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: bold;
-  letter-spacing: 1px;
-  color: var(--ink);
-  background: #fff;
-  border: 3px solid var(--ink);
-  box-shadow: 3px 3px 0 var(--ink);
-  padding: 10px 14px;
-  cursor: pointer;
-}
-
-.battle-reset:active {
-  transform: translate(3px, 3px);
-  box-shadow: 0 0 0 var(--ink);
-}
-
-.battle-command {
+.battle-confirm-info {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
   justify-content: center;
-  gap: 3px;
-  background: #fff;
+  gap: 4px;
+}
+
+.battle-confirm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1.2;
+}
+
+.battle-confirm-move {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 45%;
+}
+
+/* タイプ：小さな枠付きタグ風 */
+.battle-confirm-type {
+  background: #f0f0f0;
+  border: 1.5px solid var(--ink);
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.battle-confirm-spd {
+  white-space: nowrap;
+}
+
+.battle-confirm-prompt {
+  margin: 0;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* OKボタン：金銀風の押しやすいボタン */
+.battle-confirm-ok {
+  flex: 0 0 auto;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: bold;
+  padding: 8px 14px;
+  background: #ffe13b;
+  color: var(--ink);
   border: 3px solid var(--ink);
   box-shadow: 2px 2px 0 var(--ink);
-  padding: 6px 4px;
-  font-family: inherit;
-  color: var(--ink);
   cursor: pointer;
-  text-align: center;
 }
 
-.battle-command:active {
+.battle-confirm-ok:active {
   transform: translate(2px, 2px);
   box-shadow: 0 0 0 var(--ink);
 }
 
-/* 戦闘不能のポケモンは選択不可（disabled + ひんしラベル：Step 2-3b） */
-.battle-command:disabled {
-  opacity: 0.4;
+.battle-confirm-ok:disabled {
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
-.battle-command:disabled:active {
+.battle-confirm-ok:disabled:active {
   transform: none;
   box-shadow: 2px 2px 0 var(--ink);
 }
 
-.battle-command-fainted {
-  font-size: 9px;
-  font-weight: bold;
-  letter-spacing: 1px;
-  color: #999;
+/* メッセージ＋リセットボタンの横並び行（Step UI-9：コマンドパネル廃止に伴い、
+   「もういちど えらぶ」ボタンをこのウィンドウ右端へ退避） */
+.battle-message-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 100%;
 }
 
-/* 疲労中（fatigueTurns > 0）：disabled + 「💦 ひろう（あとNターン）」表示（Step 2-3c） */
-.battle-command-fatigued {
-  font-size: 9px;
+/* 「もういちど えらぶ」ボタン：OKボタンと同系の金銀風ボタン */
+.battle-message-reset {
+  flex: 0 0 auto;
+  font-family: inherit;
+  font-size: 12px;
   font-weight: bold;
-  letter-spacing: 1px;
-  color: #4a7d99;
-}
-
-.battle-command-name {
-  font-size: 11px;
-  font-weight: bold;
-  line-height: 1.1;
+  padding: 8px 10px;
+  background: #ffe13b;
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  cursor: pointer;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
 }
 
-.battle-command-move {
-  font-size: 10px;
-  font-weight: bold;
-  line-height: 1.1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
+.battle-message-reset:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--ink);
 }
 
-.battle-command-speed {
-  font-size: 10px;
-  font-weight: bold;
-  line-height: 1.1;
+.battle-message-reset:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
+
+.battle-message-reset:disabled:active {
+  transform: none;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+/* ===== ④ コマンド・選択パネル：Step UI-9 で廃止（.battle-commands 関連CSS削除）。
+   フィールド上のポケモンを直接タップする方式に変更。 */
 
 /* ===== ⑤ 目隠し（手渡し）オーバーレイ ===== */
 .battle-handover {

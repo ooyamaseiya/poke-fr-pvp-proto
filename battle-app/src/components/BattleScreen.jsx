@@ -187,6 +187,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   // P2の控え（p2Teamの後半3体：Step 2-4a-3）
   const [p2Bench, setP2Bench] = useState(() => (p2Team || []).slice(3, 6));
   const [turnPhase, setTurnPhase] = useState(PHASE_SELECT_P1);
+  // 仮選択（Step UI-8）：タップで選択状態（確定していない）のポケモンインデックス
+  const [pendingIndex, setPendingIndex] = useState(null);
   // 現在ターン数（Step 2-4b-2：1ターン完了時に+1）
   const [turn, setTurn] = useState(1);
   const [p1SelectedIndex, setP1SelectedIndex] = useState(null);
@@ -242,6 +244,16 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setTurnOrder(result);
     setTurnPhase(PHASE_SPEED_RESULT);
     runTurnFlow(result, p1Field, p2Field, p1SelectedIndex, i);
+  };
+
+  // 仮選択の確認（Step UI-8）：メッセージウィンドウ内の OK ボタンで確定
+  // pendingIndex を先にクリアしてから、従来の selectP1 / selectP2 フローを実行する。
+  const confirmSelection = () => {
+    if (pendingIndex === null) return;
+    const chosen = pendingIndex;
+    setPendingIndex(null);
+    if (turnPhase === PHASE_SELECT_P1) selectP1(chosen);
+    else if (turnPhase === PHASE_SELECT_P2) selectP2(chosen);
   };
 
   // 1回の攻撃シーケンス（独立した非同期関数：Step UI-1）
@@ -417,6 +429,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       setP1SelectedIndex(null);
       setP2SelectedIndex(null);
       setTurnOrder(null);
+      setPendingIndex(null); // 仮選択のリセット漏れ防止（Step UI-8：ターン終了時）
 
       // バトル終了判定（Step 2-4b-3）：攻撃計算・疲労更新直後、P1交代チェックに入る直前
       // ReactのState更新遅延を防ぐため、攻撃計算直後の最新配列（p1F/p2F）と現在の控え・ターンを使う
@@ -570,6 +583,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setP1SelectedIndex(null);
     setP2SelectedIndex(null);
     setTurnOrder(null);
+    setPendingIndex(null); // 仮選択のリセット（Step UI-8）
     setTurnPhase(PHASE_SELECT_P1);
   };
 
@@ -587,6 +601,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setP1SelectedIndex(null);
     setP2SelectedIndex(null);
     setTurnOrder(null);
+    setPendingIndex(null); // 仮選択のリセット（Step UI-8）
     setTurnPhase(PHASE_SELECT_P1);
     setBattleResult(null); // リザルト画面を閉じる（Step 2-4b-3）
   };
@@ -656,9 +671,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   ) {
     displayMessage = message;
   } else if (turnPhase === PHASE_SELECT_P1) {
-    displayMessage = "P1の ターン！ こうげきする ポケモンを えらんでね！";
+    displayMessage = "P1の ターン！ こうげきする ポケモンを タップしてね！";
   } else if (turnPhase === PHASE_SELECT_P2) {
-    displayMessage = "P2の ターン！ こうげきする ポケモンを えらんでね！";
+    displayMessage = "P2の ターン！ こうげきする ポケモンを タップしてね！";
   } else if (turnPhase === PHASE_SPEED_RESULT && turnOrder) {
     const firstPokemon = turnOrder.first === "P1" ? p1Selected : p2Selected;
     if (turnOrder.isTie) {
@@ -670,9 +685,13 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     displayMessage = "";
   }
 
-  // コマンドパネルで表示するチーム（P1ターンなら p1、P2ターンなら p2）
+  // 仮選択（Step UI-8 → Step UI-9：フィールド直接タップ）で選択中のポケモン
+  // （現在選択フェーズかどうか＋そのプレイヤー側のフィールドから取得）
+  const isSelectingPhase =
+    turnPhase === PHASE_SELECT_P1 || turnPhase === PHASE_SELECT_P2;
   const activeTeam = turnPhase === PHASE_SELECT_P1 ? p1Field : p2Field;
-  const isP1Turn = turnPhase === PHASE_SELECT_P1;
+  const pendingPokemon =
+    isSelectingPhase && pendingIndex !== null ? activeTeam[pendingIndex] : null;
 
   return (
     <div className="battle-screen">
@@ -892,14 +911,39 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             const isDefender =
               animState.defenderSide === "enemy" &&
               animState.defenderIndex === i;
+            // タップ選択条件（Step UI-9）：P2選択中・演出中でない・ひんしでない・疲労中でない
+            const canSelectP2 =
+              turnPhase === PHASE_SELECT_P2 &&
+              !isAnimating &&
+              !p.isFainted &&
+              p.fatigueTurns === 0;
             return (
               <div
                 key={`${p.id}-${i}`}
                 className={`battle-card ${
                   turnPhase === PHASE_SPEED_RESULT && i === p2SelectedIndex
                     ? "battle-card-selected battle-card-selected-p2"
-                    : ""
-                }`}
+                    : turnPhase === PHASE_SELECT_P2 && i === pendingIndex
+                      ? "battle-card-pending battle-card-pending-p2"
+                      : ""
+                } ${canSelectP2 ? "battle-card-selectable" : ""}`}
+                onClick={() => {
+                  if (canSelectP2) setPendingIndex(i);
+                }}
+                role={canSelectP2 ? "button" : undefined}
+                tabIndex={canSelectP2 ? 0 : undefined}
+                onKeyDown={(e) => {
+                  if (
+                    canSelectP2 &&
+                    (e.key === "Enter" ||
+                      e.key === " " ||
+                      e.key === "Spacebar")
+                  ) {
+                    e.preventDefault();
+                    setPendingIndex(i);
+                  }
+                }}
+                aria-pressed={turnPhase === PHASE_SELECT_P2 && i === pendingIndex}
                 // Step UI-1: 演出状態の data 属性（side='enemy'）。Step UI-2 の CSS セレクタ用
                 // Step UI-2: data-side を付与（突進方向の CSS 分岐用）
                 // Step UI-5: 該当個体のみに role/phase を付与（他は 'idle'）
@@ -974,14 +1018,39 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             const isDefender =
               animState.defenderSide === "player" &&
               animState.defenderIndex === i;
+            // タップ選択条件（Step UI-9）：P1選択中・演出中でない・ひんしでない・疲労中でない
+            const canSelectP1 =
+              turnPhase === PHASE_SELECT_P1 &&
+              !isAnimating &&
+              !p.isFainted &&
+              p.fatigueTurns === 0;
             return (
               <div
                 key={`${p.id}-${i}`}
                 className={`battle-card ${
                   turnPhase === PHASE_SPEED_RESULT && i === p1SelectedIndex
                     ? "battle-card-selected battle-card-selected-p1"
-                    : ""
-                }`}
+                    : turnPhase === PHASE_SELECT_P1 && i === pendingIndex
+                      ? "battle-card-pending battle-card-pending-p1"
+                      : ""
+                } ${canSelectP1 ? "battle-card-selectable" : ""}`}
+                onClick={() => {
+                  if (canSelectP1) setPendingIndex(i);
+                }}
+                role={canSelectP1 ? "button" : undefined}
+                tabIndex={canSelectP1 ? 0 : undefined}
+                onKeyDown={(e) => {
+                  if (
+                    canSelectP1 &&
+                    (e.key === "Enter" ||
+                      e.key === " " ||
+                      e.key === "Spacebar")
+                  ) {
+                    e.preventDefault();
+                    setPendingIndex(i);
+                  }
+                }}
+                aria-pressed={turnPhase === PHASE_SELECT_P1 && i === pendingIndex}
                 // Step UI-1: 演出状態の data 属性（side='player'）。Step UI-2 の CSS セレクタ用
                 // Step UI-2: data-side を付与（突進方向の CSS 分岐用）
                 // Step UI-5: 該当個体のみに role/phase を付与（他は 'idle'）
@@ -1062,86 +1131,66 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         </div>
       </section>
 
-      {/* ③ メッセージウィンドウ */}
+      {/* ③ メッセージウィンドウ（Step UI-8：仮選択中は詳細確認＋OKボタンを表示）
+          Step UI-9：コマンドパネル廃止に伴い、リセット系ボタンをこのウィンドウ右端へ退避 */}
       <div className="battle-message">
-        <p>{displayMessage}</p>
-      </div>
-
-      {/* ④ コマンド・選択パネル（目隠し画面中は非表示） */}
-      {turnPhase !== PHASE_HANDOVER_TO_P2 &&
-        turnPhase !== PHASE_HANDOVER_REPLACE_P2 && (
-          <section
-            className={`battle-commands ${
-              isP1Turn
-                ? "battle-commands-p1"
-                : turnPhase === PHASE_SELECT_P2
-                  ? "battle-commands-p2"
-                  : ""
-            }`}
-          >
-            {isP1Turn || turnPhase === PHASE_SELECT_P2 ? (
-              <>
-                <div className="battle-command-label">
-                  <span
-                    className={`battle-command-player ${
-                      isP1Turn
-                        ? "battle-command-player-p1"
-                        : "battle-command-player-p2"
-                    }`}
-                  >
-                    {isP1Turn ? "P1" : "P2"}
-                  </span>
-                  <span className="battle-command-label-text">の えらび</span>
-                </div>
-                <div className="battle-command-grid">
-                  {activeTeam.map((p, i) => (
-                    <button
-                      key={`${p.id}-${i}`}
-                      className="battle-command"
-                      disabled={p.isFainted || p.fatigueTurns > 0}
-                      onClick={() => (isP1Turn ? selectP1(i) : selectP2(i))}
-                      aria-label={`${p.name} を選択`}
-                    >
-                      <span className="battle-command-name">{p.name}</span>
-                      {p.isFainted ? (
-                        <span className="battle-command-fainted">ひんし</span>
-                      ) : p.fatigueTurns > 0 ? (
-                        <span className="battle-command-fatigued">
-                          💦 ひろう（あと{p.fatigueTurns}ターン）
-                        </span>
-                      ) : null}
-                      <span className="battle-command-move">{p.moveName}</span>
-                      <span
-                        className="battle-command-speed"
-                        aria-label={`すばやさ${p.spd}段階`}
-                      >
-                        {"▲".repeat(p.spd)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : turnPhase === PHASE_TEST_END ? (
+        {pendingPokemon ? (
+          <div className="battle-confirm-box">
+            <div className="battle-confirm-info">
+              <div className="battle-confirm-meta">
+                <span className="battle-confirm-move">
+                  わざ: {pendingPokemon.moveName || "たいあたり"}
+                </span>
+                <span className="battle-confirm-type">
+                  [{pendingPokemon.moveType || "ノーマル"}]
+                </span>
+                <span className="battle-confirm-spd">
+                  すばやさ: {pendingPokemon.spd}
+                </span>
+              </div>
+              <p className="battle-confirm-prompt">
+                {pendingPokemon.name} を つかう？
+              </p>
+            </div>
+            <button
+              type="button"
+              className="battle-confirm-ok"
+              onClick={confirmSelection}
+              disabled={isAnimating}
+            >
+              OK
+            </button>
+          </div>
+        ) : (
+          <div className="battle-message-row">
+            <p>{displayMessage}</p>
+            {turnPhase === PHASE_SPEED_RESULT && (
               <button
-                className="battle-reset"
+                type="button"
+                className="battle-message-reset"
+                onClick={resetSelection}
+                disabled={isAnimating}
+              >
+                もういちど えらぶ
+              </button>
+            )}
+            {turnPhase === PHASE_TEST_END && (
+              <button
+                type="button"
+                className="battle-message-reset"
                 onClick={resetAll}
                 disabled={isAnimating}
               >
                 もういちど えらぶ（HPリセット）
               </button>
-            ) : turnPhase === PHASE_SPEED_RESULT ? (
-              <button
-                className="battle-reset"
-                onClick={resetSelection}
-                disabled={isAnimating}
-              >
-                もういちど えらぶ（リセット）
-              </button>
-            ) : (
-              <p className="battle-commands-waiting">……</p>
             )}
-          </section>
+          </div>
         )}
+      </div>
+
+      {/* ④ コマンド・選択パネル：Step UI-9 で廃止。
+          フィールド上のポケモンを直接タップする方式に変更。
+          リセット系ボタンは ③ のメッセージウィンドウ右端へ退避した。 */}
 
       {/* ⑤ 目隠し（手渡し）オーバーレイ：P1の選択を隠してP2へ */}
       {turnPhase === PHASE_HANDOVER_TO_P2 && (
@@ -1155,7 +1204,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             </p>
             <button
               className="battle-handover-btn"
-              onClick={() => setTurnPhase(PHASE_SELECT_P2)}
+              onClick={() => {
+                setPendingIndex(null); // 仮選択のリセット（Step UI-8：目隠しからP2へ進むとき）
+                setTurnPhase(PHASE_SELECT_P2);
+              }}
             >
               P2 じゅんび OK！
             </button>
