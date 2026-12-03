@@ -1,0 +1,264 @@
+// ===== Step UI-4: 金銀風 8bit 効果音モジュール（Web Audio API）=====
+// 外部音声ファイル（.mp3 / .wav）不使用：矩形波・三角波・ホワイトノイズのみで生成。
+//
+// ブラウザの自動再生ポリシー（Autoplay Policy）対策：
+//   - AudioContext は遅延生成（初回再生呼び出し時）
+//   - state === 'suspended' なら resume() を試みる
+//   - 非対応環境・例外時は null を返し、静かに無視する（絶対にアプリをクラッシュさせない）
+//
+// 音量は MASTER_GAIN（0.12〜0.18）で控えめに抑え、各音の終わりに
+// exponentialRampToValueAtTime の短いエンベロープをかけてプチノイズを防止する。
+
+// ---- ① AudioContext 管理とミュート制御 ----
+
+let audioCtx = null;
+
+// ミュート状態（初期値 false。localStorage に保存・復元してもよい）
+let isMuted = false;
+
+// 初期化時に localStorage からの復元を試みる（非対応環境は無視）
+try {
+  const saved = window.localStorage.getItem("sfxMuted");
+  if (saved === "1" || saved === "true") isMuted = true;
+} catch (e) {
+  // localStorage 非対応（Privateモード等）は無視
+}
+
+// AudioContext を遅延生成。未作成なら生成、suspended なら resume()。
+// 非対応環境・例外時は null を返して静かに無視する。
+function getAudioContext() {
+  try {
+    if (!audioCtx) {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return null;
+      audioCtx = new Ctor();
+    }
+    if (audioCtx.state === "suspended") {
+      // resume は Promise だが失敗しても問題ない（catch で無視）
+      Promise.resolve(audioCtx.resume()).catch(() => {});
+    }
+    if (audioCtx.state === "closed") return null;
+    return audioCtx;
+  } catch (e) {
+    audioCtx = null;
+    return null;
+  }
+}
+
+// ミュート状態の setter / getter
+export function setSfxMuted(muted) {
+  isMuted = !!muted;
+  try {
+    window.localStorage.setItem("sfxMuted", isMuted ? "1" : "0");
+  } catch (e) {
+    // localStorage 非対応は無視
+  }
+}
+
+export function getSfxMuted() {
+  return isMuted;
+}
+
+// ---- ② 音響ヘルパー（すべて音量控えめ・クリッピング防止）----
+
+// マスターゲイン（控えめ：0.15）
+const MASTER_GAIN = 0.15;
+
+// ホワイトノイズバッファ（サンプルレートごとに 1 回だけキャッシュ）
+let noiseBuffer = null;
+function getNoiseBuffer(ctx) {
+  if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) return noiseBuffer;
+  const length = Math.max(1, Math.floor(ctx.sampleRate * 0.3));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+  noiseBuffer = buffer;
+  return buffer;
+}
+
+// オシレーター1本を鳴らす（エンベロープ付き：プチノイズ防止）
+// type: 'square' | 'triangle' 等 / from・to: 周波数 / start: 開始オフセット(sec)
+// duration: 長さ(sec) / gain: 相対音量（0〜1）
+function playTone(ctx, { type, from, to, start, duration, gain = 1 }) {
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = type;
+  const t0 = ctx.currentTime + start;
+  const t1 = t0 + duration;
+  osc.frequency.setValueAtTime(Math.max(1, from), t0);
+  if (to !== from) {
+    osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), t1);
+  }
+  g.gain.setValueAtTime(Math.max(0.0001, gain * MASTER_GAIN), t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t1);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(t0);
+  osc.stop(t1);
+}
+
+// ホワイトノイズを鳴らす（エンベロープ付き）
+// lowpass: 低域フィルタ周波数（Hz、指定時だけ適用）
+function playNoise(ctx, { start = 0, duration, gain = 0.5, lowpass = null }) {
+  const src = ctx.createBufferSource();
+  src.buffer = getNoiseBuffer(ctx);
+  const g = ctx.createGain();
+  const t0 = ctx.currentTime + start;
+  const t1 = t0 + duration;
+  g.gain.setValueAtTime(Math.max(0.0001, gain * MASTER_GAIN), t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t1);
+  let node = src;
+  if (lowpass) {
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = lowpass;
+    src.connect(filter);
+    node = filter;
+  }
+  node.connect(g).connect(ctx.destination);
+  src.start(t0);
+  src.stop(t1);
+}
+
+// 内部共通ガード：ミュート中・非対応環境は無視、例外はすべて吞んでクラッシュさせない
+function withCtx(fn) {
+  if (isMuted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    fn(ctx);
+  } catch (e) {
+    // 例外は無視（アプリをクラッシュさせない）
+  }
+}
+
+// ---- ③ 6 種類の 8bit 効果音 ----
+
+// 1) playCutInSfx()（特殊技カットイン）
+// 矩形波の低音から高音へ駆け上がるアルペジオ（C5 → E5 → G5 → C6、約350ms）
+// ＋ 短いノイズフラッシュ。
+export function playCutInSfx() {
+  withCtx((ctx) => {
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
+    const step = 0.09; // 約350ms / 4
+    notes.forEach((freq, i) => {
+      playTone(ctx, {
+        type: "square",
+        from: freq,
+        to: freq,
+        start: i * step,
+        duration: 0.12,
+        gain: 0.9,
+      });
+    });
+    playNoise(ctx, { start: 0, duration: 0.18, gain: 0.5, lowpass: 3000 });
+  });
+}
+
+// 2) playAttackSfx(moveCategory)（攻撃発動・effect フェーズ開始時）
+// 特殊：矩形波の周波数スイープ（880→320Hz、180ms）ビーム・波動感
+// 物理（その他）：短いホワイトノイズ＋低め矩形波（260→110Hz、140ms）打撃・斬撃感
+// 変化：三角波の上昇音（440→660→880Hz、220ms）
+export function playAttackSfx(moveCategory) {
+  withCtx((ctx) => {
+    if (moveCategory === "特殊") {
+      playTone(ctx, {
+        type: "square",
+        from: 880,
+        to: 320,
+        start: 0,
+        duration: 0.18,
+        gain: 1,
+      });
+    } else if (moveCategory === "変化") {
+      playTone(ctx, {
+        type: "triangle",
+        from: 440,
+        to: 660,
+        start: 0,
+        duration: 0.11,
+        gain: 0.9,
+      });
+      playTone(ctx, {
+        type: "triangle",
+        from: 660,
+        to: 880,
+        start: 0.11,
+        duration: 0.11,
+        gain: 0.9,
+      });
+    } else {
+      // 物理（または未指定）
+      playNoise(ctx, { start: 0, duration: 0.1, gain: 0.6, lowpass: 1500 });
+      playTone(ctx, {
+        type: "square",
+        from: 260,
+        to: 110,
+        start: 0,
+        duration: 0.14,
+        gain: 1,
+      });
+    }
+  });
+}
+
+// 3) playHitSfx(effectiveness)（被弾・hit フェーズ開始時）
+// こうかばつぐん（>1）：強めのノイズ＋矩形波の鋭い2連ヒット音（260ms）
+// 通常（===1）：短いノイズ＋中音矩形波の「バシッ！」音（140ms）
+// いまひとつ（<1）：鈍く低い三角波（180→120Hz、130ms）
+export function playHitSfx(effectiveness) {
+  withCtx((ctx) => {
+    if (effectiveness > 1) {
+      playNoise(ctx, { start: 0, duration: 0.12, gain: 0.8, lowpass: 2500 });
+      playTone(ctx, {
+        type: "square",
+        from: 600,
+        to: 300,
+        start: 0,
+        duration: 0.12,
+        gain: 1,
+      });
+      playTone(ctx, {
+        type: "square",
+        from: 500,
+        to: 250,
+        start: 0.13,
+        duration: 0.13,
+        gain: 1,
+      });
+    } else if (effectiveness < 1) {
+      playTone(ctx, {
+        type: "triangle",
+        from: 180,
+        to: 120,
+        start: 0,
+        duration: 0.13,
+        gain: 0.8,
+      });
+    } else {
+      playNoise(ctx, { start: 0, duration: 0.08, gain: 0.4, lowpass: 2000 });
+      playTone(ctx, {
+        type: "square",
+        from: 330,
+        to: 180,
+        start: 0,
+        duration: 0.14,
+        gain: 0.9,
+      });
+    }
+  });
+}
+
+// 4) playFaintSfx()（ひんし時）
+// 矩形波の下降スライド（440→110Hz、380ms）でレトロなダウン音。
+export function playFaintSfx() {
+  withCtx((ctx) => {
+    playTone(ctx, {
+      type: "square",
+      from: 440,
+      to: 110,
+      start: 0,
+      duration: 0.38,
+      gain: 0.9,
+    });
+  });
+}

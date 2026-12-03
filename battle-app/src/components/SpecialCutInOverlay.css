@@ -1,0 +1,219 @@
+/* ===== Step UI-4: 特殊技カットイン演出（SpecialCutInOverlay）===== */
+/* CSS @keyframes のみで完結する軽量演出。外部アセット・ライブラリ不使用。
+   再生時間はすべて 750ms 以内（cutin フェーズ 750ms に収まる）。 */
+
+/* ルート：ステージ全体を覆う非操作オーバーレイ */
+.scutin {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+  overflow: hidden;
+}
+
+/* ---- 背景暗転：一瞬でフェードイン、終了間際に抜ける ---- */
+.scutin-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  opacity: 0;
+  animation: scutin-dim 750ms linear forwards;
+}
+
+@keyframes scutin-dim {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---- 集中線／閃光ライン：横に走る白のスピードライン ---- */
+.scutin-slines {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: repeating-linear-gradient(
+    100deg,
+    rgba(255, 255, 255, 0.28) 0 2px,
+    transparent 2px 26px
+  );
+  animation: scutin-slines 750ms linear forwards;
+}
+
+@keyframes scutin-slines {
+  0% {
+    opacity: 0;
+    transform: translateX(-12%);
+  }
+  25% {
+    opacity: 0.9;
+  }
+  60% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(12%);
+  }
+}
+
+/* ---- 斜めカットイン帯：skewY(-6deg) の斜め光沢帯 ---- */
+/* 味方攻撃は左から、敵攻撃は右からスライドインして中央でピタッと止まり、
+   フラッシュして消える。帯の端色は --scutin-accent（タイプカラー） */
+.scutin-band {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  min-width: 78%;
+  padding: 10px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: linear-gradient(
+    100deg,
+    rgba(255, 215, 0, 0.92),
+    rgba(0, 200, 255, 0.92)
+  );
+  border: 3px solid var(--scutin-accent, #FFD700);
+  box-shadow: 0 0 18px var(--scutin-accent, #FFD700);
+  opacity: 0;
+  transform: translate(-50%, -50%) skewY(-6deg);
+}
+
+/* 味方攻撃（左から） */
+.scutin-from-left .scutin-band {
+  animation: scutin-band-left 750ms cubic-bezier(0.2, 0.9, 0.2, 1) forwards;
+}
+
+/* 敵攻撃（右から） */
+.scutin-from-right .scutin-band {
+  animation: scutin-band-right 750ms cubic-bezier(0.2, 0.9, 0.2, 1) forwards;
+}
+
+@keyframes scutin-band-left {
+  0% {
+    opacity: 0;
+    transform: translate(-130%, -50%) skewY(-6deg);
+  }
+  26% {
+    opacity: 1;
+    transform: translate(-50%, -50%) skewY(-6deg);
+  }
+  38% {
+    transform: translate(-50%, -50%) skewY(-6deg) scale(1.06);
+  }
+  52% {
+    transform: translate(-50%, -50%) skewY(-6deg) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) skewY(-6deg);
+  }
+}
+
+@keyframes scutin-band-right {
+  0% {
+    opacity: 0;
+    transform: translate(80%, -50%) skewY(-6deg);
+  }
+  26% {
+    opacity: 1;
+    transform: translate(-50%, -50%) skewY(-6deg);
+  }
+  38% {
+    transform: translate(-50%, -50%) skewY(-6deg) scale(1.06);
+  }
+  52% {
+    transform: translate(-50%, -50%) skewY(-6deg) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) skewY(-6deg);
+  }
+}
+
+/* ---- バナーのテキスト ---- */
+.scutin-gimmick {
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #111;
+  background: #fff;
+  padding: 1px 8px;
+  border: 2px solid #111;
+}
+
+.scutin-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.scutin-poke-name {
+  font-size: 14px;
+  font-weight: bold;
+  color: #111;
+  letter-spacing: 1px;
+}
+
+.scutin-move-name {
+  font-size: 20px;
+  font-weight: bold;
+  color: #111;
+  letter-spacing: 1px;
+  text-shadow: 0 0 4px #fff;
+}
+
+/* ---- アクセシビリティ：動体過敏対策 ---- */
+/* スライド・点滅を抑制し、シンプルな暗転＋バナーのフェード表示のみにする */
+@media (prefers-reduced-motion: reduce) {
+  .scutin-slines {
+    display: none;
+    animation: none !important;
+  }
+
+  .scutin-band,
+  .scutin-dim {
+    animation: none !important;
+  }
+
+  .scutin-band {
+    transform: translate(-50%, -50%) skewY(-6deg);
+    animation: scutin-reduced 750ms linear forwards !important;
+  }
+
+  .scutin-dim {
+    animation: scutin-reduced 750ms linear forwards !important;
+  }
+}
+
+@keyframes scutin-reduced {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

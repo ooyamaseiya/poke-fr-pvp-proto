@@ -3,6 +3,15 @@ import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
 import BenchSelectModal from "./BenchSelectModal.jsx";
 import ResultModal from "./ResultModal.jsx";
 import AttackEffectOverlay from "./AttackEffectOverlay.jsx";
+import SpecialCutInOverlay from "./SpecialCutInOverlay.jsx";
+import {
+  setSfxMuted,
+  getSfxMuted,
+  playCutInSfx,
+  playAttackSfx,
+  playHitSfx,
+  playFaintSfx,
+} from "../utils/battleSfx.js";
 import "./BattleScreen.css";
 
 // 開発中、props が未定義でもクラッシュしないためのダミーフォールバック
@@ -87,7 +96,7 @@ export function updateFatigue(field, attacked) {
 }
 
 // 演出状態（Step UI-1：攻撃シーケンスの単一 State。Step UI-2 / UI-3 が参照する）
-// phase: 'idle' | 'announce' | 'windup' | 'effect' | 'hit' | 'hp_drop'
+// phase: 'idle' | 'announce' | 'cutin' | 'windup' | 'effect' | 'hit' | 'hp_drop'
 // attackerSide / defenderSide: 'player'（P1・味方）| 'enemy'（P2・敵）| null
 const INITIAL_ANIM_STATE = {
   phase: "idle",
@@ -99,6 +108,8 @@ const INITIAL_ANIM_STATE = {
   isSpecial: false, // 特殊技（Zワザ等）かどうか
   effectiveness: 1, // タイプ相性倍率（例: 2, 1, 0.5、未計算時は 1）
   damage: 0, // 今回のダメージ量
+  gimmickType: "", // ギミック種別（例: 'Zワザ'、'テラスタル'、未設定時は ''）
+  attackerName: "", // 攻撃側のポケモン名（カットインバナー用）
 };
 
 // 最大ターン数（Step 2-4b-2）
@@ -189,6 +200,14 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const [animState, setAnimState] = useState(INITIAL_ANIM_STATE);
   // 演出実行中フラグ（true の間、ボタン類を disabled にして二重実行を防止）
   const [isAnimating, setIsAnimating] = useState(false);
+  // 効果音ミュート状態（Step UI-4：初回 getSfxMuted で localStorage を復元）
+  const [sfxMuted, setSfxMutedState] = useState(getSfxMuted);
+  // ミュート切替：setSfxMuted（モジュール内 State + localStorage）とローカル State を同期
+  const toggleSfx = () => {
+    const next = !sfxMuted;
+    setSfxMuted(next);
+    setSfxMutedState(next);
+  };
   // シーケンス世代ID（アンマウント・リセット時に ++ して、古い setTimeout の State 書き換えを無効化）
   const sequenceIdRef = useRef(0);
 
@@ -251,6 +270,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       isSpecial: !!attacker.isSpecial,
       effectiveness: 1, // タイプ相性は本ステップでは未実装（既定値 1）
       damage: totalDamage,
+      gimmickType: attacker.gimmickType || "", // ギミック種別（Zワザ等）
+      attackerName: attacker.name || "", // カットインバナー用の攻撃側ポケモン名
     };
 
     const cancel = () => ({ canceled: true, nextDefenderField: defenderField });
@@ -262,16 +283,26 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     );
     if (!(await waitStep(450, seqId))) return cancel();
 
+    // フェーズ1.5: cutin（特殊技カットイン：isSpecial が true のときのみ。Step UI-4）
+    // announce と windup の間に挟む。SpecialCutInOverlay が phase==='cutin' を検出して描画。
+    if (baseAnim.isSpecial) {
+      setAnimState({ ...baseAnim, phase: "cutin" });
+      playCutInSfx(); // 金銀風 8bit カットイン音
+      if (!(await waitStep(750, seqId))) return cancel();
+    }
+
     // フェーズ2: windup（攻撃側の予備動作：Step UI-2 で突進・発光モーションを接続する枠）
     setAnimState({ ...baseAnim, phase: "windup" });
     if (!(await waitStep(220, seqId))) return cancel();
 
     // フェーズ3: effect（攻撃エフェクト再生：Step UI-3 でタイプ別エフェクトを接続する枠）
     setAnimState({ ...baseAnim, phase: "effect" });
+    playAttackSfx(baseAnim.moveCategory); // 金銀風 8bit 攻撃発動音（技分類別）
     if (!(await waitStep(450, seqId))) return cancel();
 
     // フェーズ4: hit（被弾リアクション：Step UI-2 で点滅・シェイクを接続する枠）
     setAnimState({ ...baseAnim, phase: "hit" });
+    playHitSfx(baseAnim.effectiveness); // 金銀風 8bit 被弾音（相性倍率別）
     if (!(await waitStep(350, seqId))) return cancel();
 
     // フェーズ5: hp_drop（ここで初めて相手の HP State を更新し、HPバーが滑らかに減るのを待つ。
@@ -280,6 +311,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setMessage("あいての ポケモンたちに ダメージ！");
     if (defenderSide === "player") setP1Field(nextField);
     else setP2Field(nextField);
+    // ひんし（HP 0）確定時：レトロなダウン音（金銀風 8bit）。
+    // nextField で isFainted が立つポケモンがいれば鳴らす。
+    if (nextField.some((p) => p.isFainted)) {
+      playFaintSfx();
+    }
     if (!(await waitStep(550, seqId))) return cancel();
 
     return { canceled: false, nextDefenderField: nextField };
@@ -623,6 +659,27 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           <span className="battle-bench-count" title="P2の控え残数">
             P2ひかえ: {p2Bench.length}
           </span>
+          {/* 効果音ミュート切替（Step UI-4：操作の邪魔にならないヘッダー隅に配置） */}
+          <button
+            className="battle-sfx-toggle"
+            onClick={toggleSfx}
+            aria-pressed={sfxMuted}
+            title="効果音 ON/OFF"
+            style={{
+              fontFamily: "inherit",
+              fontSize: "11px",
+              fontWeight: "bold",
+              color: "var(--ink)",
+              background: sfxMuted ? "#fff" : "#7ad7f0",
+              border: "2px solid var(--ink)",
+              boxShadow: "2px 2px 0 var(--ink)",
+              padding: "2px 8px",
+              cursor: "pointer",
+              lineHeight: 1.2,
+            }}
+          >
+            {sfxMuted ? "🔇 SE: OFF" : "🔊 SE: ON"}
+          </button>
           <button
             className="battle-reset-hp"
             onClick={resetAll}
@@ -816,6 +873,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           aria-hidden="true"
         >
           <AttackEffectOverlay animState={animState} />
+          {/* Step UI-4: 特殊技カットイン演出（isSpecial かつ phase==='cutin' のときだけ描画） */}
+          <SpecialCutInOverlay animState={animState} />
         </div>
       </section>
 
