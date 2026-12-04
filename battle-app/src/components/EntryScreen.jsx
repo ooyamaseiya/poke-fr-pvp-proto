@@ -1,8 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { POKEMON_MASTER, TEAM_SIZE, LEAD_COUNT } from "../data/pokemonMaster.js";
 import CameraScanModal from "./CameraScanModal.jsx";
 import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js";
 import { recognizePickImage } from "../utils/pickApi.js";
+import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
 
 // 6体エントリー画面（P1 / P2 共用）
 // 将来、ステップB（カメラOCR読み取り）に差し替えやすいよう独立コンポーネント。
@@ -29,7 +30,40 @@ export default function EntryScreen({
 
   const isComplete = team.length === TEAM_SIZE;
 
+  // ===== 音声ガイド（Step TTS-1）=====
+  // 最後に読み上げたモードのキー（重複読み上げ防止）
+  const lastSpokenKeyRef = useRef("");
+  // 6体達成を 1 回だけ読み上げるためのフラグ
+  const wasCompleteRef = useRef(false);
+
+  // 画面表示時（初回マウント時）の案内：
+  // 1 プレイヤーモード（オンライン）／オフライン 2 人モード
+  useEffect(() => {
+    stopSpeaking(); // 直前の画面（ロビー等）の残響を止めてから案内
+    const key = isSingleMode ? "entry:single" : `entry:${player}`;
+    if (key !== lastSpokenKeyRef.current) {
+      lastSpokenKeyRef.current = key;
+      speak(
+        isSingleMode
+          ? "たたかうポケモンを6たいえらんでね"
+          : "プレイヤー1とプレイヤー2のポケモンをえらんでね"
+      );
+    }
+    return () => {
+      stopSpeaking(); // アンマウント時クリーンアップ
+    };
+  }, [isSingleMode, player]);
+
+  // 6体揃った瞬間（未達成 → 達成に変わった 1 回のみ）
+  useEffect(() => {
+    if (isComplete && !wasCompleteRef.current) {
+      wasCompleteRef.current = true;
+      speak("6たいそろったよ！けっていをおしてね");
+    }
+  }, [isComplete]);
+
   const addPokemon = (pokemon) => {
+    unlockTts();
     setTeam((t) => (t.length < TEAM_SIZE ? [...t, pokemon] : t));
   };
 
@@ -38,6 +72,7 @@ export default function EntryScreen({
   };
 
   const randomSelect = () => {
+    unlockTts();
     const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
     setTeam(shuffled.slice(0, TEAM_SIZE));
   };
@@ -47,6 +82,7 @@ export default function EntryScreen({
   // 先発3＋控え3の6枠を一括で埋める。候補が6体未満のときは
   // 重複を許可して6枠を埋める。
   const randomSix = () => {
+    unlockTts();
     if (POKEMON_MASTER.length >= TEAM_SIZE) {
       const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
       setTeam(shuffled.slice(0, TEAM_SIZE));
@@ -65,6 +101,7 @@ export default function EntryScreen({
 
   // 「📷 ピックを スキャン」ボタン押下：モーダルを開き、ONNXモデルを読み込む
   const handleOpenCamera = async () => {
+    unlockTts();
     setScanStatusMessage("モデルを じゅんびちゅう...");
     setIsCameraOpen(true);
     try {
@@ -258,9 +295,10 @@ export default function EntryScreen({
         </button>
         <button
           className="btn btn-primary"
-          onClick={() =>
-            isSingleMode ? onSingleComplete(team) : onConfirm(team)
-          }
+          onClick={() => {
+            unlockTts();
+            isSingleMode ? onSingleComplete(team) : onConfirm(team);
+          }}
           disabled={!isComplete}
         >
           これで けつい！

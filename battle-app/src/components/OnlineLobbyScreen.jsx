@@ -7,6 +7,7 @@ import {
   fetchRoomState,
   submitRoomTeam,
 } from "../utils/roomApi.js";
+import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
 import "./OnlineLobbyScreen.css";
 
 // ポーリング間隔：1000ms（Step Net-2 仕様）
@@ -33,6 +34,45 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   // onBattleReady は1回だけ呼ぶ（ポーリングの重複送信防止）
   const battleReadyRef = useRef(false);
   const intervalRef = useRef(null);
+  // 音声ガイド：最後に読み上げたフェーズのキー（ポーリングの重複読み上げ防止）
+  const lastSpokenKeyRef = useRef("");
+
+  // アンマウント時：再生中の音声を停止（クリーンアップ）
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+    };
+  }, []);
+
+  // ===== 音声ガイド（Step TTS-1）：フェーズ状態が変化した瞬間だけ 1 回読み上げ =====
+  // 1秒ポーリングで再描画が走るため、lastSpokenKeyRef でキー管理し、
+  // 状態が変化したときのみ speak() を呼ぶ。
+  const isCpuModeEarly = roomState?.mode === "cpu";
+  const oppJoinedEarly =
+    player === "P1"
+      ? (roomState?.players?.P2?.joined ?? false)
+      : (roomState?.players?.P1?.joined ?? false);
+  useEffect(() => {
+    let key = "";
+    let text = "";
+    if (roomCode === null) {
+      // 入室メニュー表示時
+      key = "lobby:menu";
+      text = "ルームをつくるか、あいことばをいれてね";
+    } else if (!isCpuModeEarly && !oppJoinedEarly) {
+      // ルーム作成後・P2 入室待ち
+      key = "lobby:waiting-opp";
+      text = "ルームができたよ！あいてにばんごうをおしえてね";
+    } else if (myTeam !== null && roomState?.status !== "SELECT") {
+      // 自分のパーティ登録済み・相手待ち
+      key = "lobby:waiting-team";
+      text = "あいてのじゅんびをまっているよ";
+    }
+    if (key && key !== lastSpokenKeyRef.current) {
+      lastSpokenKeyRef.current = key;
+      speak(text);
+    }
+  }, [roomCode, myTeam, roomState, isCpuModeEarly, oppJoinedEarly]);
 
   // ===== ステップ②：1秒間隔のルーム状態ポーリング =====
   // roomCode がある間のみ実行。アンマウント時・退出時に必ず clearInterval。
@@ -77,6 +117,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
 
   // ===== ステップ①：ルームを つくる（P1） =====
   const handleCreate = useCallback(async () => {
+    unlockTts();
     if (isWorking) return;
     setIsWorking(true);
     setError("");
@@ -94,6 +135,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
 
   // ===== ステップ①：ルームに はいる（P2） =====
   const handleJoin = useCallback(async () => {
+    unlockTts();
     if (isWorking) return;
     const code = joinCode.trim();
     if (!/^\d{4}$/.test(code)) {
@@ -119,6 +161,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   // P2（CPU）はサーバー側で入室・6体登録済み。
   // P1 がパーティを登録した瞬間に SELECT となり、ステップ②でそのまま onBattleReady へ。
   const handleCreateCpu = useCallback(async () => {
+    unlockTts();
     if (isWorking) return;
     setIsWorking(true);
     setError("");
@@ -259,7 +302,13 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
         {error && <p className="lobby-error">{error}</p>}
 
         <div className="lobby-actions">
-          <button className="btn" onClick={onBack}>
+          <button
+            className="btn"
+            onClick={() => {
+              unlockTts();
+              onBack();
+            }}
+          >
             タイトルへ もどる
           </button>
         </div>
@@ -333,7 +382,10 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
           <div className="lobby-actions">
             <button
               className="btn btn-primary"
-              onClick={() => setShowEntry(true)}
+              onClick={() => {
+                unlockTts();
+                setShowEntry(true);
+              }}
             >
               パーティを とうろくする
             </button>
@@ -368,7 +420,13 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       )}
 
       <div className="lobby-actions">
-        <button className="btn" onClick={onBack}>
+        <button
+          className="btn"
+          onClick={() => {
+            unlockTts();
+            onBack();
+          }}
+        >
           タイトルへ もどる
         </button>
       </div>

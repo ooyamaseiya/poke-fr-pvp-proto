@@ -8,6 +8,13 @@ import {
   playHitSfx,
   setSfxMuted,
 } from "../utils/battleSfx.js";
+import {
+  getTtsMuted,
+  setTtsMuted,
+  speak,
+  stopSpeaking,
+  unlockTts,
+} from "../utils/battleTts.js";
 import AttackEffectOverlay from "./AttackEffectOverlay.jsx";
 import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
@@ -212,13 +219,25 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setSfxMuted(next);
     setSfxMutedState(next);
   };
+  // 音声ガイドミュート状態（Step TTS-1：初回 getTtsMuted で localStorage を復元）
+  const [ttsMuted, setTtsMutedState] = useState(getTtsMuted);
+  // 音声ガイドミュート切替：setTtsMuted（モジュール内 State + localStorage）とローカル State を同期
+  const toggleTts = () => {
+    const next = !ttsMuted;
+    setTtsMuted(next);
+    setTtsMutedState(next);
+  };
+  // 音声ガイド：最後に読み上げたフェーズのキー（重複読み上げ防止）
+  const lastSpokenKeyRef = useRef("");
   // シーケンス世代ID（アンマウント・リセット時に ++ して、古い setTimeout の State 書き換えを無効化）
   const sequenceIdRef = useRef(0);
 
   // アンマウント時の安全なキャンセル：世代IDを bump して進行中の演出を中断
+  // （Step TTS-1：再生中の音声ガイドも停止する）
   useEffect(() => {
     return () => {
       sequenceIdRef.current += 1;
+      stopSpeaking();
     };
   }, []);
 
@@ -302,6 +321,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setMessage(
       `P${attackerSide === "player" ? "1" : "2"} の ${attacker.name} の ${attacker.moveName}！`,
     );
+    // 音声ガイド（Step TTS-1）：攻撃発動時
+    speak(`${attacker.name}の${attacker.moveName}！`);
     if (!(await waitStep(450, seqId))) return cancel();
 
     // フェーズ1.5: cutin（特殊技カットイン：isSpecial が true のときのみ。Step UI-4）
@@ -332,10 +353,12 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setMessage("あいての ポケモンたちに ダメージ！");
     if (defenderSide === "player") setP1Field(nextField);
     else setP2Field(nextField);
-    // ひんし（HP 0）確定時：レトロなダウン音（金銀風 8bit）。
-    // nextField で isFainted が立つポケモンがいれば鳴らす。
-    if (nextField.some((p) => p.isFainted)) {
+    // ひんし（HP 0）確定時：レトロなダウン音（金銀風 8bit）＋音声ガイド。
+    // nextField で isFainted が立つポケモンがいれば鳴らし、名前を読み上げる。
+    const faintedNow = nextField.filter((p) => p.isFainted);
+    if (faintedNow.length > 0) {
       playFaintSfx();
+      speak(`${faintedNow.map((p) => p.name).join("と")}はたおれた！`);
     }
     if (!(await waitStep(550, seqId))) return cancel();
 
@@ -396,6 +419,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
         // たおれている：後攻の攻撃をスキップし、ひんしメッセージを表示
         setMessage(`${secondPokemon.name} は たおれた！`);
+        // 音声ガイド（Step TTS-1）：ひんし確定
+        speak(`${secondPokemon.name}はたおれた！`);
         if (!(await waitStep(1200, seqId))) return;
       } else {
         // 後攻は実際にかける（攻撃実行のポケモンにマークする）
@@ -693,6 +718,52 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const pendingPokemon =
     isSelectingPhase && pendingIndex !== null ? activeTeam[pendingIndex] : null;
 
+  // ===== 音声ガイド（Step TTS-1）：フェーズ状態が変化した瞬間だけ 1 回読み上げ =====
+  // lastSpokenKeyRef でキー管理し、再描画・ポーリングの繰り返しでは繰り返し喋らない。
+  useEffect(() => {
+    let key = "";
+    let text = "";
+    if (turnPhase === PHASE_SELECT_P1) {
+      key = `sel:P1:${turn}`;
+      text = "プレイヤー1のターン！たたかうポケモンをタップしてね";
+    } else if (turnPhase === PHASE_SELECT_P2) {
+      key = `sel:P2:${turn}`;
+      text = "プレイヤー2のターン！たたかうポケモンをタップしてね";
+    } else if (
+      turnPhase === PHASE_HANDOVER_TO_P2 ||
+      turnPhase === PHASE_HANDOVER_REPLACE_P2
+    ) {
+      key = "handover";
+      text = "プレイヤー2にわたしてね";
+    } else if (
+      turnPhase === PHASE_REPLACE_P1 ||
+      turnPhase === PHASE_REPLACE_P2
+    ) {
+      key = `replace:${turnPhase}`;
+      text = "つぎにだすポケモンをえらんでね";
+    } else if (turnPhase === PHASE_RESULT && battleResult) {
+      key = `result:${battleResult.winner}`;
+      text =
+        battleResult.winner === "P1"
+          ? "プレイヤー1のかち！やったね！"
+          : battleResult.winner === "P2"
+            ? "プレイヤー2のかち！やったね！"
+            : "ひきわけ！";
+    }
+    if (key && key !== lastSpokenKeyRef.current) {
+      lastSpokenKeyRef.current = key;
+      speak(text);
+    }
+  }, [turnPhase, battleResult, turn]);
+
+  // ポケモン仮選択時（pendingIndex が変わったとき）：タップごとに 1 回だけ読み上げ
+  // （同時に unlockTts() で iOS/Safari の音声エンジンを起こす）
+  useEffect(() => {
+    if (!pendingPokemon) return;
+    unlockTts();
+    speak(`${pendingPokemon.name}！これでよければオッケーをおしてね`);
+  }, [pendingPokemon]);
+
   return (
     <div className="battle-screen">
       {/* ① ヘッダーバー */}
@@ -730,6 +801,27 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             }}
           >
             {sfxMuted ? "🔇 SE: OFF" : "🔊 SE: ON"}
+          </button>
+          {/* 音声ガイドミュート切替（Step TTS-1：SEボタンの隣に同じデザインで配置） */}
+          <button
+            className="battle-sfx-toggle"
+            onClick={toggleTts}
+            aria-pressed={ttsMuted}
+            title="音声ガイド ON/OFF"
+            style={{
+              fontFamily: "inherit",
+              fontSize: "11px",
+              fontWeight: "bold",
+              color: "var(--ink)",
+              background: ttsMuted ? "#fff" : "#a7e6a0",
+              border: "2px solid var(--ink)",
+              boxShadow: "2px 2px 0 var(--ink)",
+              padding: "2px 8px",
+              cursor: "pointer",
+              lineHeight: 1.2,
+            }}
+          >
+            {ttsMuted ? "🔇 こえ: OFF" : "🗣️ こえ: ON"}
           </button>
           <button
             className="battle-reset-hp"

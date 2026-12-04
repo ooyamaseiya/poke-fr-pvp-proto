@@ -8,6 +8,13 @@ import {
   setSfxMuted,
 } from "../utils/battleSfx.js";
 import {
+  getTtsMuted,
+  setTtsMuted,
+  speak,
+  stopSpeaking,
+  unlockTts,
+} from "../utils/battleTts.js";
+import {
   fetchRoomState,
   requestRematch,
   submitReplace,
@@ -117,9 +124,11 @@ export default function OnlineBattleScreen({
   const sequenceIdRef = useRef(0);
 
   // アンマウント時の安全なキャンセル：世代IDを bump して進行中の演出を中断
+  // （Step TTS-1：再生中の音声ガイドも停止する）
   useEffect(() => {
     return () => {
       sequenceIdRef.current += 1;
+      stopSpeaking();
     };
   }, []);
 
@@ -138,6 +147,16 @@ export default function OnlineBattleScreen({
     setSfxMuted(next);
     setSfxMutedState(next);
   };
+  // 音声ガイドミュート状態（Step TTS-1：初回 getTtsMuted で localStorage を復元）
+  const [ttsMuted, setTtsMutedState] = useState(getTtsMuted);
+  // 音声ガイドミュート切替：setTtsMuted（モジュール内 State + localStorage）とローカル State を同期
+  const toggleTts = () => {
+    const next = !ttsMuted;
+    setTtsMuted(next);
+    setTtsMutedState(next);
+  };
+  // 音声ガイド：最後に読み上げたフェーズのキー（1秒ポーリングの重複読み上げ防止）
+  const lastSpokenKeyRef = useRef("");
 
   // ===== サーバー確定ターン結果の演出再生（Step Net-3 のコア） =====
   // announce → (cutin) → windup → effect → hit → hp_drop を順番に実行する。
@@ -185,6 +204,8 @@ export default function OnlineBattleScreen({
         setMessage(
           `${atk.attackerPlayer} の ${atk.attackerName} の ${atk.moveName}！`,
         );
+        // 音声ガイド（Step TTS-1）：攻撃発動時
+        speak(`${atk.attackerName}の${atk.moveName}！`);
         if (!(await waitStep(450, seqId))) return;
 
         // フェーズ1.5: cutin（特殊技カットイン：isSpecial が true のときのみ）
@@ -213,14 +234,24 @@ export default function OnlineBattleScreen({
         setMessage("あいての ポケモンたちに ダメージ！");
         if (defenderSide === "player") setDisplayMyField(atk.fieldAfterAttack);
         else setDisplayOppField(atk.fieldAfterAttack);
-        // ひんし確定時：レトロなダウン音（金銀風 8bit）
-        if (atk.newlyFaintedIndices?.length > 0) playFaintSfx();
+        // ひんし確定時：レトロなダウン音（金銀風 8bit）＋音声ガイド
+        if (atk.newlyFaintedIndices?.length > 0) {
+          playFaintSfx();
+          const faintedNow = (atk.fieldAfterAttack ?? []).filter(
+            (p) => p.isFainted,
+          );
+          if (faintedNow.length > 0) {
+            speak(`${faintedNow.map((p) => p.name).join("と")}はたおれた！`);
+          }
+        }
         if (!(await waitStep(550, seqId))) return;
       }
 
       // 4. 後攻スキップ（後攻のポケモンがたおれていた場合）
       if (turnResult.skippedSecond) {
         setMessage(`${turnResult.skippedSecond.pokemonName} は たおれた！`);
+        // 音声ガイド（Step TTS-1）：ひんし・後攻スキップ
+        speak(`${turnResult.skippedSecond.pokemonName}はたおれた！`);
         if (!(await waitStep(1000, seqId))) return;
       }
     } finally {
@@ -427,6 +458,67 @@ export default function OnlineBattleScreen({
     !isAnimating &&
     !isSubmitting;
 
+  // ===== 音声ガイド（Step TTS-1）：フェーズ状態が変化した瞬間だけ 1 回読み上げ =====
+  // オンライン画面は 1 秒ポーリングで再描画が走るため、
+  // lastSpokenKeyRef でキー管理し、状態が変化した瞬間だけ speak(...) を呼ぶ。
+  const battleResultData = roomState?.battleResult;
+  useEffect(() => {
+    let key = "";
+    let text = "";
+    if (pendingIndex !== null) {
+      // ポケモン仮選択時（pendingIndex が変わったとき）
+      const p = displayMyField[pendingIndex];
+      if (p) {
+        key = `pending:${p.name}:${turn}`;
+        text = `${p.name}！これでよければオッケーをおしてね`;
+      }
+    } else if (!isAnimating) {
+      if (status === "SELECT" && !hasSelected) {
+        // 自分の選択待ち
+        key = `select:my:${turn}`;
+        text = "たたかうポケモンをタップしてね";
+      } else if (status === "SELECT" && hasSelected) {
+        // 選択確定後・相手待ち
+        key = `select:opp-wait:${turn}`;
+        text = "あいてをまっているよ";
+      } else if (showMyReplaceModal) {
+        // 自分の控え交代モーダル表示時
+        key = `replace:my:${turn}`;
+        text = "つぎにだすポケモンをえらんでね";
+      } else if (waitingOppReplace) {
+        // 相手の控え交代待ち時
+        key = `replace:opp-wait:${turn}`;
+        text = "あいてがポケモンをえらんでいるよ";
+      } else if (status === "RESULT" && battleResultData) {
+        // リザルト表示時
+        key = `result:${battleResultData.winner}`;
+        text =
+          battleResultData.winner === myPlayer
+            ? "きみのかち！やったね！"
+            : battleResultData.winner === "DRAW"
+              ? "ひきわけ！"
+              : "ざんねん、あいてのかち！";
+      }
+    }
+    if (key && key !== lastSpokenKeyRef.current) {
+      lastSpokenKeyRef.current = key;
+      // 仮選択時は同時に unlockTts() で iOS/Safari の音声エンジンを起こす
+      if (key.startsWith("pending:")) unlockTts();
+      speak(text);
+    }
+  }, [
+    pendingIndex,
+    displayMyField,
+    isAnimating,
+    status,
+    hasSelected,
+    showMyReplaceModal,
+    waitingOppReplace,
+    battleResultData,
+    turn,
+    myPlayer,
+  ]);
+
   // メッセージウィンドウの表示分岐（Step Net-3 仕様）
   let displayMessage = "";
   let showConfirm = false;
@@ -491,6 +583,27 @@ export default function OnlineBattleScreen({
             }}
           >
             {sfxMuted ? "🔇 SE: OFF" : "🔊 SE: ON"}
+          </button>
+          {/* 音声ガイドミュート切替（Step TTS-1：SEボタンの隣に同じデザインで配置） */}
+          <button
+            className="battle-sfx-toggle"
+            onClick={toggleTts}
+            aria-pressed={ttsMuted}
+            title="音声ガイド ON/OFF"
+            style={{
+              fontFamily: "inherit",
+              fontSize: "11px",
+              fontWeight: "bold",
+              color: "var(--ink)",
+              background: ttsMuted ? "#fff" : "#a7e6a0",
+              border: "2px solid var(--ink)",
+              boxShadow: "2px 2px 0 var(--ink)",
+              padding: "2px 8px",
+              cursor: "pointer",
+              lineHeight: 1.2,
+            }}
+          >
+            {ttsMuted ? "🔇 こえ: OFF" : "🗣️ こえ: ON"}
           </button>
           <button
             className="battle-back"
