@@ -1,0 +1,350 @@
+// バトル計算エンジン（Step Net-1）
+// 既存の BattleScreen.jsx と同じルール・バランスをサーバー側で
+// Single Source of Truth として実装する純粋関数群。
+// ESM（package.json の "type": "module" に合わせる）。
+
+// 最大ターン数（BattleScreen.jsx の MAX_TURNS と同一）
+export const MAX_TURNS = 6;
+
+// ---------------------------------------------------------------------------
+// ① チーム初期化
+// ---------------------------------------------------------------------------
+
+/**
+ * 6体のポケモン配列（最小1体〜最大6体）を受け取り、
+ * 先頭3体を field、残り（index 3〜5）を bench に分ける。
+ * field の各ポケモンに atk / def / spd（既定値 100 / 100 / 3）、
+ * currentHp / isFainted / fatigueTurns を付与する。
+ *
+ * @param {Array<object>} team6 - ポケモン配列（1〜6体）
+ * @returns {{field: Array, bench: Array, initialTotal: number}}
+ */
+export function initSideState(team6) {
+  const field = team6.slice(0, 3).map((p) => ({
+    ...p,
+    atk: typeof p.atk === 'number' ? p.atk : 100,
+    def: typeof p.def === 'number' ? p.def : 100,
+    spd: typeof p.spd === 'number' ? p.spd : 3,
+    currentHp: p.maxHp,
+    isFainted: false,
+    fatigueTurns: 0,
+  }));
+  const bench = team6.slice(3, 6);
+  return { field, bench, initialTotal: field.length + bench.length };
+}
+
+// ---------------------------------------------------------------------------
+// ② すばやさ比較（BattleScreen.jsx の determineTurnOrder と同一仕様）
+// ---------------------------------------------------------------------------
+
+/**
+ * 先攻・後攻を決定する。同速の場合はランダムで先攻を決め、isTie = true を返す。
+ */
+export function determineTurnOrder(p1Pokemon, p2Pokemon) {
+  if (p1Pokemon.spd > p2Pokemon.spd) {
+    return { first: 'P1', second: 'P2', isTie: false };
+  }
+  if (p2Pokemon.spd > p1Pokemon.spd) {
+    return { first: 'P2', second: 'P1', isTie: false };
+  }
+  const first = Math.random() < 0.5 ? 'P1' : 'P2';
+  return {
+    first,
+    second: first === 'P1' ? 'P2' : 'P1',
+    isTie: true,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// ③ ダメージ計算・全体攻撃（BattleScreen.jsx の calculateDamage と同一仕様）
+// ---------------------------------------------------------------------------
+
+/**
+ * 攻撃側1体 → 防御側1体のダメージを計算する。
+ * 最低保証 15 ダメージ。
+ */
+export function calculateDamage(attacker, defender) {
+  const base = Math.floor(attacker.atk * 0.65 - defender.def * 0.25);
+  const variance = 0.9 + Math.random() * 0.2; // 0.9〜1.1倍の乱数
+  return Math.max(15, Math.floor(base * variance)); // 最低保証 15 ダメージ
+}
+
+/**
+ * 全体攻撃：相手の生存ポケモン全員に calculateDamage を適用する。
+ *
+ * @param {object} attacker - 攻撃側のポケモン
+ * @param {Array} defenderField - 防御側のフィールド
+ * @returns {{nextField: Array, perTargetDamages: Array<number>, totalDamage: number, newlyFaintedIndices: Array<number>}}
+ */
+export function applyAoeAttack(attacker, defenderField) {
+  let totalDamage = 0;
+  const perTargetDamages = [];
+  const newlyFaintedIndices = [];
+  const nextField = defenderField.map((p, i) => {
+    if (p.isFainted) {
+      perTargetDamages.push(0);
+      return p;
+    }
+    const dmg = calculateDamage(attacker, p);
+    const nextHp = Math.max(0, p.currentHp - dmg);
+    totalDamage += dmg;
+    perTargetDamages.push(dmg);
+    const fainted = nextHp <= 0;
+    if (fainted) newlyFaintedIndices.push(i);
+    return { ...p, currentHp: nextHp, isFainted: fainted };
+  });
+  return { nextField, perTargetDamages, totalDamage, newlyFaintedIndices };
+}
+
+// ---------------------------------------------------------------------------
+// ④ 疲労更新＆詰み防止（BattleScreen.jsx の updateFatigue / preventSoftlock と同一仕様）
+// ---------------------------------------------------------------------------
+
+/**
+ * 詰み防止ルール：
+ * 生存ポケモンが1体以上いるのに、生存ポケモン全員が fatigueTurns > 0 なら、
+ * 生存ポケモンの中で最小の fatigueTurns (minFatigue) を全生存ポケモンに差し引き、
+ * 最も回復が近いポケモンを 0（選択可能）にする。
+ */
+export function preventSoftlock(field) {
+  const survivors = field.filter((p) => !p.isFainted);
+  if (survivors.length === 0) return field;
+  if (!survivors.every((p) => p.fatigueTurns > 0)) return field;
+  const minFatigue = Math.min(...survivors.map((p) => p.fatigueTurns));
+  return field.map((p) =>
+    p.isFainted
+      ? p
+      : { ...p, fatigueTurns: Math.max(0, p.fatigueTurns - minFatigue) },
+  );
+}
+
+/**
+ * 疲労状態の更新：
+ * 1. このターン攻撃していないポケモンで fatigueTurns > 0 なら -1（下限 0）
+ * 2. このターン攻撃したポケモン（attackedSet）は fatigueTurns = 2
+ * 3. 詰み防止ルールを適用
+ */
+export function updateFatigue(field, attackedSet) {
+  const decremented = field.map((p, i) => {
+    const wasAttacker = attackedSet.has(i);
+    let fatigue = p.fatigueTurns;
+    // 1. 攻撃していないポケモンだけ減らす
+    if (!wasAttacker && fatigue > 0) fatigue = Math.max(0, fatigue - 1);
+    // 2. 攻撃したポケモンは 2 にセット
+    if (wasAttacker) fatigue = 2;
+    return { ...p, fatigueTurns: fatigue };
+  });
+  // 3. 詰み防止
+  return preventSoftlock(decremented);
+}
+
+// ---------------------------------------------------------------------------
+// 勝敗判定用ヘルパー（BattleScreen.jsx の countAlive / calcTotalRemainingHp と同一仕様）
+// ---------------------------------------------------------------------------
+
+/** 生存ポケモン数を数える（フィールドの生存数＋控え数） */
+export function countAlive(field, bench) {
+  const fieldAlive = field.filter((p) => !p.isFainted).length;
+  return fieldAlive + bench.length;
+}
+
+/**
+ * 残りHP合計：場の生存ポケモンの currentHp 合計と、
+ * 控えに残っているポケモンの maxHp 合計を足し合わせる。
+ */
+export function calcTotalRemainingHp(field, bench) {
+  const fieldHp = field.reduce(
+    (sum, p) => sum + (p.isFainted ? 0 : Math.max(0, p.currentHp)),
+    0,
+  );
+  const benchHp = bench.reduce((sum, p) => sum + p.maxHp, 0);
+  return fieldHp + benchHp;
+}
+
+/**
+ * 勝敗判定（BattleScreen.jsx の judgeBattleResult と同一仕様）：
+ * 優先順位（KO数 → 残りHP合計 → 引き分け）で勝敗オブジェクトを返す。
+ * initialTotal は各サイドの初期ポケモン総数（KO数計算用）。
+ */
+export function judgeBattleResult(
+  p1Field,
+  p1Bench,
+  p2Field,
+  p2Bench,
+  p1InitialTotal,
+  p2InitialTotal,
+) {
+  const p1Alive = countAlive(p1Field, p1Bench);
+  const p2Alive = countAlive(p2Field, p2Bench);
+  const p1Ko = Math.max(0, p2InitialTotal - p2Alive);
+  const p2Ko = Math.max(0, p1InitialTotal - p1Alive);
+  const p1RemainingHp = calcTotalRemainingHp(p1Field, p1Bench);
+  const p2RemainingHp = calcTotalRemainingHp(p2Field, p2Bench);
+
+  let winner;
+  let reason;
+  // 第1基準（KO数）
+  if (p1Ko > p2Ko) {
+    winner = 'P1';
+    reason =
+      p2Alive === 0 ? 'あいてを ぜんめつさせて しょうり！' : 'たおした かずで しょうり！';
+  } else if (p2Ko > p1Ko) {
+    winner = 'P2';
+    reason =
+      p1Alive === 0 ? 'あいてを ぜんめつさせて しょうり！' : 'たおした かずで しょうり！';
+  } else if (p1RemainingHp > p2RemainingHp) {
+    // 第2基準（KO数が同点 → 残りHP合計）
+    winner = 'P1';
+    reason = 'のこりHP ごうけいで はんていがち！';
+  } else if (p2RemainingHp > p1RemainingHp) {
+    winner = 'P2';
+    reason = 'のこりHP ごうけいで はんていがち！';
+  } else {
+    // 第3基準（KO数も残りHP合計も同点）
+    winner = 'DRAW';
+    reason = 'たおした かずも HPも おなじ！';
+  }
+
+  return { winner, reason, p1Ko, p2Ko, p1RemainingHp, p2RemainingHp };
+}
+
+// ---------------------------------------------------------------------------
+// ⑤ 1ターンの解決
+// ---------------------------------------------------------------------------
+
+/** 攻撃イベント（フロントのアニメーション再生用）を生成する */
+function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res) {
+  return {
+    attackerPlayer,
+    defenderPlayer,
+    attackerIndex,
+    defenderIndex,
+    attackerName: pokemon.name,
+    moveName: pokemon.moveName || 'たいあたり',
+    moveType: pokemon.moveType || 'ノーマル',
+    moveCategory: pokemon.moveCategory || '物理',
+    isSpecial: !!pokemon.isSpecial,
+    gimmickType: pokemon.gimmickType || '',
+    effectiveness: 1,
+    totalDamage: res.totalDamage,
+    perTargetDamages: res.perTargetDamages,
+    fieldAfterAttack: res.nextField, // アニメーションの hp_drop 反映用スナップショット
+    newlyFaintedIndices: res.newlyFaintedIndices,
+  };
+}
+
+/**
+ * 1ターンの解決：
+ * すばやさ判定 → 先攻攻撃 → 後攻ひんしチェック＆後攻攻撃 →
+ * 疲労更新 → 勝敗・交代フェーズ判定。
+ *
+ * @param {object} roomState - { p1Field, p2Field, p1Bench, p2Bench, p1InitialTotal, p2InitialTotal, turn }
+ * @param {number} p1Sel - P1 の選択インデックス
+ * @param {number} p2Sel - P2 の選択インデックス
+ * @returns {{p1Field: Array, p2Field: Array, turnResult: object, nextTurn: number}}
+ */
+export function resolveTurn(roomState, p1Sel, p2Sel) {
+  let p1Field = roomState.p1Field;
+  let p2Field = roomState.p2Field;
+  const p1Bench = roomState.p1Bench;
+  const p2Bench = roomState.p2Bench;
+  const p1InitialTotal = roomState.p1InitialTotal;
+  const p2InitialTotal = roomState.p2InitialTotal;
+  const turn = roomState.turn;
+
+  // 1. すばやさ比較で先攻・後攻を決定
+  const turnOrder = determineTurnOrder(p1Field[p1Sel], p2Field[p2Sel]);
+  const firstPlayer = turnOrder.first;
+  const secondPlayer = turnOrder.second;
+  const firstSel = firstPlayer === 'P1' ? p1Sel : p2Sel;
+  const secondSel = secondPlayer === 'P1' ? p1Sel : p2Sel;
+
+  const attacks = [];
+  const p1Attacked = new Set();
+  const p2Attacked = new Set();
+
+  // 2. 先攻の攻撃
+  const firstPokemon = firstPlayer === 'P1' ? p1Field[p1Sel] : p2Field[p2Sel];
+  if (firstPlayer === 'P1') p1Attacked.add(p1Sel);
+  else p2Attacked.add(p2Sel);
+  const firstDefenderField = secondPlayer === 'P1' ? p1Field : p2Field;
+  const firstAttackRes = applyAoeAttack(firstPokemon, firstDefenderField);
+  attacks.push(
+    makeAttackEvent(firstPlayer, secondPlayer, firstSel, secondSel, firstPokemon, firstAttackRes),
+  );
+  if (secondPlayer === 'P1') p1Field = firstAttackRes.nextField;
+  else p2Field = firstAttackRes.nextField;
+
+  // 3. 後攻のひんしチェック＆後攻の攻撃
+  const secondPokemon = secondPlayer === 'P1' ? p1Field[p1Sel] : p2Field[p2Sel];
+  let skippedSecond = null;
+  if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
+    // たおれている：後攻の攻撃をスキップ
+    skippedSecond = {
+      player: secondPlayer,
+      pokemonName: secondPokemon.name,
+      reason: 'FAINTED',
+    };
+  } else {
+    if (secondPlayer === 'P1') p1Attacked.add(p1Sel);
+    else p2Attacked.add(p2Sel);
+    const secondDefenderField = firstPlayer === 'P1' ? p1Field : p2Field;
+    const secondAttackRes = applyAoeAttack(secondPokemon, secondDefenderField);
+    attacks.push(
+      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondPokemon, secondAttackRes),
+    );
+    if (firstPlayer === 'P1') p1Field = secondAttackRes.nextField;
+    else p2Field = secondAttackRes.nextField;
+  }
+
+  // 4. 疲労更新（実際に攻撃した側のみ attackedSet に追加）
+  p1Field = updateFatigue(p1Field, p1Attacked);
+  p2Field = updateFatigue(p2Field, p2Attacked);
+
+  // 5. 勝敗・交代フェーズ判定
+  const p1Alive = countAlive(p1Field, p1Bench);
+  const p2Alive = countAlive(p2Field, p2Bench);
+  let nextStatus;
+  let pendingReplaces;
+  let battleResult = null;
+  if (p1Alive === 0 || p2Alive === 0 || turn >= MAX_TURNS) {
+    // 勝敗判定
+    nextStatus = 'RESULT';
+    pendingReplaces = { P1: false, P2: false };
+    battleResult = judgeBattleResult(
+      p1Field,
+      p1Bench,
+      p2Field,
+      p2Bench,
+      p1InitialTotal,
+      p2InitialTotal,
+    );
+  } else {
+    const p1NeedsReplace = p1Field.some((p) => p.isFainted) && p1Bench.length > 0;
+    const p2NeedsReplace = p2Field.some((p) => p.isFainted) && p2Bench.length > 0;
+    if (p1NeedsReplace || p2NeedsReplace) {
+      nextStatus = 'REPLACE';
+      pendingReplaces = { P1: p1NeedsReplace, P2: p2NeedsReplace };
+    } else {
+      nextStatus = 'SELECT';
+      pendingReplaces = { P1: false, P2: false };
+    }
+  }
+
+  const turnResult = {
+    turnNumber: turn,
+    turnOrder,
+    attacks,
+    skippedSecond,
+    nextStatus,
+    pendingReplaces,
+    battleResult,
+  };
+
+  return {
+    p1Field,
+    p2Field,
+    turnResult,
+    nextTurn: nextStatus === 'SELECT' ? turn + 1 : turn,
+  };
+}

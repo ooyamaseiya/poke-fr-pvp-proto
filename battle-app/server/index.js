@@ -21,6 +21,7 @@ import {
 } from './db/pokemonDb.js';
 import { extractPickAttributes } from './services/onnxExtractor.js';
 import { lookupPokemonMeta, lookupMoveMeta } from './services/pokeMetaLookup.js';
+import roomsRouter from './routes/rooms.js';
 
 // 環境変数の読み込み
 dotenv.config();
@@ -604,6 +605,11 @@ app.post('/api/admin/analyze-pick', upload.single('image'), async (req, res) => 
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// ルーム管理 API（Step Net-1：HTTP ポーリング方式の通信対戦）
+// ---------------------------------------------------------------------------
+app.use('/api/rooms', roomsRouter);
 
 // ---------------------------------------------------------------------------
 // 管理者コンソール GUI（Step Admin-2）：/admin で HTML を配信
