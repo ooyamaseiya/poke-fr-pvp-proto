@@ -15,6 +15,12 @@ import {
   unlockTts,
 } from "../utils/battleTts.js";
 import {
+  getBgmMuted,
+  playBgm,
+  setBgmMuted,
+  stopBgm,
+} from "../utils/battleBgm.js";
+import {
   fetchRoomState,
   requestRematch,
   submitReplace,
@@ -154,6 +160,14 @@ export default function OnlineBattleScreen({
     const next = !ttsMuted;
     setTtsMuted(next);
     setTtsMutedState(next);
+  };
+  // BGMミュート状態（Step BGM-1：初回 getBgmMuted で localStorage を復元）
+  const [bgmMuted, setBgmMutedState] = useState(getBgmMuted);
+  // BGMミュート切替：setBgmMuted（モジュール内 State + localStorage）とローカル State を同期
+  const toggleBgm = () => {
+    const next = !bgmMuted;
+    setBgmMuted(next);
+    setBgmMutedState(next);
   };
   // 音声ガイド：最後に読み上げたフェーズのキー（1秒ポーリングの重複読み上げ防止）
   const lastSpokenKeyRef = useRef("");
@@ -519,6 +533,29 @@ export default function OnlineBattleScreen({
     myPlayer,
   ]);
 
+  // ===== BGM（Step BGM-1）：フェーズ連動再生 =====
+  // 通常バトル中：'battle'（ループ）
+  // リザルト表示時：winner === myPlayer → 'victory' / それ以外（敗北・引き分け）→ 'defeat'（ループなし）
+  // 再戦で status === 'SELECT' に戻ったら自動的に 'battle' に切り替わる
+  useEffect(() => {
+    if (!isAnimating && status === "RESULT" && roomState?.battleResult) {
+      if (roomState.battleResult.winner === myPlayer) {
+        playBgm("victory", { loop: false });
+      } else {
+        playBgm("defeat", { loop: false });
+      }
+    } else {
+      playBgm("battle", { loop: true });
+    }
+  }, [isAnimating, status, roomState?.battleResult, myPlayer]);
+
+  // アンマウント時のクリーンアップ：BGM も停止
+  useEffect(() => {
+    return () => {
+      stopBgm();
+    };
+  }, []);
+
   // メッセージウィンドウの表示分岐（Step Net-3 仕様）
   let displayMessage = "";
   let showConfirm = false;
@@ -604,6 +641,27 @@ export default function OnlineBattleScreen({
             }}
           >
             {ttsMuted ? "🔇 こえ: OFF" : "🗣️ こえ: ON"}
+          </button>
+          {/* BGMミュート切替（Step BGM-1：こえボタンの隣に同じデザインで配置） */}
+          <button
+            className="battle-sfx-toggle"
+            onClick={toggleBgm}
+            aria-pressed={bgmMuted}
+            title="BGM ON/OFF"
+            style={{
+              fontFamily: "inherit",
+              fontSize: "11px",
+              fontWeight: "bold",
+              color: "var(--ink)",
+              background: bgmMuted ? "#fff" : "#f0c87a",
+              border: "2px solid var(--ink)",
+              boxShadow: "2px 2px 0 var(--ink)",
+              padding: "2px 8px",
+              cursor: "pointer",
+              lineHeight: 1.2,
+            }}
+          >
+            {bgmMuted ? "🔇 BGM: OFF" : "🎵 BGM: ON"}
           </button>
           <button
             className="battle-back"

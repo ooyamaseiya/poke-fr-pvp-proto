@@ -1,9 +1,10 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import EntryScreen from "./components/EntryScreen.jsx";
 import HandoverScreen from "./components/HandoverScreen.jsx";
 import BattleScreen from "./components/BattleScreen.jsx";
 import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
 import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
+import { playBgm, stopBgm } from "./utils/battleBgm.js";
 
 // モード選択画面（Step Net-2）：オフライン／オンラインの導線
 function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
@@ -41,6 +42,17 @@ export default function App() {
     setP2Team([]);
     setPhase("ENTRY_P1");
   }, []);
+
+  // BGM（Step BGM-1）：タイトル・ロビー・エントリー画面の間、'title' をループ再生
+  // バトル画面（BATTLE / ONLINE_BATTLE）へ遷移したときは stopBgm() で終了し、
+  // バトル画面側の制御に委ねる。
+  useEffect(() => {
+    if (phase === "BATTLE" || phase === "ONLINE_BATTLE") {
+      stopBgm();
+      return;
+    }
+    playBgm("title", { loop: true });
+  }, [phase]);
 
   const startOnline = useCallback(() => {
     setOnlineReady(null);

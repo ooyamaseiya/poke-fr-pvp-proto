@@ -15,6 +15,12 @@ import {
   stopSpeaking,
   unlockTts,
 } from "../utils/battleTts.js";
+import {
+  getBgmMuted,
+  playBgm,
+  setBgmMuted,
+  stopBgm,
+} from "../utils/battleBgm.js";
 import AttackEffectOverlay from "./AttackEffectOverlay.jsx";
 import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
@@ -226,6 +232,14 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     const next = !ttsMuted;
     setTtsMuted(next);
     setTtsMutedState(next);
+  };
+  // BGMミュート状態（Step BGM-1：初回 getBgmMuted で localStorage を復元）
+  const [bgmMuted, setBgmMutedState] = useState(getBgmMuted);
+  // BGMミュート切替：setBgmMuted（モジュール内 State + localStorage）とローカル State を同期
+  const toggleBgm = () => {
+    const next = !bgmMuted;
+    setBgmMuted(next);
+    setBgmMutedState(next);
   };
   // 音声ガイド：最後に読み上げたフェーズのキー（重複読み上げ防止）
   const lastSpokenKeyRef = useRef("");
@@ -764,6 +778,29 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     speak(`${pendingPokemon.name}！これでよければオッケーをおしてね`);
   }, [pendingPokemon]);
 
+  // ===== BGM（Step BGM-1）：フェーズ連動再生 =====
+  // 通常バトル中：'battle'（ループ）
+  // リザルト表示時：winner === 'DRAW' → 'defeat' / それ以外 → 'victory'（ループなし）
+  // 再戦（resetAll）で PHASE_SELECT_P1 に戻ったら自動的に 'battle' に切り替わる
+  useEffect(() => {
+    if (turnPhase === PHASE_RESULT && battleResult) {
+      if (battleResult.winner === "DRAW") {
+        playBgm("defeat", { loop: false });
+      } else {
+        playBgm("victory", { loop: false });
+      }
+    } else {
+      playBgm("battle", { loop: true });
+    }
+  }, [turnPhase, battleResult]);
+
+  // アンマウント時のクリーンアップ：BGM も停止
+  useEffect(() => {
+    return () => {
+      stopBgm();
+    };
+  }, []);
+
   return (
     <div className="battle-screen">
       {/* ① ヘッダーバー */}
@@ -822,6 +859,27 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             }}
           >
             {ttsMuted ? "🔇 こえ: OFF" : "🗣️ こえ: ON"}
+          </button>
+          {/* BGMミュート切替（Step BGM-1：こえボタンの隣に同じデザインで配置） */}
+          <button
+            className="battle-sfx-toggle"
+            onClick={toggleBgm}
+            aria-pressed={bgmMuted}
+            title="BGM ON/OFF"
+            style={{
+              fontFamily: "inherit",
+              fontSize: "11px",
+              fontWeight: "bold",
+              color: "var(--ink)",
+              background: bgmMuted ? "#fff" : "#f0c87a",
+              border: "2px solid var(--ink)",
+              boxShadow: "2px 2px 0 var(--ink)",
+              padding: "2px 8px",
+              cursor: "pointer",
+              lineHeight: 1.2,
+            }}
+          >
+            {bgmMuted ? "🔇 BGM: OFF" : "🎵 BGM: ON"}
           </button>
           <button
             className="battle-reset-hp"
