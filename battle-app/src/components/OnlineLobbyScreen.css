@@ -49,6 +49,45 @@
   color: #b5b5b5;
 }
 
+/* ステップ①：CPUとたいせん（1人テスト）セクション（区切り線付き） */
+.lobby-cpu {
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  border-top: 4px dashed #b5b5b5; /* 上と（P1/P2 セクション）を区切る */
+  padding: 10px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.lobby-cpu-label {
+  font-size: 13px;
+  font-weight: bold;
+  text-align: center;
+  margin: 0;
+}
+
+/* AIレベル選択（ラジオ） */
+.lobby-ai-toggle {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.lobby-ai-toggle label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.lobby-ai-toggle input[type="radio"] {
+  margin: 0;
+}
+
 /* エラーメッセージ（404／409 等） */
 .lobby-error {
   font-size: 12px;

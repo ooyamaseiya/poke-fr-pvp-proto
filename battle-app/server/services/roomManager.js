@@ -10,6 +10,7 @@ import {
   resolveTurn,
   MAX_TURNS,
 } from './battleEngine.js';
+import { chooseAttackIndex, chooseBenchIndex } from '../cpuAgent.js';
 
 // ルームのTTL：30分間操作がない古いルームは自動削除
 const ROOM_TTL_MS = 30 * 60 * 1000;
@@ -102,11 +103,33 @@ function resetToSelect(room) {
 
 /**
  * P1 がルーム新規作成する。
- * @param {Array<object>} [initialTeam] - 作成と同時に渡すパーティ（任意）
+ * @param {Array<object>|object} [arg]
+ *   - 旧形式：作成と同時に渡すパーティ（配列）。createRoom(team) 互換。
+ *   - 新形式：{ team, mode = 'pvp', aiLevel = 'random', cpuTeam = null }
+ *
+ * CPU モード（mode === 'cpu'）：
+ * - P2（CPU）は作成時点で joined = true になり、cpuTeam（6 体配列）で
+ *   initSideState により即座に初期化される。
+ * - P1 の team も同時に渡されていれば status = 'SELECT', turn = 1 で
+ *   即バトル開始。P1 の team が未渡しなら status = 'TEAM_SETUP'
+ *   （P1 がパーティ登録した瞬間に自動で SELECT へ遷移）。
+ *
+ * pvp モード（mode 未指定 or 'pvp'）：従来と同一の 2 人対戦ルームとして動作。
  */
-export function createRoom(initialTeam) {
-  if (initialTeam !== undefined && initialTeam !== null) {
-    validateTeam(initialTeam);
+export function createRoom(arg) {
+  // 後方互換：旧形式 createRoom(team)（配列）もそのまま受け付ける
+  const opts = Array.isArray(arg) ? { team: arg } : arg || {};
+  const { team, cpuTeam } = opts;
+  const mode = opts.mode === 'cpu' ? 'cpu' : 'pvp';
+  const aiLevel =
+    typeof opts.aiLevel === 'string' && opts.aiLevel !== ''
+      ? opts.aiLevel
+      : 'random';
+  if (team !== undefined && team !== null) {
+    validateTeam(team);
+  }
+  if (cpuTeam !== undefined && cpuTeam !== null) {
+    validateTeam(cpuTeam);
   }
   const room = {
     code: generateRoomCode(),
@@ -118,12 +141,28 @@ export function createRoom(initialTeam) {
     pendingReplaces: { P1: false, P2: false },
     lastTurnResult: null,
     battleResult: null,
+    mode,
+    aiLevel,
     P1: makePlayerState(true),
     P2: makePlayerState(false),
   };
   rooms.set(room.code, room);
-  if (initialTeam) {
-    registerTeamInternal(room, 'P1', initialTeam);
+  if (mode === 'cpu') {
+    // CPU モード：P2（CPU）はルーム作成時点で即入室し、CPU パーティを初期化
+    room.P2.joined = true;
+    if (cpuTeam) {
+      registerTeamInternal(room, 'P2', cpuTeam);
+    }
+    if (team) {
+      // P1 のパーティも作成時点で揃っている → 即バトル開始
+      registerTeamInternal(room, 'P1', team);
+      resetToSelect(room);
+    } else {
+      // P1 がパーティ登録した瞬間に自動で SELECT へ遷移する
+      room.status = 'TEAM_SETUP';
+    }
+  } else if (team) {
+    registerTeamInternal(room, 'P1', team);
   }
   return room;
 }
@@ -162,6 +201,10 @@ export function registerTeam(code, player, team) {
   const room = getRoom(code);
   if (!room) throw new RoomError(404, 'ルームが見つかりません');
   if (!isPlayer(player)) throw new RoomError(400, 'player は P1 または P2 である必要があります');
+  // CPU モード：P2（CPU）のパーティはサーバー管理のため手動登録不可
+  if (room.mode === 'cpu' && player === 'P2') {
+    throw new RoomError(400, 'CPUモードのルームでは P2（CPU）のパーティ登録はできません');
+  }
   validateTeam(team);
   registerTeamInternal(room, player, team);
   room.updatedAt = Date.now();
@@ -222,6 +265,8 @@ export function serializeRoomForPlayer(room, viewer) {
     status: room.status,
     turn: room.turn,
     maxTurns: room.maxTurns,
+    mode: room.mode || 'pvp',
+    aiLevel: room.aiLevel || 'random',
     updatedAt: room.updatedAt,
     you: viewer,
     players: {
@@ -238,40 +283,12 @@ export function serializeRoomForPlayer(room, viewer) {
 // ---------------------------------------------------------------------------
 
 /**
- * 攻撃ポケモンの選択確定。
- * P1・P2 両者の selectedIndex が揃った瞬間、resolveTurn を実行して
- * room.lastTurnResult（turnNumber 付き）を保存し、双方の selectedIndex を
- * null に戻して次の status（'SELECT' / 'REPLACE' / 'RESULT'）へ遷移する。
+ * 双方の現在の selectedIndex をもとに resolveTurn を実行し、
+ * room.lastTurnResult（turnNumber 付き）・次フェーズ（'SELECT' / 'REPLACE' /
+ * 'RESULT'）・turn を更新する。selectedIndex は null にリセットされる。
+ * selectPokemon と runCpuAutoActions の両方から呼ぶ。
  */
-export function selectPokemon(code, player, index) {
-  const room = getRoom(code);
-  if (!room) throw new RoomError(404, 'ルームが見つかりません');
-  if (!isPlayer(player)) throw new RoomError(400, 'player は P1 または P2 である必要があります');
-  if (room.status !== 'SELECT') {
-    throw new RoomError(400, '現在 SELECT フェーズでないため選択できません');
-  }
-  const side = room[player];
-  const idx = Number(index);
-  if (!Number.isInteger(idx) || idx < 0 || idx >= side.field.length) {
-    throw new RoomError(400, 'index が不正です');
-  }
-  const pokemon = side.field[idx];
-  if (pokemon.isFainted || pokemon.currentHp <= 0) {
-    throw new RoomError(400, '戦闘不能のポケモンは選択できません');
-  }
-  if (pokemon.fatigueTurns > 0) {
-    throw new RoomError(400, '疲労中のポケモンは選択できません');
-  }
-
-  side.selectedIndex = idx;
-  room.updatedAt = Date.now();
-
-  // まだ片方だけ選択：ターンは実行しない
-  if (room.P1.selectedIndex === null || room.P2.selectedIndex === null) {
-    return room;
-  }
-
-  // 両者選択揃い：resolveTurn を実行
+function resolveCurrentTurn(room) {
   const p1Sel = room.P1.selectedIndex;
   const p2Sel = room.P2.selectedIndex;
   const res = resolveTurn(
@@ -303,7 +320,131 @@ export function selectPokemon(code, player, index) {
     room.status = 'SELECT';
   }
   room.updatedAt = Date.now();
+}
+
+export function selectPokemon(code, player, index) {
+  const room = getRoom(code);
+  if (!room) throw new RoomError(404, 'ルームが見つかりません');
+  if (!isPlayer(player)) throw new RoomError(400, 'player は P1 または P2 である必要があります');
+  // CPU モード：P2（CPU）はサーバーが自動操作するためクライアント操作不可
+  if (room.mode === 'cpu' && player === 'P2') {
+    throw new RoomError(400, 'CPUモードのルームでは P2（CPU）の操作はできません');
+  }
+  if (room.status !== 'SELECT') {
+    throw new RoomError(400, '現在 SELECT フェーズでないため選択できません');
+  }
+  const side = room[player];
+  const idx = Number(index);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= side.field.length) {
+    throw new RoomError(400, 'index が不正です');
+  }
+  const pokemon = side.field[idx];
+  if (pokemon.isFainted || pokemon.currentHp <= 0) {
+    throw new RoomError(400, '戦闘不能のポケモンは選択できません');
+  }
+  if (pokemon.fatigueTurns > 0) {
+    throw new RoomError(400, '疲労中のポケモンは選択できません');
+  }
+
+  side.selectedIndex = idx;
+  room.updatedAt = Date.now();
+
+  // CPU モード：P1 の選択保存直後、サーバー内で P2（CPU）の行動を自動解決
+  // （自動選択 → ターン計算 → 必要なら P2 の自動交代 まで完了する）
+  runCpuAutoActions(room);
+
+  // まだ片方だけ選択：ターンは実行しない
+  if (room.P1.selectedIndex === null || room.P2.selectedIndex === null) {
+    return room;
+  }
+
+  // 両者選択揃い：resolveTurn を実行
+  resolveCurrentTurn(room);
   return room;
+}
+
+/**
+ * 交代処理の実行：最初の戦闘不能スロットに控えを投入し、控えリストから削除。
+ * 複数体同時ダウン対応：まだ戦闘不能スロットがあり控えが残っていれば
+ * pendingReplaces[player] = true を維持。
+ */
+function performReplace(room, player, benchIndex) {
+  const side = room[player];
+  const faintedIndex = side.field.findIndex((p) => p.isFainted);
+  const benchPokemon = side.bench[benchIndex];
+  const freshPokemon = {
+    ...benchPokemon,
+    atk: typeof benchPokemon.atk === 'number' ? benchPokemon.atk : 100,
+    def: typeof benchPokemon.def === 'number' ? benchPokemon.def : 100,
+    spd: typeof benchPokemon.spd === 'number' ? benchPokemon.spd : 3,
+    currentHp: benchPokemon.maxHp,
+    isFainted: false,
+    fatigueTurns: 0,
+  };
+  side.field = side.field.map((p, i) => (i === faintedIndex ? freshPokemon : p));
+  side.bench = side.bench.filter((_, i) => i !== benchIndex);
+  room.pendingReplaces[player] =
+    side.field.some((p) => p.isFainted) && side.bench.length > 0;
+}
+
+/**
+ * CPU 自動応答フック：P1 のアクション直後にサーバー内で P2（CPU）の行動を
+ * 自動解決する。
+ *
+ * 1. SELECT：P1 が選択済み・P2 未選択 のとき、chooseAttackIndex で P2 の
+ *    攻撃を選択し、既存のターン解決処理（resolveTurn）を実行して
+ *    lastTurnResult・次フェーズを更新する。
+ * 2. REPLACE：P2 に交代の必要があるとき、chooseBenchIndex を安全ガード付き
+ *    ループで繰り返し（複数体同時ダウン対応）交代を完了する。
+ *    両者の交代がすべて完了（!pendingReplaces.P1 && !pendingReplaces.P2）
+ *    したら turn += 1, status = 'SELECT' へ遷移させる。
+ *    ※P1 も同時にひんしになっている場合は、P2 の交代だけ先に完了させ、
+ *    pendingReplaces.P1 === true のまま status = 'REPLACE' で
+ *    P1 の交代選択を待つ。
+ *
+ * pvp モードはガードで何もしない（後方互換）。
+ */
+export function runCpuAutoActions(room) {
+  // ガード条件
+  if (room.mode !== 'cpu') return;
+
+  // 1. 攻撃選択の自動応答
+  if (
+    room.status === 'SELECT' &&
+    room.P1.selectedIndex !== null &&
+    room.P2.selectedIndex === null
+  ) {
+    const cpuIdx = chooseAttackIndex(room, 'P2', room.aiLevel);
+    if (cpuIdx !== null) {
+      room.P2.selectedIndex = cpuIdx;
+      resolveCurrentTurn(room);
+    }
+  }
+
+  // 2. ひんし時の控え交代自動応答（複数体同時ダウン対応）
+  if (room.status === 'REPLACE' && room.pendingReplaces.P2 === true) {
+    let guard = 0;
+    while (
+      room.status === 'REPLACE' &&
+      room.pendingReplaces.P2 &&
+      guard < 6
+    ) {
+      const benchIdx = chooseBenchIndex(room, 'P2', room.aiLevel);
+      if (benchIdx === null) {
+        room.pendingReplaces.P2 = false;
+        break;
+      }
+      performReplace(room, 'P2', benchIdx);
+      guard += 1;
+    }
+    // 両者の交代がすべて完了 → 次のターンへ
+    // （P1 もひんし中の場合は pendingReplaces.P1 === true のまま REPLACE）
+    if (!room.pendingReplaces.P1 && !room.pendingReplaces.P2) {
+      room.turn += 1;
+      room.status = 'SELECT';
+    }
+    room.updatedAt = Date.now();
+  }
 }
 
 /**
@@ -317,6 +458,10 @@ export function replacePokemon(code, player, benchIndex) {
   const room = getRoom(code);
   if (!room) throw new RoomError(404, 'ルームが見つかりません');
   if (!isPlayer(player)) throw new RoomError(400, 'player は P1 または P2 である必要があります');
+  // CPU モード：P2（CPU）はサーバーが自動操作するためクライアント操作不可
+  if (room.mode === 'cpu' && player === 'P2') {
+    throw new RoomError(400, 'CPUモードのルームでは P2（CPU）の操作はできません');
+  }
   if (room.status !== 'REPLACE') {
     throw new RoomError(400, '現在 REPLACE フェーズでないため交代できません');
   }
@@ -333,26 +478,16 @@ export function replacePokemon(code, player, benchIndex) {
     throw new RoomError(400, '戦闘不能スロットがありません');
   }
 
-  const benchPokemon = side.bench[idx];
-  const freshPokemon = {
-    ...benchPokemon,
-    atk: typeof benchPokemon.atk === 'number' ? benchPokemon.atk : 100,
-    def: typeof benchPokemon.def === 'number' ? benchPokemon.def : 100,
-    spd: typeof benchPokemon.spd === 'number' ? benchPokemon.spd : 3,
-    currentHp: benchPokemon.maxHp,
-    isFainted: false,
-    fatigueTurns: 0,
-  };
-  side.field = side.field.map((p, i) => (i === faintedIndex ? freshPokemon : p));
-  side.bench = side.bench.filter((_, i) => i !== idx);
-
-  // 複数体同時ダウンの継続判定
-  room.pendingReplaces[player] =
-    side.field.some((p) => p.isFainted) && side.bench.length > 0;
+  performReplace(room, player, idx);
   room.updatedAt = Date.now();
 
+  // CPU モード：P2（CPU）側が残っていれば確実に消化し、次ターンへ進める
+  runCpuAutoActions(room);
+
   // 両者の交代がすべて完了 → 次のターンへ
-  if (!room.pendingReplaces.P1 && !room.pendingReplaces.P2) {
+  // （CPU モードで runCpuAutoActions が既に進行した場合は status は
+  //  もう REPLACE ではないためここでは二重進行しない）
+  if (room.status === 'REPLACE' && !room.pendingReplaces.P1 && !room.pendingReplaces.P2) {
     room.turn += 1;
     room.status = 'SELECT';
   }

@@ -43,11 +43,22 @@ function postJson(path, body) {
 
 /**
  * P1 がルームを新規作成する。
- * @param {Array<object>} [team] - 作成と同時に登録するパーティ（任意）
+ * 従来の呼び出し方と新しいオプションオブジェクトの両方を受け取る（後方互換）：
+ *   createRoom()                              -> {}
+ *   createRoom(teamArray)                     -> { team: teamArray }
+ *   createRoom({ mode: 'cpu', aiLevel, team }) -> { mode: 'cpu', aiLevel, team }
+ * @param {Array<object>|object} [options]
+ *   - 配列：作成と同時に登録するパーティ（従来の呼び出し方）
+ *   - オブジェクト：{ mode?: 'pvp'|'cpu', aiLevel?: 'random'|'normal', team? }（Step Bot-3：CPUモード）
  * @returns {Promise<{roomCode: string, player: string, state: object}>}
  */
-export function createRoom(team) {
-  return postJson("/", team ? { team } : {});
+export async function createRoom(options = {}) {
+  const payload = Array.isArray(options)
+    ? { team: options }
+    : options && typeof options === "object"
+      ? options
+      : {};
+  return postJson("/", payload);
 }
 
 /**

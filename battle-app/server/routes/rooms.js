@@ -14,6 +14,8 @@ import {
   serializeRoomForPlayer,
   RoomError,
 } from '../services/roomManager.js';
+import { getAllPokemons } from '../db/pokemonDb.js';
+import { pickCpuTeam } from '../cpuAgent.js';
 
 const router = Router();
 
@@ -32,11 +34,42 @@ function sendError(res, err) {
 }
 
 // POST /api/rooms — P1 がルーム新規作成
-// リクエストボディ（任意）：{ team?: Pokemon[] }
+// リクエストボディ（任意）：
+//   { team?: Pokemon[], mode?: 'pvp'|'cpu', aiLevel?: 'random'|'normal',
+//     cpuTeam?: Pokemon[] }
+// mode === 'cpu' かつ cpuTeam 未指定の場合、SQLite の登録済みポケモンから
+// pickCpuTeam で 6 体パーティを自動編成する。DB が空（0 件）の場合は
+// クラッシュ防止用の軽量フォールバック配列を使用する。
 router.post('/', (req, res) => {
   try {
     const body = req.body || {};
-    const room = createRoom(body.team);
+    const { team, cpuTeam } = body;
+    const mode = body.mode === 'cpu' ? 'cpu' : 'pvp';
+    const aiLevel = body.aiLevel === 'normal' ? 'normal' : 'random';
+
+    let resolvedCpuTeam = cpuTeam;
+    if (mode === 'cpu' && !resolvedCpuTeam) {
+      const allPokemons = getAllPokemons();
+      if (allPokemons.length > 0) {
+        resolvedCpuTeam = pickCpuTeam(allPokemons, 6);
+      } else {
+        // DB が空（0 件）の場合の軽量フォールバック配列（クラッシュ防止）
+        resolvedCpuTeam = Array.from({ length: 6 }, (_, i) => ({
+          id: `cpu-fallback-${i}`,
+          name: `CPUフォールバック${i}`,
+          maxHp: 150,
+          atk: 100,
+          def: 100,
+          spd: 3,
+          moveName: 'たいあたり',
+          moveType: 'ノーマル',
+          moveCategory: '物理',
+          sprites: { front: '', back: '' },
+        }));
+      }
+    }
+
+    const room = createRoom({ team, mode, aiLevel, cpuTeam: resolvedCpuTeam });
     res.status(201).json({
       roomCode: room.code,
       player: 'P1',

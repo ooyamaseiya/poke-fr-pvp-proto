@@ -42,6 +42,25 @@ export default function EntryScreen({
     setTeam(shuffled.slice(0, TEAM_SIZE));
   };
 
+  // ===== 「🎲 おまかせ6たい」（1プレイヤー専用モードのみ） =====
+  // POKEMON_MASTER（SQLite一覧のフォールバック）からランダムに6体を選び、
+  // 先発3＋控え3の6枠を一括で埋める。候補が6体未満のときは
+  // 重複を許可して6枠を埋める。
+  const randomSix = () => {
+    if (POKEMON_MASTER.length >= TEAM_SIZE) {
+      const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
+      setTeam(shuffled.slice(0, TEAM_SIZE));
+    } else {
+      setTeam(
+        Array.from({ length: TEAM_SIZE }, () =>
+          POKEMON_MASTER[
+            Math.floor(Math.random() * POKEMON_MASTER.length)
+          ]
+        )
+      );
+    }
+  };
+
   // ===== カメラスキャン関連（Step B-3） =====
 
   // 「📷 ピックを スキャン」ボタン押下：モーダルを開き、ONNXモデルを読み込む
@@ -227,6 +246,11 @@ export default function EntryScreen({
         {isSingleMode && onCancel && (
           <button className="btn" onClick={onCancel}>
             やめる（ロビーへ もどる）
+          </button>
+        )}
+        {isSingleMode && (
+          <button className="btn" onClick={randomSix} disabled={isComplete}>
+            🎲 おまかせ6たい セット
           </button>
         )}
         <button className="btn" onClick={randomSelect} disabled={isComplete}>

@@ -28,6 +28,8 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useState("");
   const [joinCode, setJoinCode] = useState("");
+  // CPUモード（1人テスト）：AIレベル（'random' | 'normal'）。デフォルトはランダム
+  const [aiLevel, setAiLevel] = useState("random");
   // onBattleReady は1回だけ呼ぶ（ポーリングの重複送信防止）
   const battleReadyRef = useRef(false);
   const intervalRef = useRef(null);
@@ -112,6 +114,25 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       setIsWorking(false);
     }
   }, [isWorking, joinCode]);
+
+  // ===== ステップ①：CPUと たいせん（1人テスト） =====
+  // P2（CPU）はサーバー側で入室・6体登録済み。
+  // P1 がパーティを登録した瞬間に SELECT となり、ステップ②でそのまま onBattleReady へ。
+  const handleCreateCpu = useCallback(async () => {
+    if (isWorking) return;
+    setIsWorking(true);
+    setError("");
+    try {
+      const result = await createRoom({ mode: "cpu", aiLevel });
+      setRoomCode(result.roomCode);
+      setPlayer("P1");
+      setRoomState(result.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsWorking(false);
+    }
+  }, [isWorking, aiLevel]);
 
   // ===== ステップ②：6体登録完了 → サーバーに送信 =====
   const handleSingleComplete = useCallback(
@@ -201,6 +222,40 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
           </button>
         </div>
 
+        {/* CPUとたいせん（1人テスト）セクション */}
+        <div className="lobby-cpu">
+          <p className="lobby-cpu-label">CPUと たいせん（1人テスト）</p>
+          <div className="lobby-ai-toggle" role="radiogroup" aria-label="AIレベル">
+            <label>
+              <input
+                type="radio"
+                name="aiLevel"
+                value="random"
+                checked={aiLevel === "random"}
+                onChange={() => setAiLevel("random")}
+              />
+              ランダム（テスト用）
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="aiLevel"
+                value="normal"
+                checked={aiLevel === "normal"}
+                onChange={() => setAiLevel("normal")}
+              />
+              ふつう（AI）
+            </label>
+          </div>
+          <button
+            className="btn btn-primary"
+            onClick={handleCreateCpu}
+            disabled={isWorking}
+          >
+            CPUと たいせん
+          </button>
+        </div>
+
         {error && <p className="lobby-error">{error}</p>}
 
         <div className="lobby-actions">
@@ -213,6 +268,9 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   }
 
   // ===== ステップ②：ルーム待機 ＆ 自分のパーティ登録 =====
+  // CPUモード（1人テスト）：相手はCPU。レベル表示とルームコード表示を切り替える。
+  const isCpuMode = roomState?.mode === "cpu";
+  const aiLevelLabel = roomState?.aiLevel === "normal" ? "ふつう" : "ランダム";
   const oppKey = player === "P1" ? "P2" : "P1";
   const opp = roomState?.players?.[oppKey] ?? null;
   const oppJoined = opp ? opp.joined : false;
@@ -240,11 +298,20 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       {/* 上部：ルーム情報バー（常時表示） */}
       <div className="lobby-info-bar">
         <div className="lobby-info-row">
-          <span className="lobby-room-code">ルーム: {roomCode}</span>
+          <span className="lobby-room-code">
+            {isCpuMode ? `ROOM: ${roomCode} [CPU]` : `ルーム: ${roomCode}`}
+          </span>
           <span className="lobby-badge">じぶん: {player}</span>
         </div>
         <div className="lobby-info-row">
-          <span>あいて: {oppJoined ? "入室ずみ" : "待機中…"}</span>
+          <span>
+            あいて:{" "}
+            {isCpuMode
+              ? `CPU (${aiLevelLabel}) じゅんびOK`
+              : oppJoined
+                ? "入室ずみ"
+                : "待機中…"}
+          </span>
           <span>
             <span className="lobby-ready">P1: {readyLabel("P1")}</span>{" "}
             <span className="lobby-ready">P2: {readyLabel("P2")}</span>
