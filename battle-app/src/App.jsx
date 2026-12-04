@@ -3,7 +3,7 @@ import EntryScreen from "./components/EntryScreen.jsx";
 import HandoverScreen from "./components/HandoverScreen.jsx";
 import BattleScreen from "./components/BattleScreen.jsx";
 import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
-import { LEAD_COUNT } from "./data/pokemonMaster.js";
+import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
 
 // モード選択画面（Step Net-2）：オフライン／オンラインの導線
 function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
@@ -27,52 +27,9 @@ function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
   );
 }
 
-// オンラインバトル準備完了確認画面（仮）
-// Step Net-3 でオンライン対応 BattleScreen を接続するまでの代替画面。
-// 2端末間で同期が完了したことを目視確認できる。
-function OnlineReadyScreen({
-  roomCode,
-  player,
-  initialRoomState,
-  onBackToLobby,
-}) {
-  const leads = (key) =>
-    (initialRoomState?.players?.[key]?.field ?? []).slice(0, LEAD_COUNT);
-  return (
-    <div className="window">
-      <div className="window-title">通信バトル じゅんび かんりょう！</div>
-      <p className="window-subtitle">
-        ルーム: <b>{roomCode}</b>
-      </p>
-      <p className="window-subtitle">じぶん: {player}</p>
-      <div className="team-panel">
-        <div className="team-panel-title">P1 の せんはつ</div>
-        {leads("P1").map((p, i) => (
-          <p key={`${p.id ?? p.name}-${i}`}>
-            {i + 1}: {p.name}
-          </p>
-        ))}
-      </div>
-      <div className="team-panel">
-        <div className="team-panel-title">P2 の せんはつ</div>
-        {leads("P2").map((p, i) => (
-          <p key={`${p.id ?? p.name}-${i}`}>
-            {i + 1}: {p.name}
-          </p>
-        ))}
-      </div>
-      <div className="entry-footer">
-        <button className="btn" onClick={onBackToLobby}>
-          ロビーへ もどる
-        </button>
-      </div>
-    </div>
-  );
-}
-
 // ゲームフェーズ（画面遷移）の管理
 // MODE -> ENTRY_P1 -> HANDOVER_TO_P2 -> ENTRY_P2 -> BATTLE
-//      -> ONLINE_LOBBY -> ONLINE_READY（Step Net-2：通信対戦）
+//      -> ONLINE_LOBBY -> ONLINE_BATTLE（Step Net-3：通信対戦）
 export default function App() {
   const [phase, setPhase] = useState("MODE");
   const [p1Team, setP1Team] = useState([]);
@@ -111,7 +68,7 @@ export default function App() {
   // オンライン：両者の準備完了通知（OnlineLobbyScreen のポーリング検知）
   const handleBattleReady = useCallback((payload) => {
     setOnlineReady(payload);
-    setPhase("ONLINE_READY");
+    setPhase("ONLINE_BATTLE");
   }, []);
 
   let screen;
@@ -160,13 +117,13 @@ export default function App() {
         />
       );
       break;
-    case "ONLINE_READY":
+    case "ONLINE_BATTLE":
       screen = (
-        <OnlineReadyScreen
+        <OnlineBattleScreen
           roomCode={onlineReady?.roomCode}
           player={onlineReady?.player}
           initialRoomState={onlineReady?.initialRoomState}
-          onBackToLobby={startOnline}
+          onBack={startOnline}
         />
       );
       break;
@@ -175,7 +132,13 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell ${phase === "BATTLE" ? "app-shell-battle" : ""}`}>
+    <div
+      className={`app-shell ${
+        phase === "BATTLE" || phase === "ONLINE_BATTLE"
+          ? "app-shell-battle"
+          : ""
+      }`}
+    >
       {screen}
     </div>
   );

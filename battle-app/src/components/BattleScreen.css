@@ -833,3 +833,38 @@
     animation: battle-hit-fade 340ms ease-in-out;
   }
 }
+
+/* ===== Step Net-3：オンラインバトル用追加クラス（末尾追記のみ。既存スタイルは変更しない） ===== */
+
+/* オンラインバトルのヘッダーバー（2行構成：1行目=ターン/ルーム/立場、2行目=スコア/SE/もどる） */
+.online-battle-header {
+  height: auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px 10px;
+}
+
+.online-battle-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* ルームコード表示（例：ROOM: 4821） */
+.online-room-code {
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+/* 自分の立場バッジ（あなた: P1 / P2） */
+.online-me-badge {
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 0.5px;
+  background: var(--ink);
+  color: #fff;
+  padding: 1px 6px;
+}
