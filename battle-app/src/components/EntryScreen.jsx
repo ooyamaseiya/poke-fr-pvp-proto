@@ -6,13 +6,19 @@ import { recognizePickImage } from "../utils/pickApi.js";
 
 // 6体エントリー画面（P1 / P2 共用）
 // 将来、ステップB（カメラOCR読み取り）に差し替えやすいよう独立コンポーネント。
+// Step Net-2：オプショナルな 1プレイヤー専用モード（singlePlayerLabel 指定時）。
+// 未指定時は従来通り、オフライン 2人登録モードで動作する。
 export default function EntryScreen({
   player,
   playerColor,
   selected,
   onConfirm,
+  singlePlayerLabel,
+  onSingleComplete,
+  onCancel,
 }) {
-  const [team, setTeam] = useState(selected);
+  const [team, setTeam] = useState(selected ?? []);
+  const isSingleMode = singlePlayerLabel !== undefined && singlePlayerLabel !== null;
 
   // カメラスキャン関連State（Step B-3）
   const [isCameraOpen, setIsCameraOpen] = useState(false);
@@ -138,7 +144,9 @@ export default function EntryScreen({
   return (
     <div className="window">
       <div className="window-title">
-        プレイヤー{player} の選び方
+        {isSingleMode
+          ? `${singlePlayerLabel} の パーティとうろく（つうしんたいせん）`
+          : `プレイヤー{player} の選び方`}
       </div>
       <p className="window-subtitle">
         ポケモンのカードをタップして追加する（重複もOK）
@@ -216,12 +224,19 @@ export default function EntryScreen({
 
       {/* 下部：決定ボタン */}
       <div className="entry-footer">
+        {isSingleMode && onCancel && (
+          <button className="btn" onClick={onCancel}>
+            やめる（ロビーへ もどる）
+          </button>
+        )}
         <button className="btn" onClick={randomSelect} disabled={isComplete}>
           ランダムで6たい えらぶ
         </button>
         <button
           className="btn btn-primary"
-          onClick={() => onConfirm(team)}
+          onClick={() =>
+            isSingleMode ? onSingleComplete(team) : onConfirm(team)
+          }
           disabled={!isComplete}
         >
           これで けつい！

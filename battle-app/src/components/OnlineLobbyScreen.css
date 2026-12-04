@@ -1,0 +1,162 @@
+/* ===== オンラインロビー画面（Step Net-2） ===== */
+/* 金銀風：DotGothic16・白背景＋太黒枠・max-width 420px（app-shell 準拠） */
+
+/* 操作ボタン列 */
+.lobby-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* ステップ①：合言葉参加フォーム */
+.lobby-join {
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 10px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.lobby-join-label {
+  font-size: 13px;
+  font-weight: bold;
+  text-align: center;
+  margin: 0;
+}
+
+/* 4桁ルームコード入力：大きめの文字で入力しやすく */
+.lobby-code-input {
+  font-family: inherit;
+  font-size: 32px;
+  font-weight: bold;
+  letter-spacing: 10px;
+  text-align: center;
+  width: 100%;
+  padding: 8px 0 8px 10px;
+  border: 3px solid var(--ink);
+  background: #fff;
+  color: var(--ink);
+  outline: none;
+}
+
+.lobby-code-input::placeholder {
+  font-size: 14px;
+  letter-spacing: 4px;
+  color: #b5b5b5;
+}
+
+/* エラーメッセージ（404／409 等） */
+.lobby-error {
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  color: #fff;
+  background: var(--p2);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 6px 8px;
+  margin: 0 0 12px;
+}
+
+/* ステップ②：上部ルーム情報バー */
+.lobby-info-bar {
+  border: 3px solid var(--ink);
+  background: #efefef;
+  padding: 8px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lobby-info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ルームコード：大きく見やすく */
+.lobby-room-code {
+  font-size: 22px;
+  font-weight: bold;
+  letter-spacing: 3px;
+}
+
+/* 自分 P1 / P2 バッジ */
+.lobby-badge {
+  font-size: 12px;
+  font-weight: bold;
+  background: var(--ink);
+  color: #fff;
+  padding: 2px 8px;
+}
+
+.lobby-ready {
+  font-size: 11px;
+  font-weight: bold;
+}
+
+/* 登録済みパーティ一覧 */
+.lobby-my-team {
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 8px;
+  margin-bottom: 12px;
+}
+
+.lobby-my-team-title {
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  margin: 0 0 8px;
+}
+
+.lobby-team-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.lobby-team-row:last-child {
+  margin-bottom: 0;
+}
+
+.lobby-team-label {
+  font-size: 9px;
+  font-weight: bold;
+  background: var(--ink);
+  color: #fff;
+  padding: 1px 4px;
+}
+
+.lobby-team-img {
+  width: 28px;
+  height: 28px;
+}
+
+/* 待機メッセージ */
+.lobby-wait-msg {
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  color: var(--ink);
+  background: #ffe9a3;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 8px;
+  margin: 0 0 12px;
+}
+
+.lobby-note {
+  font-size: 11px;
+  text-align: center;
+  margin: 0 0 12px;
+}
