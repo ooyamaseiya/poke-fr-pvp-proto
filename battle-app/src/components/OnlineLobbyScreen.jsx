@@ -280,14 +280,16 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       : "えらびちゅう";
 
   // 待機メッセージ：P2未入室はコード案内、P2入室済み・相手未登録は登録待ち
-  const waitMessage =
-    player === "P1" && !oppJoined ? (
-      <>
-        あいてに ルームコード <b>{roomCode}</b> を おしえてね！
-      </>
-    ) : (
-      <>あいてが パーティを とうろくするのを まっています…</>
-    );
+  // CPUモード：相手はCPU（常に入室済み）なのでルームコード案内は不要
+  const waitMessage = isCpuMode ? (
+    <>CPUの たいせん じゅんびが かんりょうしました。はじまる まつ…</>
+  ) : player === "P1" && !oppJoined ? (
+    <>
+      あいてに ルームコード <b>{roomCode}</b> を おしえてね！
+    </>
+  ) : (
+    <>あいてが パーティを とうろくするのを まっています…</>
+  );
 
   return (
     <div className="window">
