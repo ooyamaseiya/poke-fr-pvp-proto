@@ -119,7 +119,10 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       setShowEntry(false);
       setIsWorking(true);
       try {
-        const state = await submitRoomTeam(roomCode, player, team);
+        // POST /team のレスポンスは { roomCode, player, state } の包装。
+        // state 本体を抜いてルーム状態として保存する（BattleScreen と同一の unwrap）。
+        const result = await submitRoomTeam(roomCode, player, team);
+        const state = result?.state ?? result;
         setMyTeam(team);
         setRoomState(state);
         // 相手チームと合わせ両者揃った瞬間は即 SELECT（ポーリング待たない）
@@ -211,10 +214,10 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
 
   // ===== ステップ②：ルーム待機 ＆ 自分のパーティ登録 =====
   const oppKey = player === "P1" ? "P2" : "P1";
-  const opp = roomState ? roomState.players[oppKey] : null;
+  const opp = roomState?.players?.[oppKey] ?? null;
   const oppJoined = opp ? opp.joined : false;
   const readyLabel = (key) =>
-    roomState && roomState.players[key].hasTeam
+    roomState?.players?.[key]?.hasTeam
       ? "じゅんびOK"
       : "えらびちゅう";
 
