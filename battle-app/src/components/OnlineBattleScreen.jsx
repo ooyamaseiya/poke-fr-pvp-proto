@@ -603,6 +603,7 @@ export default function OnlineBattleScreen({
           {/* 効果音ミュート切替（BattleScreen と同じ操作感） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleSfx}
             aria-pressed={sfxMuted}
             title="効果音 ON/OFF"
@@ -624,6 +625,7 @@ export default function OnlineBattleScreen({
           {/* 音声ガイドミュート切替（Step TTS-1：SEボタンの隣に同じデザインで配置） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleTts}
             aria-pressed={ttsMuted}
             title="音声ガイド ON/OFF"
@@ -645,6 +647,7 @@ export default function OnlineBattleScreen({
           {/* BGMミュート切替（Step BGM-1：こえボタンの隣に同じデザインで配置） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleBgm}
             aria-pressed={bgmMuted}
             title="BGM ON/OFF"
@@ -665,6 +668,7 @@ export default function OnlineBattleScreen({
           </button>
           <button
             className="battle-back"
+            data-sfx="cancel"
             onClick={onBack}
             disabled={isAnimating}
           >
@@ -1015,6 +1019,7 @@ export default function OnlineBattleScreen({
             <button
               type="button"
               className="battle-confirm-ok"
+              data-sfx="confirm"
               onClick={handleConfirm}
               disabled={isSubmitting || isAnimating}
             >

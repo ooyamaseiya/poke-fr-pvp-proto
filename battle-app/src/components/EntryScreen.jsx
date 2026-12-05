@@ -214,6 +214,7 @@ export default function EntryScreen({
       <div className="scan-bar">
         <button
           className="btn btn-scan"
+          data-sfx="click"
           onClick={handleOpenCamera}
           disabled={isComplete}
           aria-label="カメラでピックをスキャン"
@@ -281,20 +282,31 @@ export default function EntryScreen({
       {/* 下部：決定ボタン */}
       <div className="entry-footer">
         {isSingleMode && onCancel && (
-          <button className="btn" onClick={onCancel}>
+          <button className="btn" data-sfx="cancel" onClick={onCancel}>
             やめる（ロビーへ もどる）
           </button>
         )}
         {isSingleMode && (
-          <button className="btn" onClick={randomSix} disabled={isComplete}>
+          <button
+            className="btn"
+            data-sfx="click"
+            onClick={randomSix}
+            disabled={isComplete}
+          >
             🎲 おまかせ6たい セット
           </button>
         )}
-        <button className="btn" onClick={randomSelect} disabled={isComplete}>
+        <button
+          className="btn"
+          data-sfx="click"
+          onClick={randomSelect}
+          disabled={isComplete}
+        >
           ランダムで6たい えらぶ
         </button>
         <button
           className="btn btn-primary"
+          data-sfx="confirm"
           onClick={() => {
             unlockTts();
             isSingleMode ? onSingleComplete(team) : onConfirm(team);

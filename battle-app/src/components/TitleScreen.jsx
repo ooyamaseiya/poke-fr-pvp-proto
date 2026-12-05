@@ -7,7 +7,7 @@ export default function TitleScreen({ onStart }) {
         <br />
         1戦！
       </p>
-      <button className="btn btn-primary" onClick={onStart}>
+      <button className="btn btn-primary" data-sfx="confirm" onClick={onStart}>
         バトル スタート
       </button>
     </div>

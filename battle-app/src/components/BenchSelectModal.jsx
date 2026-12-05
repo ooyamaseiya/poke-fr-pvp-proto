@@ -40,6 +40,7 @@ export default function BenchSelectModal({
                 key={`${pokemon.id}-${index}`}
                 type="button"
                 className="bench-select-modal-row"
+                data-sfx="select"
                 onClick={() => onSelect?.(index)}
                 aria-label={`${pokemon.name} を選択`}
               >

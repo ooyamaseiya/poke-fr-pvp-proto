@@ -68,6 +68,7 @@ export default function ResultModal({
           <button
             type="button"
             className="result-modal-button result-modal-button-main"
+            data-sfx="confirm"
             onClick={() => onRematch?.()}
           >
             おなじ チームで もういちど
@@ -75,6 +76,7 @@ export default function ResultModal({
           <button
             type="button"
             className="result-modal-button result-modal-button-sub"
+            data-sfx="cancel"
             onClick={() => onReturnTitle?.()}
           >
             タイトルへ もどる

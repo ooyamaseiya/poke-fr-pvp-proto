@@ -5,6 +5,7 @@ import BattleScreen from "./components/BattleScreen.jsx";
 import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
 import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
 import { playBgm, stopBgm } from "./utils/battleBgm.js";
+import { playUiSfx } from "./utils/battleSfx.js";
 
 // モード選択画面（Step Net-2）：オフライン／オンラインの導線
 function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
@@ -17,10 +18,18 @@ function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
         1戦！
       </p>
       <div className="entry-footer">
-        <button className="btn btn-primary" onClick={onSelectOffline}>
+        <button
+          className="btn btn-primary"
+          data-sfx="confirm"
+          onClick={onSelectOffline}
+        >
           1だいで たいせん（オフライン）
         </button>
-        <button className="btn btn-primary" onClick={onSelectOnline}>
+        <button
+          className="btn btn-primary"
+          data-sfx="confirm"
+          onClick={onSelectOnline}
+        >
           2だいで つうしんたいせん（オンライン）
         </button>
       </div>
@@ -75,6 +84,38 @@ export default function App() {
 
   const backToTitle = useCallback(() => {
     setPhase("MODE");
+  }, []);
+
+  // UI操作SE（Step UI-SFX）：グローバルクリック委譲（Event Delegation）。
+  // document レベルで click を捕捉し、操作可能なUI要素なら音色を判定して
+  // playUiSfx() を再生する。個別コンポーネントの onClick を触らない。
+  useEffect(() => {
+    const UI_SFX_TYPES = new Set(["confirm", "cancel", "select", "click"]);
+    const handleGlobalClick = (event) => {
+      if (!(event.target instanceof Element)) return;
+      const el = event.target.closest(
+        'button, [role="button"], .battle-card-selectable, .slot-filled, ' +
+          'input[type="radio"], input[type="checkbox"], label'
+      );
+      if (!el) return;
+      // 非活性・無効指定の要素は鳴らさない
+      if (el.disabled === true) return;
+      if (el.getAttribute("aria-disabled") === "true") return;
+      if (el.dataset.sfx === "none") return;
+      // 音色判定：① data-sfx 指定 → ② カード・スロットクラス → ③ デフォルト click
+      const sfxType =
+        UI_SFX_TYPES.has(el.dataset.sfx)
+          ? el.dataset.sfx
+          : el.classList.contains("battle-card-selectable") ||
+            el.classList.contains("pokemon-card") ||
+            el.classList.contains("slot-filled")
+            ? "select"
+            : "click";
+      playUiSfx(sfxType);
+    };
+    document.addEventListener("click", handleGlobalClick, { capture: true });
+    return () =>
+      document.removeEventListener("click", handleGlobalClick, { capture: true });
   }, []);
 
   // オンライン：両者の準備完了通知（OnlineLobbyScreen のポーリング検知）

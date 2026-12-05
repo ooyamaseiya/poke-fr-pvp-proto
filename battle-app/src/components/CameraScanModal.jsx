@@ -368,6 +368,7 @@ export default function CameraScanModal({
           <button
             type="button"
             className="camera-scan-modal-debug-toggle"
+            data-sfx="click"
             onClick={() => setShowDebug((prev) => !prev)}
           >
             DBG: {showDebug ? "ON" : "OFF"}
@@ -415,6 +416,7 @@ export default function CameraScanModal({
           <button
             type="button"
             className="camera-scan-modal-button camera-scan-modal-button-main"
+            data-sfx="confirm"
             onClick={handleManualCapture}
             disabled={!canCapture}
           >
@@ -423,6 +425,7 @@ export default function CameraScanModal({
           <button
             type="button"
             className="camera-scan-modal-button camera-scan-modal-button-sub"
+            data-sfx="cancel"
             onClick={() => onClose?.()}
           >
             とじる

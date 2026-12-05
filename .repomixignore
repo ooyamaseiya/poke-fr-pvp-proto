@@ -1,1 +1,12 @@
-
+*.png
+*.jpeg
+*.jpg
+*.wasm
+*.onnx
+*.mp3
+*.wav
+*.sqlite
+battle-app/dist/**
+instructions/
+human_todos
+README.md

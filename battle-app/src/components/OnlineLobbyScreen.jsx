@@ -235,6 +235,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
         <div className="lobby-actions">
           <button
             className="btn btn-primary"
+            data-sfx="confirm"
             onClick={handleCreate}
             disabled={isWorking}
           >
@@ -258,6 +259,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
           />
           <button
             className="btn"
+            data-sfx="confirm"
             onClick={handleJoin}
             disabled={isWorking || joinCode.length !== 4}
           >
@@ -292,6 +294,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
           </div>
           <button
             className="btn btn-primary"
+            data-sfx="confirm"
             onClick={handleCreateCpu}
             disabled={isWorking}
           >
@@ -304,6 +307,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
         <div className="lobby-actions">
           <button
             className="btn"
+            data-sfx="cancel"
             onClick={() => {
               unlockTts();
               onBack();
@@ -382,6 +386,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
           <div className="lobby-actions">
             <button
               className="btn btn-primary"
+              data-sfx="confirm"
               onClick={() => {
                 unlockTts();
                 setShowEntry(true);
@@ -422,6 +427,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       <div className="lobby-actions">
         <button
           className="btn"
+          data-sfx="cancel"
           onClick={() => {
             unlockTts();
             onBack();

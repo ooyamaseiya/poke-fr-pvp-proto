@@ -821,6 +821,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           {/* 効果音ミュート切替（Step UI-4：操作の邪魔にならないヘッダー隅に配置） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleSfx}
             aria-pressed={sfxMuted}
             title="効果音 ON/OFF"
@@ -842,6 +843,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           {/* 音声ガイドミュート切替（Step TTS-1：SEボタンの隣に同じデザインで配置） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleTts}
             aria-pressed={ttsMuted}
             title="音声ガイド ON/OFF"
@@ -863,6 +865,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           {/* BGMミュート切替（Step BGM-1：こえボタンの隣に同じデザインで配置） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleBgm}
             aria-pressed={bgmMuted}
             title="BGM ON/OFF"
@@ -883,6 +886,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           </button>
           <button
             className="battle-reset-hp"
+            data-sfx="cancel"
             onClick={resetAll}
             disabled={isAnimating}
             title="テスト用：全HP回復して最初からやり直す"
@@ -891,6 +895,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           </button>
           <button
             className="battle-back"
+            data-sfx="cancel"
             onClick={onBack}
             disabled={isAnimating}
           >
@@ -1305,6 +1310,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             <button
               type="button"
               className="battle-confirm-ok"
+              data-sfx="confirm"
               onClick={confirmSelection}
               disabled={isAnimating}
             >
@@ -1318,6 +1324,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
               <button
                 type="button"
                 className="battle-message-reset"
+                data-sfx="cancel"
                 onClick={resetSelection}
                 disabled={isAnimating}
               >
@@ -1328,6 +1335,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
               <button
                 type="button"
                 className="battle-message-reset"
+                data-sfx="cancel"
                 onClick={resetAll}
                 disabled={isAnimating}
               >
@@ -1354,6 +1362,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             </p>
             <button
               className="battle-handover-btn"
+              data-sfx="confirm"
               onClick={() => {
                 setPendingIndex(null); // 仮選択のリセット（Step UI-8：目隠しからP2へ進むとき）
                 setTurnPhase(PHASE_SELECT_P2);
@@ -1377,6 +1386,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             </p>
             <button
               className="battle-handover-btn"
+              data-sfx="confirm"
               onClick={() => {
                 setTurnPhase(PHASE_REPLACE_P2);
                 setMessage(

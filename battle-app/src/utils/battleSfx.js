@@ -262,3 +262,61 @@ export function playFaintSfx() {
     });
   });
 }
+
+// ---- ④ UI 操作SE（ボタンタップ等のフィードバック用） ----
+//
+// バトルSEと違い、音量は絶対値で 0.08〜0.12 程度に抑え、BGM・バトルSEに
+// 邪魔にならないようにする。MASTER_GAIN 乗算は使わない。
+//
+// クリックノイズ（プチッ）防止対策：
+//   - 開始は gain.setValueAtTime(peak, t0)（0 から急上昇させない）
+//   - 終了は exponentialRampToValueAtTime で 0 ではなく 0.001 まで減衰
+//   - その後 osc.stop()（減衰が終わった時刻に停止）
+
+// UI用トーン1本を鳴らす（絶対音量 peakGain：0.08〜0.12 程度）
+// freqDuration: 周波数スイープの長さ（duration より短い場合がある）
+function playUiTone(ctx, { type, from, to, start = 0, duration, freqDuration = duration, peakGain }) {
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = type;
+  const t0 = ctx.currentTime + start;
+  const t1 = t0 + duration;
+  const tFreq = t0 + Math.min(freqDuration, duration);
+  osc.frequency.setValueAtTime(Math.max(1, from), t0);
+  if (to !== from) {
+    osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), tFreq);
+  }
+  g.gain.setValueAtTime(Math.max(0.001, peakGain), t0);
+  g.gain.exponentialRampToValueAtTime(0.001, t1);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(t0);
+  osc.stop(t1);
+}
+
+// 5) playUiSfx(type)（ボタン操作SE：Web Audio API のみ・外部ファイル不使用）
+// type: 'click' | 'confirm' | 'cancel' | 'select'
+// withCtx 経由でミュート判定・suspended→resume()・例外時クラッシュ防止を担保。
+export function playUiSfx(type = "click") {
+  withCtx((ctx) => {
+    switch (type) {
+      case "confirm":
+        // 2音構成：880Hz (0.00〜0.05s) → 1320Hz (0.05〜0.14s)
+        playUiTone(ctx, { type: "square", from: 880, to: 880, start: 0, duration: 0.05, peakGain: 0.1 });
+        playUiTone(ctx, { type: "square", from: 1320, to: 1320, start: 0.05, duration: 0.09, peakGain: 0.1 });
+        break;
+      case "cancel":
+        // 三角波の下降：440Hz → 260Hz（0.09s）
+        playUiTone(ctx, { type: "triangle", from: 440, to: 260, start: 0, duration: 0.09, peakGain: 0.1 });
+        break;
+      case "select":
+        // 矩形波の上昇：523Hz → 784Hz（0.05s）、全体 0.07s
+        playUiTone(ctx, { type: "square", from: 523, to: 784, start: 0, duration: 0.07, freqDuration: 0.05, peakGain: 0.08 });
+        break;
+      case "click":
+      default:
+        // 矩形波の上昇：660Hz → 880Hz（0.04s）、全体 0.06s
+        playUiTone(ctx, { type: "square", from: 660, to: 880, start: 0, duration: 0.06, freqDuration: 0.04, peakGain: 0.08 });
+        break;
+    }
+  });
+}
