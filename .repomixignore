@@ -5,6 +5,7 @@
 *.onnx
 *.mp3
 *.wav
+*.webp
 *.sqlite
 battle-app/dist/**
 instructions/
