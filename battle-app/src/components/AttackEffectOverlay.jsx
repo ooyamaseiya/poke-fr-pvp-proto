@@ -9,7 +9,7 @@ import "./AttackEffectOverlay.css";
 // 未設定・未知のタイプは「ノーマル」へフォールバックする。
 const TYPE_THEME_MAP = {
   "ノーマル": { primary: "#E2E8F0", secondary: "#94A3B8", glow: "#FFFFFF" },
-  "ほのオ": { primary: "#F97316", secondary: "#EF4444", glow: "#FDE047" },
+  "ほのお": { primary: "#F97316", secondary: "#EF4444", glow: "#FDE047" },
   "みず": { primary: "#38BDF8", secondary: "#2563EB", glow: "#BAE6FD" },
   "でんき": { primary: "#FACC15", secondary: "#F59E0B", glow: "#FEF9C3" },
   "くさ": { primary: "#4ADE80", secondary: "#16A34A", glow: "#BBF7D0" },
@@ -37,7 +37,7 @@ function resolveTheme(moveType) {
 
 // ② 動きのテンプレート（5種類）の自動選択ロジック
 //   変化                          → 'aura'
-//   特殊: ほのオ/でんき/どく/ゴースト/あく → 'burst'
+//   特殊: ほのお/でんき/どく/ゴースト/あく → 'burst'
 //         こおり/エスパー/フェアリー/はがね  → 'sparkle'
 //         その他（みず・くさ・ドラゴン等）  → 'beam'
 //   物理（または未指定）: はがね/こおり/フェアリー → 'sparkle'
@@ -45,7 +45,7 @@ function resolveTheme(moveType) {
 function resolveEffectTemplate(moveType, moveCategory) {
   if (moveCategory === "変化") return "aura";
   if (moveCategory === "特殊") {
-    if (["ほのオ", "でんき", "どく", "ゴースト", "あく"].includes(moveType)) {
+    if (["ほのお", "でんき", "どく", "ゴースト", "あく"].includes(moveType)) {
       return "burst";
     }
     if (["こおり", "エスパー", "フェアリー", "はがね"].includes(moveType)) {

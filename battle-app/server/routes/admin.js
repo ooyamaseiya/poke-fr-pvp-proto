@@ -1,0 +1,183 @@
+// 管理コンソール用 API ルーター（ベースパス: /api/admin）
+import { Router } from 'express';
+import multer from 'multer';
+import {
+  deletePokemon,
+  getAllPokemons,
+  upsertPokemon,
+} from '../db/pokemonDb.js';
+import {
+  findPickImages,
+  isValidPickCode,
+  savePickImage,
+} from '../services/pickImageStore.js';
+import { suggestFromTexts } from '../services/pickOcrParser.js';
+import { lookupMoveMeta, lookupPokemonMeta } from '../services/pokeMetaLookup.js';
+
+const router = Router();
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+const getOcrServerUrl = () =>
+  process.env.OCR_SERVER_URL || 'http://127.0.0.1:8001';
+
+router.get('/pokemons', (req, res) => {
+  res.status(200).json(getAllPokemons());
+});
+
+router.post('/pokemons', (req, res) => {
+  const body = req.body || {};
+  const { name, maxHp, spd, moveName, spriteFront, spriteBack, pickCode } = body;
+
+  if (typeof name !== 'string' || name.trim() === '') {
+    res.status(400).json({ error: 'name は必須です（空文字不可）' });
+    return;
+  }
+  if (typeof maxHp !== 'number' || !Number.isInteger(maxHp) || maxHp <= 0) {
+    res.status(400).json({ error: 'maxHp は正の整数である必要があります' });
+    return;
+  }
+
+  let resolvedFront = spriteFront != null ? spriteFront : null;
+  let resolvedBack = spriteBack != null ? spriteBack : null;
+  if (isValidPickCode(pickCode)) {
+    const images = findPickImages(pickCode);
+    if (resolvedFront == null && images.front) resolvedFront = images.front;
+    if (resolvedBack == null && images.back) resolvedBack = images.back;
+  }
+
+  const saved = upsertPokemon({
+    ...body,
+    spd: typeof spd === 'number' ? spd : 3,
+    moveName: typeof moveName === 'string' ? moveName : '',
+    spriteFront: resolvedFront,
+    spriteBack: resolvedBack,
+  });
+
+  res.status(200).json(saved);
+});
+
+router.delete('/pokemons/:id', (req, res) => {
+  const deleted = deletePokemon(req.params.id);
+  if (!deleted) {
+    res.status(404).json({ error: '対象のポケモンが存在しません' });
+    return;
+  }
+  res.status(200).json({ deleted: true, id: req.params.id });
+});
+
+router.get('/pick-images/:pickCode', (req, res) => {
+  const pickCode = req.params.pickCode;
+  if (!isValidPickCode(pickCode)) {
+    res.status(400).json({ error: '不正なピック番号です' });
+    return;
+  }
+  const images = findPickImages(pickCode);
+  res.status(200).json({ pickCode, front: images.front, back: images.back });
+});
+
+router.post('/pick-images/:pickCode/:side', upload.single('image'), (req, res) => {
+  const { pickCode, side } = req.params;
+  if (!isValidPickCode(pickCode)) {
+    res.status(400).json({ error: '不正なピック番号です' });
+    return;
+  }
+  if (side !== 'front' && side !== 'back') {
+    res.status(400).json({ error: 'side は front / back のみです' });
+    return;
+  }
+  if (!req.file) {
+    res.status(400).json({ error: '画像ファイル（image）が必要です' });
+    return;
+  }
+
+  const url = savePickImage(pickCode, side, req.file.buffer, req.file.mimetype);
+  res.status(200).json({ pickCode, side, url });
+});
+
+router.post('/lookup-meta', async (req, res) => {
+  const body = req.body || {};
+  const [pokemonMeta, moveMeta] = await Promise.all([
+    lookupPokemonMeta(body.nameEn),
+    lookupMoveMeta(body.moveNameEn),
+  ]);
+  res.status(200).json({ pokemonMeta, moveMeta });
+});
+
+router.post('/analyze-pick', upload.single('image'), async (req, res) => {
+  if (!req.file) {
+    res.status(400).json({ error: '画像ファイル（image）が必要です' });
+    return;
+  }
+
+  try {
+    const form = new FormData();
+    form.append(
+      'image',
+      new Blob([req.file.buffer], { type: req.file.mimetype || 'image/jpeg' }),
+    );
+
+    const resp = await fetch(`${getOcrServerUrl()}/ocr-upright`, {
+      method: 'POST',
+      body: form,
+    });
+
+    if (!resp.ok) {
+      const detail = await resp.json().catch(() => ({}));
+      res.status(503).json({
+        error: 'OCRサーバーに接続できませんでした（手動入力は利用可能です）',
+        detail,
+      });
+      return;
+    }
+
+    const data = await resp.json();
+    const texts = Array.isArray(data.texts) ? data.texts : [];
+    const suggested = suggestFromTexts(texts);
+
+    const [pokemonMeta, moveMeta] = await Promise.all([
+      lookupPokemonMeta(suggested.nameEn),
+      lookupMoveMeta(suggested.moveNameEn),
+    ]);
+    const images = isValidPickCode(suggested.pickCode)
+      ? findPickImages(suggested.pickCode)
+      : { front: null, back: null };
+
+    res.status(200).json({
+      suggested: {
+        name: suggested.name,
+        pickCode: suggested.pickCode,
+        maxHp: suggested.maxHp,
+        atk: suggested.atk,
+        def: suggested.def,
+        spAtk: suggested.spAtk,
+        spDef: suggested.spDef,
+        spd: 3,
+        moveName: suggested.moveName,
+        moveNameEn: suggested.moveNameEn,
+        moveType: moveMeta?.moveType ?? '',
+        moveCategory: moveMeta?.moveCategory ?? '',
+        movePower: moveMeta?.movePower ?? null,
+        specialMoveName: suggested.specialMoveName,
+        specialMoveNameEn: suggested.specialMoveNameEn,
+        rankTier: suggested.rankTier,
+        specialTag: suggested.specialTag,
+        category: suggested.category,
+        type1: pokemonMeta?.type1 ?? '',
+        type2: pokemonMeta?.type2 ?? '',
+        spriteFront: images.front,
+        spriteBack: images.back,
+      },
+      rawTexts: texts,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(503).json({
+      error: 'OCRサーバーに接続できませんでした（手動入力は利用可能です）',
+    });
+  }
+});
+
+export default router;

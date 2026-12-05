@@ -1,0 +1,464 @@
+/* ===== 既存アプリ（レトロ金銀風）のデザイントークンを踏襲 ===== */
+:root {
+  --bg: #f8f8f8;
+  --ink: #181818;
+  --p1: #2860d8;   /* 青 */
+  --p2: #d82828;   /* 赤 */
+  --ok: #1f7a1f;
+  --ok-bg: #e2f3e2;
+  --err: #c02020;
+  --err-bg: #fde2e2;
+  --shadow: 4px 4px 0 rgba(24, 24, 24, 0.22);
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Hiragino Sans",
+    "Meiryo", "Yu Gothic", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.admin-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 18px 16px 40px;
+}
+
+/* ===== ヘッダー ===== */
+.admin-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: #fff;
+  border: 4px solid var(--ink);
+  box-shadow: var(--shadow);
+  padding: 14px 18px;
+  margin-bottom: 14px;
+}
+.admin-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.count-badge {
+  font-weight: 700;
+  background: var(--ink);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+/* ===== 通知バー（トースト） ===== */
+.notification {
+  display: none;
+  font-weight: 700;
+  border: 3px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 3px;
+  word-break: break-word;
+}
+.notification.show { display: block; }
+.notification.success {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: var(--ok);
+  box-shadow: 2px 2px 0 var(--ok);
+}
+.notification.error {
+  background: var(--err-bg);
+  color: var(--err);
+  border-color: var(--err);
+  box-shadow: 2px 2px 0 var(--err);
+}
+
+/* ===== 2カラムレイアウト ===== */
+.admin-layout {
+  display: grid;
+  grid-template-columns: minmax(340px, 5fr) minmax(400px, 6fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 920px) {
+  .admin-layout { grid-template-columns: 1fr; }
+}
+
+.panel {
+  background: #fff;
+  border: 4px solid var(--ink);
+  box-shadow: var(--shadow);
+  padding: 16px;
+}
+.panel-title {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 800;
+  border-bottom: 3px solid var(--ink);
+  padding-bottom: 8px;
+  letter-spacing: 1px;
+}
+
+/* ===== ボタン ===== */
+.btn {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 9px 14px;
+  cursor: pointer;
+  background: #fff;
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  border-radius: 3px;
+  user-select: none;
+}
+.btn:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 var(--ink);
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.btn-primary { background: var(--ink); color: #fff; }
+.btn-accent { background: var(--p1); color: #fff; border-color: var(--ink); }
+.btn-mini { font-size: 12px; padding: 5px 10px; }
+.btn-edit { background: #dbe6ff; }
+.btn-delete { background: #fddcdc; }
+
+/* ===== 入力項目 ===== */
+.field-row { margin-bottom: 10px; }
+.field-row label {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.hint {
+  font-size: 12px;
+  color: #666;
+  margin: 4px 0 0;
+}
+input[type="text"],
+input[type="number"],
+.search {
+  font-family: inherit;
+  font-size: 14px;
+  padding: 8px 10px;
+  border: 3px solid var(--ink);
+  border-radius: 3px;
+  background: #fff;
+  color: var(--ink);
+  width: 100%;
+}
+select {
+  font-family: inherit;
+  font-size: 14px;
+  padding: 8px 10px;
+  border: 3px solid var(--ink);
+  border-radius: 3px;
+  background: #fff;
+  color: var(--ink);
+  width: 100%;
+}
+input[type="file"] {
+  font-family: inherit;
+  font-size: 13px;
+  width: 100%;
+}
+
+/* ===== 画像自動取得エリア（セクション①） ===== */
+.image-area {
+  border: 3px dashed #b9b9b9;
+  border-radius: 3px;
+  padding: 12px;
+  margin-bottom: 6px;
+  background: #fcfcfc;
+}
+.image-area .field-row { margin-bottom: 10px; }
+.preview-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+#imagePreview {
+  display: none;
+  max-height: 180px;
+  max-width: 180px;
+  border: 3px solid var(--ink);
+  border-radius: 3px;
+  background: #fff;
+  object-fit: contain;
+}
+.preview-label { font-size: 12px; color: #666; }
+
+.ocr-box {
+  margin-top: 8px;
+  border: 2px solid #cfcfcf;
+  border-radius: 3px;
+  background: #fafafa;
+  padding: 8px 10px;
+  min-height: 42px;
+  max-height: 160px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: #444;
+}
+.ocr-box .ocr-empty { color: #999; }
+.ocr-line { margin-bottom: 3px; }
+.ocr-line .ocr-lang { color: var(--p1); font-weight: 700; margin-right: 4px; }
+.ocr-line .ocr-score { color: #888; font-size: 11px; }
+
+/* ===== モードバッジ ===== */
+.mode-badge-row { margin-bottom: 12px; }
+.mode-badge {
+  display: inline-block;
+  font-weight: 800;
+  font-size: 13px;
+  padding: 4px 12px;
+  border: 3px solid var(--ink);
+  border-radius: 3px;
+}
+.mode-new { background: #e6edff; color: var(--p1); }
+.mode-edit { background: #fff3d6; color: #8a6d00; }
+
+/* ===== セクションカード（fieldset） ===== */
+.section-card {
+  border: 3px solid var(--ink);
+  border-radius: 3px;
+  padding: 12px;
+  margin: 0 0 12px;
+  background: #fcfcfc;
+}
+.section-card legend {
+  font-weight: 800;
+  font-size: 14px;
+  padding: 2px 8px;
+  letter-spacing: 1px;
+}
+
+/* ===== コンパクトグリッド ===== */
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.grid-2 .field-row,
+.grid-3 .field-row { margin-bottom: 0; }
+@media (max-width: 640px) {
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+}
+
+/* ===== フォーム操作 ===== */
+.form-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.form-actions .btn { flex: 1 1 auto; }
+
+/* ===== バッジ ===== */
+.type-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  margin-right: 4px;
+  white-space: nowrap;
+}
+.pick-badge {
+  display: inline-block;
+  font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, monospace;
+  font-weight: 800;
+  font-size: 12px;
+  background: var(--ink);
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.rank-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  background: #fff3d6;
+  color: #8a6d00;
+  border: 2px solid var(--ink);
+  padding: 1px 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.tag-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--ok-bg);
+  color: var(--ok);
+  border: 2px solid var(--ok);
+  padding: 1px 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.grade-stars {
+  color: #e6a100;
+  font-weight: 800;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+/* ===== 登録済みポケモン一覧（カード） ===== */
+.search { margin-bottom: 10px; }
+.card-list {
+  max-height: 560px;
+  overflow-y: auto;
+  border: 3px solid var(--ink);
+  border-radius: 3px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #fff;
+}
+.pokemon-card {
+  display: flex;
+  gap: 12px;
+  border: 3px solid var(--ink);
+  border-radius: 3px;
+  padding: 10px;
+  background: #fff;
+  box-shadow: 2px 2px 0 rgba(24, 24, 24, 0.15);
+}
+.thumb-box {
+  width: 96px;
+  height: 96px;
+  flex: 0 0 96px;
+  border: 3px solid var(--ink);
+  border-radius: 3px;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.thumb-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.thumb-placeholder {
+  color: #aaa;
+  font-size: 11px;
+  text-align: center;
+  padding: 4px;
+}
+.card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.card-name { font-weight: 800; }
+.card-name-en { color: #666; font-size: 12px; }
+.card-badges { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.card-stats {
+  font-size: 12px;
+  color: #333;
+  font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, monospace;
+}
+.card-move { font-size: 13px; color: #333; }
+.card-actions { display: flex; gap: 8px; margin-top: 2px; }
+.empty-list {
+  text-align: center;
+  color: #999;
+  font-style: italic;
+  padding: 18px;
+}
+
+/* ===== 前後画像（セクション⑤） ===== */
+.sprite-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-top: 10px;
+}
+@media (max-width: 480px) {
+  .sprite-grid { grid-template-columns: 1fr; }
+}
+.side-box {
+  border: 3px dashed #b9b9b9;
+  border-radius: 3px;
+  padding: 10px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+}
+.side-label { font-weight: 800; font-size: 13px; }
+.side-preview-box {
+  width: 96px;
+  height: 96px;
+  border: 3px solid var(--ink);
+  border-radius: 3px;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.side-preview-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: none;
+}
+.side-placeholder {
+  color: #aaa;
+  font-size: 11px;
+  text-align: center;
+  padding: 4px;
+}
+.side-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  align-items: stretch;
+}
