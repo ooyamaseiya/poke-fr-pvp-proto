@@ -3,6 +3,10 @@
     "cobalion": {
       "type1": "はがね",
       "type2": "かくとう"
+    },
+    "abomasnow": {
+      "type1": "くさ",
+      "type2": "こおり"
     }
   },
   "moves": {
@@ -10,6 +14,16 @@
       "moveType": "はがね",
       "moveCategory": "物理",
       "movePower": 80
+    },
+    "ice-beam": {
+      "moveType": "こおり",
+      "moveCategory": "特殊",
+      "movePower": 90
+    },
+    "blizzard": {
+      "moveType": "こおり",
+      "moveCategory": "特殊",
+      "movePower": 110
     }
   }
 }

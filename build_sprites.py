@@ -23,16 +23,16 @@ build_sprites.py
   python3 build_sprites.py          # 全画像をバッチ処理し manifest.json を生成
 """
 
+import argparse
+import json
 import os
 import re
 import sys
-import json
-import argparse
 
 import numpy as np
+import rembg
 from PIL import Image
 from scipy import ndimage
-import rembg
 
 # ----------------------------- 定数 -----------------------------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))

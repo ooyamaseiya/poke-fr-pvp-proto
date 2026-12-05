@@ -353,6 +353,14 @@
   box-shadow: 1px 1px 0 rgba(24, 24, 24, 0.4);
 }
 
+/* タイプアイコン並び（カード内：名前の上） */
+.battle-types {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
 /* コンパクトなステータス枠（名前・HPバー） */
 .battle-status {
   width: 100%;

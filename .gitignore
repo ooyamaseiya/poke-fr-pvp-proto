@@ -21,3 +21,4 @@ generated.xml
 *.key
 *.p12
 *.pfx
+node_modules

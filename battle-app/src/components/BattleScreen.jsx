@@ -24,6 +24,7 @@ import {
 import AttackEffectOverlay from "./AttackEffectOverlay.jsx";
 import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
+import TypeBadge from "./TypeBadge.jsx";
 import ResultModal from "./ResultModal.jsx";
 import SpecialCutInOverlay from "./SpecialCutInOverlay.jsx";
 
@@ -1112,6 +1113,12 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
                 data-move-category={animState.moveCategory || "物理"}
               >
                 <div className="battle-status">
+                  {(p.type1 || p.type || p.type2) && (
+                    <div className="battle-types">
+                      {(p.type1 || p.type) && <TypeBadge type={p.type1 || p.type} showLabel={false} size="sm" />}
+                      {p.type2 && <TypeBadge type={p.type2} showLabel={false} size="sm" />}
+                    </div>
+                  )}
                   <span className="battle-name">{p.name}</span>
                   <div className="hp-bar">
                     <div
@@ -1241,6 +1248,12 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
                   )}
                 </div>
                 <div className="battle-status">
+                  {(p.type1 || p.type || p.type2) && (
+                    <div className="battle-types">
+                      {(p.type1 || p.type) && <TypeBadge type={p.type1 || p.type} showLabel={false} size="sm" />}
+                      {p.type2 && <TypeBadge type={p.type2} showLabel={false} size="sm" />}
+                    </div>
+                  )}
                   <span className="battle-name">{p.name}</span>
                   <div className="hp-bar">
                     <div
@@ -1296,9 +1309,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
                 <span className="battle-confirm-move">
                   わざ: {pendingPokemon.moveName || "たいあたり"}
                 </span>
-                <span className="battle-confirm-type">
-                  [{pendingPokemon.moveType || "ノーマル"}]
-                </span>
+                <TypeBadge
+                  type={pendingPokemon.moveType || "ノーマル"}
+                  showLabel={true}
+                  size="sm"
+                />
                 <span className="battle-confirm-spd">
                   すばやさ: {pendingPokemon.spd}
                 </span>

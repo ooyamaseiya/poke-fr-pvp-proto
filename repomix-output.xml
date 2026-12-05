@@ -2910,90 +2910,6 @@ export default function AttackEffectOverlay({ animState }) {
 }
 </file>
 
-<file path="battle-app/src/components/BenchSelectModal.jsx">
-import "./BenchSelectModal.css";
-
-// 控え選択モーダル（Step 2-4a-1：独立UIコンポーネント）
-// 見たみのみ：受け取った benchPokemons を金銀風に表示し、
-// タップされた控えポケモンの配列インデックスを onSelect に通知するだけ。
-// 状態更新・戦闘不能判定・目隠し画面との連携は親コンポーネントの責任。
-export default function BenchSelectModal({
-  isOpen,
-  playerLabel,
-  benchPokemons,
-  onSelect,
-}) {
-  if (!isOpen) return null;
-
-  // 控えは最大3体表示
-  const bench = Array.isArray(benchPokemons)
-    ? benchPokemons.slice(0, 3)
-    : [];
-
-  return (
-    <div className="bench-select-modal">
-      <div className="bench-select-modal-window">
-        <header
-          className={`bench-select-modal-header bench-select-modal-header-${
-            (playerLabel || "").toLowerCase()
-          }`}
-        >
-          <h1 className="bench-select-modal-title">
-            {playerLabel} の こうたい
-          </h1>
-          <p className="bench-select-modal-sub">
-            つぎに だす ポケモンを えらんでね！
-          </p>
-        </header>
-
-        {bench.length > 0 ? (
-          <div className="bench-select-modal-list">
-            {bench.map((pokemon, index) => (
-              <button
-                key={`${pokemon.id}-${index}`}
-                type="button"
-                className="bench-select-modal-row"
-                onClick={() => onSelect?.(index)}
-                aria-label={`${pokemon.name} を選択`}
-              >
-                <img
-                  className="bench-select-modal-sprite"
-                  src={pokemon.sprites?.front}
-                  alt={pokemon.name}
-                />
-                <span className="bench-select-modal-info">
-                  <span className="bench-select-modal-name">
-                    {pokemon.name}
-                  </span>
-                  <span className="bench-select-modal-move">
-                    {pokemon.moveName}
-                  </span>
-                </span>
-                <span className="bench-select-modal-stats">
-                  <span className="bench-select-modal-hp">
-                    HP {pokemon.maxHp}
-                  </span>
-                  <span
-                    className="bench-select-modal-speed"
-                    aria-label={`すばやさ${pokemon.spd}段階`}
-                  >
-                    {"▲".repeat(pokemon.spd)}
-                  </span>
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="bench-select-modal-empty">
-            ひかえの ポケモンが いません
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-</file>
-
 <file path="battle-app/src/components/HandoverScreen.jsx">
 import { useEffect } from "react";
 
@@ -3186,95 +3102,6 @@ export default function HandoverScreen({ onContinue }) {
 .result-modal-button-sub {
   background: #fff;
   color: #181818;
-}
-</file>
-
-<file path="battle-app/src/components/ResultModal.jsx">
-import "./ResultModal.css";
-
-// リザルト画面モーダル（Step 2-4b-1：独立UIコンポーネント）
-// 見たみのみ：受け取った勝敗とスコアを金銀風に表示し、
-// ボタン押下で onRematch / onReturnTitle を呼ぶだけ。
-// 勝敗判定・KO数・残りHPの集計・バトル状態更新は親コンポーネントの責任。
-export default function ResultModal({
-  isOpen,
-  winner,
-  reason,
-  p1Ko,
-  p2Ko,
-  p1RemainingHp,
-  p2RemainingHp,
-  onRematch,
-  onReturnTitle,
-}) {
-  if (!isOpen) return null;
-
-  const winnerKey = winner || "DRAW";
-  const titleText =
-    winnerKey === "P1"
-      ? "P1 の かち！"
-      : winnerKey === "P2"
-        ? "P2 の かち！"
-        : "ひきわけ！";
-
-  return (
-    <div className="result-modal">
-      <div className="result-modal-window">
-        <header
-          className={`result-modal-header result-modal-header-${winnerKey.toLowerCase()}`}
-        >
-          <h1 className="result-modal-title">{titleText}</h1>
-          {reason ? (
-            <p className="result-modal-reason">{reason}</p>
-          ) : null}
-        </header>
-
-        <div className="result-modal-score">
-          <div className="result-modal-score-row">
-            <span className="result-modal-score-label">たおした かず</span>
-            <span className="result-modal-score-values">
-              <span className="result-modal-score-value result-modal-score-value-p1">
-                P1 {p1Ko}たい
-              </span>
-              <span className="result-modal-score-vs">vs</span>
-              <span className="result-modal-score-value result-modal-score-value-p2">
-                {p2Ko}たい P2
-              </span>
-            </span>
-          </div>
-          <div className="result-modal-score-row">
-            <span className="result-modal-score-label">のこりHP ごうけい</span>
-            <span className="result-modal-score-values">
-              <span className="result-modal-score-value result-modal-score-value-p1">
-                P1 {p1RemainingHp}
-              </span>
-              <span className="result-modal-score-vs">vs</span>
-              <span className="result-modal-score-value result-modal-score-value-p2">
-                {p2RemainingHp} P2
-              </span>
-            </span>
-          </div>
-        </div>
-
-        <div className="result-modal-actions">
-          <button
-            type="button"
-            className="result-modal-button result-modal-button-main"
-            onClick={() => onRematch?.()}
-          >
-            おなじ チームで もういちど
-          </button>
-          <button
-            type="button"
-            className="result-modal-button result-modal-button-sub"
-            onClick={() => onReturnTitle?.()}
-          >
-            タイトルへ もどる
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 }
 </file>
 
@@ -3567,24 +3394,6 @@ export default function SpecialCutInOverlay({ animState }) {
 }
 </file>
 
-<file path="battle-app/src/components/TitleScreen.jsx">
-export default function TitleScreen({ onStart }) {
-  return (
-    <div className="window">
-      <div className="window-title">POKE BATTLE</div>
-      <p className="window-subtitle">
-        2人で1つのスマホ、
-        <br />
-        1戦！
-      </p>
-      <button className="btn btn-primary" onClick={onStart}>
-        バトル スタート
-      </button>
-    </div>
-  );
-}
-</file>
-
 <file path="battle-app/src/utils/battleBgm.js">
 // ===== Step BGM-1: フェーズ別 BGM 再生モジュール（HTMLAudioElement）=====
 // 著作権フリーの .mp3 / .wav ファイルを public/bgm/ に配置するだけで、
@@ -3805,273 +3614,6 @@ export function stopBgm() {
 // アンマウント時等のクリーンアップ用（stopBgm と同じ処理）
 export function cleanupBgm() {
   teardownAudio();
-}
-</file>
-
-<file path="battle-app/src/utils/battleSfx.js">
-// ===== Step UI-4: 金銀風 8bit 効果音モジュール（Web Audio API）=====
-// 外部音声ファイル（.mp3 / .wav）不使用：矩形波・三角波・ホワイトノイズのみで生成。
-//
-// ブラウザの自動再生ポリシー（Autoplay Policy）対策：
-//   - AudioContext は遅延生成（初回再生呼び出し時）
-//   - state === 'suspended' なら resume() を試みる
-//   - 非対応環境・例外時は null を返し、静かに無視する（絶対にアプリをクラッシュさせない）
-//
-// 音量は MASTER_GAIN（0.12〜0.18）で控えめに抑え、各音の終わりに
-// exponentialRampToValueAtTime の短いエンベロープをかけてプチノイズを防止する。
-
-// ---- ① AudioContext 管理とミュート制御 ----
-
-let audioCtx = null;
-
-// ミュート状態（初期値 false。localStorage に保存・復元してもよい）
-let isMuted = false;
-
-// 初期化時に localStorage からの復元を試みる（非対応環境は無視）
-try {
-  const saved = window.localStorage.getItem("sfxMuted");
-  if (saved === "1" || saved === "true") isMuted = true;
-} catch (e) {
-  // localStorage 非対応（Privateモード等）は無視
-}
-
-// AudioContext を遅延生成。未作成なら生成、suspended なら resume()。
-// 非対応環境・例外時は null を返して静かに無視する。
-function getAudioContext() {
-  try {
-    if (!audioCtx) {
-      const Ctor = window.AudioContext || window.webkitAudioContext;
-      if (!Ctor) return null;
-      audioCtx = new Ctor();
-    }
-    if (audioCtx.state === "suspended") {
-      // resume は Promise だが失敗しても問題ない（catch で無視）
-      Promise.resolve(audioCtx.resume()).catch(() => {});
-    }
-    if (audioCtx.state === "closed") return null;
-    return audioCtx;
-  } catch (e) {
-    audioCtx = null;
-    return null;
-  }
-}
-
-// ミュート状態の setter / getter
-export function setSfxMuted(muted) {
-  isMuted = !!muted;
-  try {
-    window.localStorage.setItem("sfxMuted", isMuted ? "1" : "0");
-  } catch (e) {
-    // localStorage 非対応は無視
-  }
-}
-
-export function getSfxMuted() {
-  return isMuted;
-}
-
-// ---- ② 音響ヘルパー（すべて音量控えめ・クリッピング防止）----
-
-// マスターゲイン（控えめ：0.15）
-const MASTER_GAIN = 0.15;
-
-// ホワイトノイズバッファ（サンプルレートごとに 1 回だけキャッシュ）
-let noiseBuffer = null;
-function getNoiseBuffer(ctx) {
-  if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) return noiseBuffer;
-  const length = Math.max(1, Math.floor(ctx.sampleRate * 0.3));
-  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
-  noiseBuffer = buffer;
-  return buffer;
-}
-
-// オシレーター1本を鳴らす（エンベロープ付き：プチノイズ防止）
-// type: 'square' | 'triangle' 等 / from・to: 周波数 / start: 開始オフセット(sec)
-// duration: 長さ(sec) / gain: 相対音量（0〜1）
-function playTone(ctx, { type, from, to, start, duration, gain = 1 }) {
-  const osc = ctx.createOscillator();
-  const g = ctx.createGain();
-  osc.type = type;
-  const t0 = ctx.currentTime + start;
-  const t1 = t0 + duration;
-  osc.frequency.setValueAtTime(Math.max(1, from), t0);
-  if (to !== from) {
-    osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), t1);
-  }
-  g.gain.setValueAtTime(Math.max(0.0001, gain * MASTER_GAIN), t0);
-  g.gain.exponentialRampToValueAtTime(0.0001, t1);
-  osc.connect(g).connect(ctx.destination);
-  osc.start(t0);
-  osc.stop(t1);
-}
-
-// ホワイトノイズを鳴らす（エンベロープ付き）
-// lowpass: 低域フィルタ周波数（Hz、指定時だけ適用）
-function playNoise(ctx, { start = 0, duration, gain = 0.5, lowpass = null }) {
-  const src = ctx.createBufferSource();
-  src.buffer = getNoiseBuffer(ctx);
-  const g = ctx.createGain();
-  const t0 = ctx.currentTime + start;
-  const t1 = t0 + duration;
-  g.gain.setValueAtTime(Math.max(0.0001, gain * MASTER_GAIN), t0);
-  g.gain.exponentialRampToValueAtTime(0.0001, t1);
-  let node = src;
-  if (lowpass) {
-    const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = lowpass;
-    src.connect(filter);
-    node = filter;
-  }
-  node.connect(g).connect(ctx.destination);
-  src.start(t0);
-  src.stop(t1);
-}
-
-// 内部共通ガード：ミュート中・非対応環境は無視、例外はすべて吞んでクラッシュさせない
-function withCtx(fn) {
-  if (isMuted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-  try {
-    fn(ctx);
-  } catch (e) {
-    // 例外は無視（アプリをクラッシュさせない）
-  }
-}
-
-// ---- ③ 6 種類の 8bit 効果音 ----
-
-// 1) playCutInSfx()（特殊技カットイン）
-// 矩形波の低音から高音へ駆け上がるアルペジオ（C5 → E5 → G5 → C6、約350ms）
-// ＋ 短いノイズフラッシュ。
-export function playCutInSfx() {
-  withCtx((ctx) => {
-    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
-    const step = 0.09; // 約350ms / 4
-    notes.forEach((freq, i) => {
-      playTone(ctx, {
-        type: "square",
-        from: freq,
-        to: freq,
-        start: i * step,
-        duration: 0.12,
-        gain: 0.9,
-      });
-    });
-    playNoise(ctx, { start: 0, duration: 0.18, gain: 0.5, lowpass: 3000 });
-  });
-}
-
-// 2) playAttackSfx(moveCategory)（攻撃発動・effect フェーズ開始時）
-// 特殊：矩形波の周波数スイープ（880→320Hz、180ms）ビーム・波動感
-// 物理（その他）：短いホワイトノイズ＋低め矩形波（260→110Hz、140ms）打撃・斬撃感
-// 変化：三角波の上昇音（440→660→880Hz、220ms）
-export function playAttackSfx(moveCategory) {
-  withCtx((ctx) => {
-    if (moveCategory === "特殊") {
-      playTone(ctx, {
-        type: "square",
-        from: 880,
-        to: 320,
-        start: 0,
-        duration: 0.18,
-        gain: 1,
-      });
-    } else if (moveCategory === "変化") {
-      playTone(ctx, {
-        type: "triangle",
-        from: 440,
-        to: 660,
-        start: 0,
-        duration: 0.11,
-        gain: 0.9,
-      });
-      playTone(ctx, {
-        type: "triangle",
-        from: 660,
-        to: 880,
-        start: 0.11,
-        duration: 0.11,
-        gain: 0.9,
-      });
-    } else {
-      // 物理（または未指定）
-      playNoise(ctx, { start: 0, duration: 0.1, gain: 0.6, lowpass: 1500 });
-      playTone(ctx, {
-        type: "square",
-        from: 260,
-        to: 110,
-        start: 0,
-        duration: 0.14,
-        gain: 1,
-      });
-    }
-  });
-}
-
-// 3) playHitSfx(effectiveness)（被弾・hit フェーズ開始時）
-// こうかばつぐん（>1）：強めのノイズ＋矩形波の鋭い2連ヒット音（260ms）
-// 通常（===1）：短いノイズ＋中音矩形波の「バシッ！」音（140ms）
-// いまひとつ（<1）：鈍く低い三角波（180→120Hz、130ms）
-export function playHitSfx(effectiveness) {
-  withCtx((ctx) => {
-    if (effectiveness > 1) {
-      playNoise(ctx, { start: 0, duration: 0.12, gain: 0.8, lowpass: 2500 });
-      playTone(ctx, {
-        type: "square",
-        from: 600,
-        to: 300,
-        start: 0,
-        duration: 0.12,
-        gain: 1,
-      });
-      playTone(ctx, {
-        type: "square",
-        from: 500,
-        to: 250,
-        start: 0.13,
-        duration: 0.13,
-        gain: 1,
-      });
-    } else if (effectiveness < 1) {
-      playTone(ctx, {
-        type: "triangle",
-        from: 180,
-        to: 120,
-        start: 0,
-        duration: 0.13,
-        gain: 0.8,
-      });
-    } else {
-      playNoise(ctx, { start: 0, duration: 0.08, gain: 0.4, lowpass: 2000 });
-      playTone(ctx, {
-        type: "square",
-        from: 330,
-        to: 180,
-        start: 0,
-        duration: 0.14,
-        gain: 0.9,
-      });
-    }
-  });
-}
-
-// 4) playFaintSfx()（ひんし時）
-// 矩形波の下降スライド（440→110Hz、380ms）でレトロなダウン音。
-export function playFaintSfx() {
-  withCtx((ctx) => {
-    playTone(ctx, {
-      type: "square",
-      from: 440,
-      to: 110,
-      start: 0,
-      duration: 0.38,
-      gain: 0.9,
-    });
-  });
 }
 </file>
 
@@ -5543,54 +5085,6 @@ paths = [
 # regexes = [
 #   '''EXAMPLE_DUMMY_TOKEN_[A-Z0-9]+''',
 # ]
-</file>
-
-<file path=".repomixignore">
-*.png
-*.jpeg
-*.jpg
-*.wasm
-*.onnx
-*.mp3
-*.wav
-*.sqlite
-battle-app/dist/**
-instructions/
-human_todos
-README.md
-</file>
-
-<file path="repomix-instruction.md">
-# 動作モード：リポジトリ更新用 XML 出力エンジン
-
-あなたはリポジトリのファイルを一括生成・更新するためのコード生成エンジンです。
-ユーザーからの指示に対し、自然言語の解説や挨拶は出力せず、変更・新規作成が必要なファイルのみを以下のXMLフォーマットで出力してください。
-
-## 出力フォーマット仕様
-
-回答は必ず以下のコードブロック記法で出力してください（前後に挨拶や解説は一切出力しないこと）。
-
-```xml
-<files>
-  <file path="path/to/file.ext">
-// 変更後、または新規作成するファイルの完全なコード
-  </file>
-</files>
-```
-
-## 遵守ルール
-
-1. **純粋なデータ出力**:
-   - ` ```xml ` の手前や ` ``` ` の後ろに、前置き・挨拶・変更理由・まとめなどの自然言語テキストを一切出力しないでください。
-2. **対象ファイルの最小化**:
-   - 修正が必要なファイル、または新規作成するファイルのみを `<file>` タグに含めてください。
-   - 変更のない既存ファイルは含めないでください。
-3. **コード省略の禁止**:
-   - ファイル内のコードは一部省略（`// ... existing code ...` や `# 変更なし` など）をせず、先頭から末尾まで完全なコードを出力してください。
-4. **XMLエスケープ不要**:
-   - `<file>` タグ内のコードは、一般的なソースコードとしてそのまま記述してください（HTMLエスケープ等は不要です）。
-5. **解説が必要な場合**:
-   - もし説明やコメントが必要な場合は、XMLの外に書くのではなく、各ソースコード内のコメント文として記述してください。
 </file>
 
 <file path="repomix.config.json">
@@ -8348,6 +7842,91 @@ export function rematch(code, player) {
 }
 </file>
 
+<file path="battle-app/src/components/BenchSelectModal.jsx">
+import "./BenchSelectModal.css";
+
+// 控え選択モーダル（Step 2-4a-1：独立UIコンポーネント）
+// 見たみのみ：受け取った benchPokemons を金銀風に表示し、
+// タップされた控えポケモンの配列インデックスを onSelect に通知するだけ。
+// 状態更新・戦闘不能判定・目隠し画面との連携は親コンポーネントの責任。
+export default function BenchSelectModal({
+  isOpen,
+  playerLabel,
+  benchPokemons,
+  onSelect,
+}) {
+  if (!isOpen) return null;
+
+  // 控えは最大3体表示
+  const bench = Array.isArray(benchPokemons)
+    ? benchPokemons.slice(0, 3)
+    : [];
+
+  return (
+    <div className="bench-select-modal">
+      <div className="bench-select-modal-window">
+        <header
+          className={`bench-select-modal-header bench-select-modal-header-${
+            (playerLabel || "").toLowerCase()
+          }`}
+        >
+          <h1 className="bench-select-modal-title">
+            {playerLabel} の こうたい
+          </h1>
+          <p className="bench-select-modal-sub">
+            つぎに だす ポケモンを えらんでね！
+          </p>
+        </header>
+
+        {bench.length > 0 ? (
+          <div className="bench-select-modal-list">
+            {bench.map((pokemon, index) => (
+              <button
+                key={`${pokemon.id}-${index}`}
+                type="button"
+                className="bench-select-modal-row"
+                data-sfx="select"
+                onClick={() => onSelect?.(index)}
+                aria-label={`${pokemon.name} を選択`}
+              >
+                <img
+                  className="bench-select-modal-sprite"
+                  src={pokemon.sprites?.front}
+                  alt={pokemon.name}
+                />
+                <span className="bench-select-modal-info">
+                  <span className="bench-select-modal-name">
+                    {pokemon.name}
+                  </span>
+                  <span className="bench-select-modal-move">
+                    {pokemon.moveName}
+                  </span>
+                </span>
+                <span className="bench-select-modal-stats">
+                  <span className="bench-select-modal-hp">
+                    HP {pokemon.maxHp}
+                  </span>
+                  <span
+                    className="bench-select-modal-speed"
+                    aria-label={`すばやさ${pokemon.spd}段階`}
+                  >
+                    {"▲".repeat(pokemon.spd)}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="bench-select-modal-empty">
+            ひかえの ポケモンが いません
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+</file>
+
 <file path="battle-app/src/components/CameraScanModal.css">
 /* ===== カメラ撮影モーダル（Step B-1）===== */
 /* 金銀風：DotGothic16 / #F8F8F8背景＋太め黒枠＋二重枠 / スマホ縦画面 */
@@ -8770,6 +8349,440 @@ export function rematch(code, player) {
 }
 </file>
 
+<file path="battle-app/src/components/ResultModal.jsx">
+import "./ResultModal.css";
+
+// リザルト画面モーダル（Step 2-4b-1：独立UIコンポーネント）
+// 見たみのみ：受け取った勝敗とスコアを金銀風に表示し、
+// ボタン押下で onRematch / onReturnTitle を呼ぶだけ。
+// 勝敗判定・KO数・残りHPの集計・バトル状態更新は親コンポーネントの責任。
+export default function ResultModal({
+  isOpen,
+  winner,
+  reason,
+  p1Ko,
+  p2Ko,
+  p1RemainingHp,
+  p2RemainingHp,
+  onRematch,
+  onReturnTitle,
+}) {
+  if (!isOpen) return null;
+
+  const winnerKey = winner || "DRAW";
+  const titleText =
+    winnerKey === "P1"
+      ? "P1 の かち！"
+      : winnerKey === "P2"
+        ? "P2 の かち！"
+        : "ひきわけ！";
+
+  return (
+    <div className="result-modal">
+      <div className="result-modal-window">
+        <header
+          className={`result-modal-header result-modal-header-${winnerKey.toLowerCase()}`}
+        >
+          <h1 className="result-modal-title">{titleText}</h1>
+          {reason ? (
+            <p className="result-modal-reason">{reason}</p>
+          ) : null}
+        </header>
+
+        <div className="result-modal-score">
+          <div className="result-modal-score-row">
+            <span className="result-modal-score-label">たおした かず</span>
+            <span className="result-modal-score-values">
+              <span className="result-modal-score-value result-modal-score-value-p1">
+                P1 {p1Ko}たい
+              </span>
+              <span className="result-modal-score-vs">vs</span>
+              <span className="result-modal-score-value result-modal-score-value-p2">
+                {p2Ko}たい P2
+              </span>
+            </span>
+          </div>
+          <div className="result-modal-score-row">
+            <span className="result-modal-score-label">のこりHP ごうけい</span>
+            <span className="result-modal-score-values">
+              <span className="result-modal-score-value result-modal-score-value-p1">
+                P1 {p1RemainingHp}
+              </span>
+              <span className="result-modal-score-vs">vs</span>
+              <span className="result-modal-score-value result-modal-score-value-p2">
+                {p2RemainingHp} P2
+              </span>
+            </span>
+          </div>
+        </div>
+
+        <div className="result-modal-actions">
+          <button
+            type="button"
+            className="result-modal-button result-modal-button-main"
+            data-sfx="confirm"
+            onClick={() => onRematch?.()}
+          >
+            おなじ チームで もういちど
+          </button>
+          <button
+            type="button"
+            className="result-modal-button result-modal-button-sub"
+            data-sfx="cancel"
+            onClick={() => onReturnTitle?.()}
+          >
+            タイトルへ もどる
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+</file>
+
+<file path="battle-app/src/components/TitleScreen.jsx">
+export default function TitleScreen({ onStart }) {
+  return (
+    <div className="window">
+      <div className="window-title">POKE BATTLE</div>
+      <p className="window-subtitle">
+        2人で1つのスマホ、
+        <br />
+        1戦！
+      </p>
+      <button className="btn btn-primary" data-sfx="confirm" onClick={onStart}>
+        バトル スタート
+      </button>
+    </div>
+  );
+}
+</file>
+
+<file path="battle-app/src/utils/battleSfx.js">
+// ===== Step UI-4: 金銀風 8bit 効果音モジュール（Web Audio API）=====
+// 外部音声ファイル（.mp3 / .wav）不使用：矩形波・三角波・ホワイトノイズのみで生成。
+//
+// ブラウザの自動再生ポリシー（Autoplay Policy）対策：
+//   - AudioContext は遅延生成（初回再生呼び出し時）
+//   - state === 'suspended' なら resume() を試みる
+//   - 非対応環境・例外時は null を返し、静かに無視する（絶対にアプリをクラッシュさせない）
+//
+// 音量は MASTER_GAIN（0.12〜0.18）で控えめに抑え、各音の終わりに
+// exponentialRampToValueAtTime の短いエンベロープをかけてプチノイズを防止する。
+
+// ---- ① AudioContext 管理とミュート制御 ----
+
+let audioCtx = null;
+
+// ミュート状態（初期値 false。localStorage に保存・復元してもよい）
+let isMuted = false;
+
+// 初期化時に localStorage からの復元を試みる（非対応環境は無視）
+try {
+  const saved = window.localStorage.getItem("sfxMuted");
+  if (saved === "1" || saved === "true") isMuted = true;
+} catch (e) {
+  // localStorage 非対応（Privateモード等）は無視
+}
+
+// AudioContext を遅延生成。未作成なら生成、suspended なら resume()。
+// 非対応環境・例外時は null を返して静かに無視する。
+function getAudioContext() {
+  try {
+    if (!audioCtx) {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return null;
+      audioCtx = new Ctor();
+    }
+    if (audioCtx.state === "suspended") {
+      // resume は Promise だが失敗しても問題ない（catch で無視）
+      Promise.resolve(audioCtx.resume()).catch(() => {});
+    }
+    if (audioCtx.state === "closed") return null;
+    return audioCtx;
+  } catch (e) {
+    audioCtx = null;
+    return null;
+  }
+}
+
+// ミュート状態の setter / getter
+export function setSfxMuted(muted) {
+  isMuted = !!muted;
+  try {
+    window.localStorage.setItem("sfxMuted", isMuted ? "1" : "0");
+  } catch (e) {
+    // localStorage 非対応は無視
+  }
+}
+
+export function getSfxMuted() {
+  return isMuted;
+}
+
+// ---- ② 音響ヘルパー（すべて音量控えめ・クリッピング防止）----
+
+// マスターゲイン（控えめ：0.15）
+const MASTER_GAIN = 0.15;
+
+// ホワイトノイズバッファ（サンプルレートごとに 1 回だけキャッシュ）
+let noiseBuffer = null;
+function getNoiseBuffer(ctx) {
+  if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) return noiseBuffer;
+  const length = Math.max(1, Math.floor(ctx.sampleRate * 0.3));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+  noiseBuffer = buffer;
+  return buffer;
+}
+
+// オシレーター1本を鳴らす（エンベロープ付き：プチノイズ防止）
+// type: 'square' | 'triangle' 等 / from・to: 周波数 / start: 開始オフセット(sec)
+// duration: 長さ(sec) / gain: 相対音量（0〜1）
+function playTone(ctx, { type, from, to, start, duration, gain = 1 }) {
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = type;
+  const t0 = ctx.currentTime + start;
+  const t1 = t0 + duration;
+  osc.frequency.setValueAtTime(Math.max(1, from), t0);
+  if (to !== from) {
+    osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), t1);
+  }
+  g.gain.setValueAtTime(Math.max(0.0001, gain * MASTER_GAIN), t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t1);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(t0);
+  osc.stop(t1);
+}
+
+// ホワイトノイズを鳴らす（エンベロープ付き）
+// lowpass: 低域フィルタ周波数（Hz、指定時だけ適用）
+function playNoise(ctx, { start = 0, duration, gain = 0.5, lowpass = null }) {
+  const src = ctx.createBufferSource();
+  src.buffer = getNoiseBuffer(ctx);
+  const g = ctx.createGain();
+  const t0 = ctx.currentTime + start;
+  const t1 = t0 + duration;
+  g.gain.setValueAtTime(Math.max(0.0001, gain * MASTER_GAIN), t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t1);
+  let node = src;
+  if (lowpass) {
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = lowpass;
+    src.connect(filter);
+    node = filter;
+  }
+  node.connect(g).connect(ctx.destination);
+  src.start(t0);
+  src.stop(t1);
+}
+
+// 内部共通ガード：ミュート中・非対応環境は無視、例外はすべて吞んでクラッシュさせない
+function withCtx(fn) {
+  if (isMuted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    fn(ctx);
+  } catch (e) {
+    // 例外は無視（アプリをクラッシュさせない）
+  }
+}
+
+// ---- ③ 6 種類の 8bit 効果音 ----
+
+// 1) playCutInSfx()（特殊技カットイン）
+// 矩形波の低音から高音へ駆け上がるアルペジオ（C5 → E5 → G5 → C6、約350ms）
+// ＋ 短いノイズフラッシュ。
+export function playCutInSfx() {
+  withCtx((ctx) => {
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
+    const step = 0.09; // 約350ms / 4
+    notes.forEach((freq, i) => {
+      playTone(ctx, {
+        type: "square",
+        from: freq,
+        to: freq,
+        start: i * step,
+        duration: 0.12,
+        gain: 0.9,
+      });
+    });
+    playNoise(ctx, { start: 0, duration: 0.18, gain: 0.5, lowpass: 3000 });
+  });
+}
+
+// 2) playAttackSfx(moveCategory)（攻撃発動・effect フェーズ開始時）
+// 特殊：矩形波の周波数スイープ（880→320Hz、180ms）ビーム・波動感
+// 物理（その他）：短いホワイトノイズ＋低め矩形波（260→110Hz、140ms）打撃・斬撃感
+// 変化：三角波の上昇音（440→660→880Hz、220ms）
+export function playAttackSfx(moveCategory) {
+  withCtx((ctx) => {
+    if (moveCategory === "特殊") {
+      playTone(ctx, {
+        type: "square",
+        from: 880,
+        to: 320,
+        start: 0,
+        duration: 0.18,
+        gain: 1,
+      });
+    } else if (moveCategory === "変化") {
+      playTone(ctx, {
+        type: "triangle",
+        from: 440,
+        to: 660,
+        start: 0,
+        duration: 0.11,
+        gain: 0.9,
+      });
+      playTone(ctx, {
+        type: "triangle",
+        from: 660,
+        to: 880,
+        start: 0.11,
+        duration: 0.11,
+        gain: 0.9,
+      });
+    } else {
+      // 物理（または未指定）
+      playNoise(ctx, { start: 0, duration: 0.1, gain: 0.6, lowpass: 1500 });
+      playTone(ctx, {
+        type: "square",
+        from: 260,
+        to: 110,
+        start: 0,
+        duration: 0.14,
+        gain: 1,
+      });
+    }
+  });
+}
+
+// 3) playHitSfx(effectiveness)（被弾・hit フェーズ開始時）
+// こうかばつぐん（>1）：強めのノイズ＋矩形波の鋭い2連ヒット音（260ms）
+// 通常（===1）：短いノイズ＋中音矩形波の「バシッ！」音（140ms）
+// いまひとつ（<1）：鈍く低い三角波（180→120Hz、130ms）
+export function playHitSfx(effectiveness) {
+  withCtx((ctx) => {
+    if (effectiveness > 1) {
+      playNoise(ctx, { start: 0, duration: 0.12, gain: 0.8, lowpass: 2500 });
+      playTone(ctx, {
+        type: "square",
+        from: 600,
+        to: 300,
+        start: 0,
+        duration: 0.12,
+        gain: 1,
+      });
+      playTone(ctx, {
+        type: "square",
+        from: 500,
+        to: 250,
+        start: 0.13,
+        duration: 0.13,
+        gain: 1,
+      });
+    } else if (effectiveness < 1) {
+      playTone(ctx, {
+        type: "triangle",
+        from: 180,
+        to: 120,
+        start: 0,
+        duration: 0.13,
+        gain: 0.8,
+      });
+    } else {
+      playNoise(ctx, { start: 0, duration: 0.08, gain: 0.4, lowpass: 2000 });
+      playTone(ctx, {
+        type: "square",
+        from: 330,
+        to: 180,
+        start: 0,
+        duration: 0.14,
+        gain: 0.9,
+      });
+    }
+  });
+}
+
+// 4) playFaintSfx()（ひんし時）
+// 矩形波の下降スライド（440→110Hz、380ms）でレトロなダウン音。
+export function playFaintSfx() {
+  withCtx((ctx) => {
+    playTone(ctx, {
+      type: "square",
+      from: 440,
+      to: 110,
+      start: 0,
+      duration: 0.38,
+      gain: 0.9,
+    });
+  });
+}
+
+// ---- ④ UI 操作SE（ボタンタップ等のフィードバック用） ----
+//
+// バトルSEと違い、音量は絶対値で 0.08〜0.12 程度に抑え、BGM・バトルSEに
+// 邪魔にならないようにする。MASTER_GAIN 乗算は使わない。
+//
+// クリックノイズ（プチッ）防止対策：
+//   - 開始は gain.setValueAtTime(peak, t0)（0 から急上昇させない）
+//   - 終了は exponentialRampToValueAtTime で 0 ではなく 0.001 まで減衰
+//   - その後 osc.stop()（減衰が終わった時刻に停止）
+
+// UI用トーン1本を鳴らす（絶対音量 peakGain：0.08〜0.12 程度）
+// freqDuration: 周波数スイープの長さ（duration より短い場合がある）
+function playUiTone(ctx, { type, from, to, start = 0, duration, freqDuration = duration, peakGain }) {
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = type;
+  const t0 = ctx.currentTime + start;
+  const t1 = t0 + duration;
+  const tFreq = t0 + Math.min(freqDuration, duration);
+  osc.frequency.setValueAtTime(Math.max(1, from), t0);
+  if (to !== from) {
+    osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), tFreq);
+  }
+  g.gain.setValueAtTime(Math.max(0.001, peakGain), t0);
+  g.gain.exponentialRampToValueAtTime(0.001, t1);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(t0);
+  osc.stop(t1);
+}
+
+// 5) playUiSfx(type)（ボタン操作SE：Web Audio API のみ・外部ファイル不使用）
+// type: 'click' | 'confirm' | 'cancel' | 'select'
+// withCtx 経由でミュート判定・suspended→resume()・例外時クラッシュ防止を担保。
+export function playUiSfx(type = "click") {
+  withCtx((ctx) => {
+    switch (type) {
+      case "confirm":
+        // 2音構成：880Hz (0.00〜0.05s) → 1320Hz (0.05〜0.14s)
+        playUiTone(ctx, { type: "square", from: 880, to: 880, start: 0, duration: 0.05, peakGain: 0.1 });
+        playUiTone(ctx, { type: "square", from: 1320, to: 1320, start: 0.05, duration: 0.09, peakGain: 0.1 });
+        break;
+      case "cancel":
+        // 三角波の下降：440Hz → 260Hz（0.09s）
+        playUiTone(ctx, { type: "triangle", from: 440, to: 260, start: 0, duration: 0.09, peakGain: 0.1 });
+        break;
+      case "select":
+        // 矩形波の上昇：523Hz → 784Hz（0.05s）、全体 0.07s
+        playUiTone(ctx, { type: "square", from: 523, to: 784, start: 0, duration: 0.07, freqDuration: 0.05, peakGain: 0.08 });
+        break;
+      case "click":
+      default:
+        // 矩形波の上昇：660Hz → 880Hz（0.04s）、全体 0.06s
+        playUiTone(ctx, { type: "square", from: 660, to: 880, start: 0, duration: 0.06, freqDuration: 0.04, peakGain: 0.08 });
+        break;
+    }
+  });
+}
+</file>
+
 <file path="battle-app/src/utils/roomApi.js">
 // ルーム管理 API クライアント（Step Net-2）
 // Step Net-1 の Express API（/api/rooms）と HTTP ポーリング方式で通信する。
@@ -8952,6 +8965,21 @@ MOCK_EXTRACT=false
     }
   ]
 }
+</file>
+
+<file path=".repomixignore">
+*.png
+*.jpeg
+*.jpg
+*.wasm
+*.onnx
+*.mp3
+*.wav
+*.sqlite
+battle-app/dist/**
+instructions/
+human_todos
+README.md
 </file>
 
 <file path="build_sprites.py">
@@ -9241,6 +9269,477 @@ def main():
 
 if __name__ == "__main__":
     main()
+</file>
+
+<file path="repomix-instruction.md">
+# 動作モード：リポジトリ更新用 XML 出力エンジン
+
+あなたはリポジトリのファイルを一括生成・更新するためのコード生成エンジンです。
+ユーザーからの指示に対し、自然言語の解説や挨拶は出力せず、変更・新規作成が必要なファイルのみを以下のXMLフォーマットで出力してください。
+
+## 出力フォーマット仕様
+
+回答は必ず以下のコードブロック記法で出力してください（前後に挨拶や解説は一切出力しないこと）。
+
+```xml
+<files>
+  <file path="path/to/file.ext">
+// 変更後、または新規作成するファイルの完全なコード
+  </file>
+</files>
+```
+
+## 遵守ルール
+
+1. **純粋なデータ出力**:
+   - ` ```xml ` の手前や ` ``` ` の後ろに、前置き・挨拶・変更理由・まとめなどの自然言語テキストを一切出力しないでください。
+2. **対象ファイルの最小化**:
+   - 修正が必要なファイル、または新規作成するファイルのみを `<file>` タグに含めてください。
+   - 変更のない既存ファイルは含めないでください。
+3. **コード省略の禁止**:
+   - ファイル内のコードは一部省略（`// ... existing code ...` や `# 変更なし` など）をせず、先頭から末尾まで完全なコードを出力してください。
+4. **XMLエスケープ不要**:
+   - `<file>` タグ内のコードは、一般的なソースコードとしてそのまま記述してください（HTMLエスケープ等は不要です）。
+5. **解説が必要な場合**:
+   - もし説明やコメントが必要な場合は、XMLの外に書くのではなく、各ソースコード内のコメント文として記述してください。
+
+## 補足情報
+
+1. これはポケモンフレンダのピックを使ったpvpゲームのコードベースです。
+2. Opencode + Qwen3.8 27bを使ってエージェントコーディングしています。指示書の生成を指示された場合は、このレベルのモデルでも開発できる指示書を生成してください。
+</file>
+
+<file path="battle-app/src/data/pokemonMaster.js">
+// マスターデータ（テスト用）
+// 既存アセットが 0383(グラードン) / 0483(ディアルガ) のみのため、
+// 指示通り両者の画像を流用して最低6〜10体分のテストデータを用意する。
+// 将来、実際のポケモンデータが揃ったらこちらを差し替える。
+
+export const POKEMON_MASTER = [
+  {
+    id: "0383",
+    name: "グラードン",
+    type: "じめん",
+    maxHp: 180,
+    atk: 110,
+    def: 95,
+    spd: 3, // すばやすさ段階（1〜5：フレンダの矢印数）
+    moveName: "だんがいのつるぎ",
+    sprites: {
+      front: "/assets/0383_front.png",
+      back: "/assets/0383_back.png",
+    },
+  },
+  {
+    id: "0483",
+    name: "ディアルガ",
+    type: "ひんしゅう",
+    maxHp: 180,
+    atk: 110,
+    def: 100,
+    spd: 5,
+    moveName: "ダイアウール",
+    sprites: {
+      front: "/assets/0483_front.png",
+      back: "/assets/0483_back.png",
+    },
+  },
+  {
+    id: "T001",
+    name: "テストポケモン1",
+    type: "いけい",
+    maxHp: 120,
+    atk: 90,
+    def: 70,
+    spd: 2,
+    moveName: "イワヤブ",
+    sprites: {
+      front: "/assets/0383_front.png",
+      back: "/assets/0383_back.png",
+    },
+  },
+  {
+    id: "T002",
+    name: "テストポケモン2",
+    type: "むす",
+    maxHp: 100,
+    atk: 120,
+    def: 55,
+    spd: 4,
+    moveName: "かまあき",
+    sprites: {
+      front: "/assets/0483_front.png",
+      back: "/assets/0483_back.png",
+    },
+  },
+  {
+    id: "T003",
+    name: "テストポケモン3",
+    type: "ほし",
+    maxHp: 150,
+    atk: 70,
+    def: 100,
+    spd: 1,
+    moveName: "にわあひ",
+    sprites: {
+      front: "/assets/0383_front.png",
+      back: "/assets/0383_back.png",
+    },
+  },
+  {
+    id: "T004",
+    name: "テストポケモン4",
+    type: "いち",
+    maxHp: 80,
+    atk: 130,
+    def: 40,
+    spd: 5,
+    moveName: "ふぶき",
+    sprites: {
+      front: "/assets/0483_front.png",
+      back: "/assets/0483_back.png",
+    },
+  },
+  {
+    id: "T005",
+    name: "テストポケモン5",
+    type: "ぞく",
+    maxHp: 160,
+    atk: 85,
+    def: 110,
+    spd: 2,
+    moveName: "かべおろし",
+    sprites: {
+      front: "/assets/0383_front.png",
+      back: "/assets/0383_back.png",
+    },
+  },
+  {
+    id: "T006",
+    name: "テストポケモン6",
+    type: "かた",
+    maxHp: 90,
+    atk: 100,
+    def: 60,
+    spd: 3,
+    moveName: "でんげきつは",
+    sprites: {
+      front: "/assets/0483_front.png",
+      back: "/assets/0483_back.png",
+    },
+  },
+  {
+    id: "T007",
+    name: "テストポケモン7",
+    type: "ほえん",
+    maxHp: 110,
+    atk: 95,
+    def: 80,
+    spd: 3,
+    moveName: "おはるはな",
+    sprites: {
+      front: "/assets/0383_front.png",
+      back: "/assets/0383_back.png",
+    },
+  },
+  {
+    id: "T008",
+    name: "テストポケモン8",
+    type: "いけい",
+    maxHp: 140,
+    atk: 75,
+    def: 90,
+    spd: 4,
+    moveName: "かまのつな",
+    sprites: {
+      front: "/assets/0483_front.png",
+      back: "/assets/0483_back.png",
+    },
+  },
+];
+
+export const TEAM_SIZE = 6;
+export const LEAD_COUNT = 3;
+</file>
+
+<file path="battle-app/src/main.jsx">
+import React from "react";
+import ReactDOM from "react-dom/client";
+import App from "./App.jsx";
+import "./index.css";
+
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);
+</file>
+
+<file path="battle-app/verify-flow.mjs">
+import { chromium } from "playwright";
+import { spawn } from "node:child_process";
+
+const PORT = 4173;
+const BASE = `http://127.0.0.1:${PORT}`;
+
+// 1. Previewサーバー起動
+const server = spawn("npx", ["vite", "preview", "--port", String(PORT), "--strictPort", "--host", "127.0.0.1"], {
+  cwd: "/workspaces/poke-fr-pvp-proto/battle-app",
+  stdio: "ignore",
+  env: { ...process.env, CI: "1" },
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitForPageUp() {
+  for (let i = 0; i < 30; i++) {
+    try {
+      const res = await fetch(BASE);
+      if (res.ok) return;
+    } catch {}
+    await sleep(500);
+  }
+  throw new Error("Server did not start.");
+}
+
+await waitForPageUp();
+
+const browser = await chromium.launch({
+  executablePath: "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
+  args: ["--no-sandbox", "--disable-dev-shm-usage"],
+});
+
+const errors = [];
+const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+page.on("console", (m) => {
+  if (m.type() === "error") errors.push(`console.error: ${m.text()}`);
+});
+
+let pass = 0;
+let fail = 0;
+function check(name, cond) {
+  if (cond) {
+    pass++;
+    console.log(`PASS: ${name}`);
+  } else {
+    fail++;
+    console.log(`FAIL: ${name}`);
+  }
+}
+
+// -masterデータ（src/data/pokemonMaster.js と同一の順・spd値）
+// index: 0 グラードン(3) / 1 ディアルガ(5) / 2 テストポケモン1(2) / 3 テストポケモン2(4)
+//         4 テストポケモン3(1) / 5 テストポケモン4(5) / 6 テストポケモン5(2) / 7 テストポケモン6(3)
+//         8 テストポケモン7(3) / 9 テストポケモン8(4)
+const MASTER = [
+  { name: "グラードン", spd: 3 },
+  { name: "ディアルガ", spd: 5 },
+  { name: "テストポケモン1", spd: 2 },
+  { name: "テストポケモン2", spd: 4 },
+  { name: "テストポケモン3", spd: 1 },
+  { name: "テストポケモン4", spd: 5 },
+  { name: "テストポケモン5", spd: 2 },
+  { name: "テストポケモン6", spd: 3 },
+  { name: "テストポケモン7", spd: 3 },
+  { name: "テストポケモン8", spd: 4 },
+];
+
+// P1エントリー：指定カード（マスターインデックス順）をタップで追加
+async function playEntryP1(cards) {
+  await page.getByText("バトル スタート").click();
+  await page.waitForSelector("text=プレイヤー1 の選び方");
+  check("ENTRY_P1: 画面遷移", true);
+  check("ENTRY_P1: 6スロット表示", (await page.locator(".slot").count()) === 6);
+  check("ENTRY_P1: ポケモン一覧10体", (await page.locator(".pokemon-card").count()) === 10);
+  check(
+    "ENTRY_P1: けついボタンの初期無効化",
+    (await page.getByText("これで けつい！").isDisabled()) === true
+  );
+  for (const i of cards) {
+    await page.locator(".pokemon-card").nth(i).click();
+  }
+  check("ENTRY_P1: 手動選択で6枠埋まる", (await page.locator(".slot-filled").count()) === 6);
+  await page.screenshot({ path: "/tmp/opencode/shot2_entry_p1.png" });
+  await page.getByText("これで けつい！").click();
+}
+
+// P2エントリー：指定カード（マスターインデックス順）をタップで追加
+async function playEntryP2(cards) {
+  await page.waitForSelector("text=プレイヤー2 の選び方", { timeout: 6000 });
+  check("ENTRY_P2: 中継後自動遷移", true);
+  check("ENTRY_P2: 6スロット表示", (await page.locator(".slot").count()) === 6);
+  for (const i of cards) {
+    await page.locator(".pokemon-card").nth(i).click();
+  }
+  check("ENTRY_P2: 手動選択で6枠埋まる", (await page.locator(".slot-filled").count()) === 6);
+  await page.screenshot({ path: "/tmp/opencode/shot4_entry_p2.png" });
+  await page.getByText("これで けつい！").click();
+}
+
+// バトル選択：P1が先発カード p1i、P2が先発カード p2i を選び、結果フェーズまで進む
+async function playBattleSelect(p1i, p2i) {
+  await page.locator(".battle-command").nth(p1i).click();
+  await page.waitForSelector(".battle-handover");
+  await page.locator(".battle-handover-btn").click();
+  await page.waitForSelector("text=P2の ターン！");
+  await page.locator(".battle-command").nth(p2i).click();
+  await page.waitForSelector("text=もういちど えらぶ（リセット）");
+}
+
+// バトル開始まで進める（P1/P2のチームが既知なので先発3体も固定）
+async function startBattle(p1Cards, p2Cards) {
+  await playEntryP1(p1Cards);
+  await playEntryP2(p2Cards);
+  await page.waitForSelector("text=TURN 1/6");
+  check("BATTLE: 画面表示", true);
+  check("BATTLE: ターン表示", (await page.getByText("TURN 1/6").count()) === 1);
+  check("BATTLE: スコア表示", (await page.getByText("P1 0 - 0 P2").count()) === 1);
+  check("BATTLE: P2先発3体", (await page.locator(".battle-row-p2 .battle-card").count()) === 3);
+  check("BATTLE: P1先発3体", (await page.locator(".battle-row-p1 .battle-card").count()) === 3);
+  const p1BattleNames = await page.locator(".battle-row-p1 .battle-name").allTextContents();
+  const p2BattleNames = await page.locator(".battle-row-p2 .battle-name").allTextContents();
+  check(
+    "BATTLE: P1先発がエントリー先発と一致",
+    JSON.stringify(p1BattleNames) === JSON.stringify(p1Cards.slice(0, 3).map((i) => MASTER[i].name))
+  );
+  check(
+    "BATTLE: P2先発がエントリー先発と一致",
+    JSON.stringify(p2BattleNames) === JSON.stringify(p2Cards.slice(0, 3).map((i) => MASTER[i].name))
+  );
+}
+
+// ====================== パターン1：P1の spd が高い → P1 が先攻 ======================
+await page.goto(BASE, { waitUntil: "networkidle" });
+await page.waitForSelector("text=バトル スタート");
+check("TITLE: タイトル画面表示", (await page.getByText("POKE BATTLE").count()) === 1);
+await page.screenshot({ path: "/tmp/opencode/shot1_title.png" });
+
+// P1先発: T2(4)/T4(5)/T8(4) / P2先発: G(3)/D(5)/T1(2)
+await startBattle([3, 5, 9, 0, 1, 2], [0, 1, 2, 3, 4, 5]);
+
+// SELECT_P1
+check(
+  "SELECT_P1: メッセージ",
+  (await page.locator(".battle-message p").innerText()) ===
+    "P1の ターン！ こうげきする ポケモンを えらんでね！"
+);
+check("SELECT_P1: コマンド3ボタン", (await page.locator(".battle-command").count()) === 3);
+await page.screenshot({ path: "/tmp/opencode/shot5_battle.png" });
+
+await playBattleSelect(0, 0); // P1: T2(spd4) vs P2: G(spd3)
+check("SPEED_RESULT: 遷移（リセットボタン表示）", (await page.locator(".battle-reset").count()) === 1);
+check(
+  "SPEED_RESULT: メッセージ（P1高速）",
+  (await page.locator(".battle-message p").innerText()) ===
+    "P1(▲4) vs P2(▲3)！ せんこうは P1 の テストポケモン2！"
+);
+check(
+  "SPEED_RESULT: 1stバッジ1枚（P1選択カードに）",
+  (await page.locator(".battle-order-badge-first").count()) === 1 &&
+    (await page.locator(".battle-row-p1 .battle-card-selected .battle-order-badge").textContent()) ===
+      "1st せんこう"
+);
+check(
+  "SPEED_RESULT: 2ndバッジ1枚（P2選択カードに）",
+  (await page.locator(".battle-order-badge-second").count()) === 1 &&
+    (await page.locator(".battle-row-p2 .battle-card-selected .battle-order-badge").textContent()) ===
+      "2nd こうこう"
+);
+check(
+  "SPEED_RESULT: P1選択カード1枚（青ハイライト）",
+  (await page.locator(".battle-card-selected.battle-card-selected-p1").count()) === 1
+);
+check(
+  "SPEED_RESULT: P2選択カード1枚（赤ハイライト）",
+  (await page.locator(".battle-card-selected.battle-card-selected-p2").count()) === 1
+);
+await page.screenshot({ path: "/tmp/opencode/shot7_speed_result_p1_fast.png" });
+
+// リセット → SELECT_P1 に戻る
+await page.locator(".battle-reset").click();
+await page.waitForSelector("text=P1の ターン！");
+check("RESET: SELECT_P1 に戻る", (await page.locator(".battle-handover").count()) === 0);
+check("RESET: コマンド3ボタン", (await page.locator(".battle-command").count()) === 3);
+check("RESET: バッジ解除", (await page.locator(".battle-order-badge").count()) === 0);
+check("RESET: ハイライト解除", (await page.locator(".battle-card-selected").count()) === 0);
+check("RESET: P1ラベル復帰", (await page.locator(".battle-command-player").textContent()) === "P1");
+
+// ====================== パターン2：P2の spd が高い → P2 が先攻 ======================
+await page.getByText("もどる").click();
+await page.waitForSelector("text=バトル スタート");
+
+// P1先発: T1(2)/T3(1)/T5(2) / P2先発: G(3)/D(5)/T1(2)
+await startBattle([2, 4, 6, 0, 1, 3], [0, 1, 2, 3, 4, 5]);
+await playBattleSelect(0, 0); // P1: T1(spd2) vs P2: G(spd3)
+check(
+  "SPEED_RESULT: メッセージ（P2高速）",
+  (await page.locator(".battle-message p").innerText()) ===
+    "P1(▲2) vs P2(▲3)！ せんこうは P2 の グラードン！"
+);
+check(
+  "SPEED_RESULT: 1stバッジ1枚（P2選択カードに）",
+  (await page.locator(".battle-order-badge-first").count()) === 1 &&
+    (await page.locator(".battle-row-p2 .battle-card-selected .battle-order-badge").textContent()) ===
+      "1st せんこう"
+);
+check(
+  "SPEED_RESULT: 2ndバッジ1枚（P1選択カードに）",
+  (await page.locator(".battle-order-badge-second").count()) === 1 &&
+    (await page.locator(".battle-row-p1 .battle-card-selected .battle-order-badge").textContent()) ===
+      "2nd こうこう"
+);
+await page.screenshot({ path: "/tmp/opencode/shot8_speed_result_p2_fast.png" });
+
+// ====================== パターン3： spd が同じ → ランダム ======================
+await page.getByText("もどる").click();
+await page.waitForSelector("text=バトル スタート");
+
+// P1先発: G(3)/T6(3)/T7(3) / P2先発: G(3)/D(5)/T1(2)
+await startBattle([0, 7, 8, 1, 2, 4], [0, 1, 2, 3, 4, 5]);
+
+const winners = [];
+for (let i = 0; i < 10; i++) {
+  await playBattleSelect(0, 0); // P1: G(spd3) vs P2: G(spd3) → 同速
+  const msg = (await page.locator(".battle-message p").innerText());
+  const m = msg.match(/^すばやさが おなじ\(▲3\)！ ランダムで せんこうは (P1|P2) の グラードン に きまった！$/);
+  check(`TIE: 回 ${i + 1} メッセージ（同速ランダム）`, m !== null);
+  if (m) winners.push(m[1]);
+  // 回帰：バッジ表示の整合性
+  check(
+    `TIE: 回 ${i + 1} バッジ整合（1st×1 / 2nd×1）`,
+    (await page.locator(".battle-order-badge-first").count()) === 1 &&
+      (await page.locator(".battle-order-badge-second").count()) === 1
+  );
+  if (i < 9) {
+    // リセットして次へ
+    await page.locator(".battle-reset").click();
+    await page.waitForSelector("text=P1の ターン！");
+  }
+}
+check("TIE: 10回中 P1先攻もP2先攻も出た（ランダム確認）", winners.includes("P1") && winners.includes("P2"));
+console.log(`  winners: P1=${winners.filter((w) => w === "P1").length} / P2=${winners.filter((w) => w === "P2").length}`);
+await page.screenshot({ path: "/tmp/opencode/shot9_speed_result_tie.png" });
+
+// もどる
+await page.locator(".battle-reset").click();
+await page.waitForSelector("text=P1の ターン！");
+await page.getByText("もどる").click();
+await page.waitForSelector("text=バトル スタート");
+check("BATTLE: タイトルへ戻る", true);
+
+await browser.close();
+server.kill();
+// サイドのプロセスも掃除
+await sleep(300);
+
+console.log(`\n=== RESULT: ${pass} passed, ${fail} failed ===`);
+if (errors.length) {
+  console.log("Console/page errors:");
+  errors.forEach((e) => console.log("  " + e));
+  fail++;
+}
+process.exit(fail === 0 ? 0 : 1);
 </file>
 
 <file path="battle-app/src/components/OnlineBattleScreen.jsx">
@@ -9849,6 +10348,7 @@ export default function OnlineBattleScreen({
           {/* 効果音ミュート切替（BattleScreen と同じ操作感） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleSfx}
             aria-pressed={sfxMuted}
             title="効果音 ON/OFF"
@@ -9870,6 +10370,7 @@ export default function OnlineBattleScreen({
           {/* 音声ガイドミュート切替（Step TTS-1：SEボタンの隣に同じデザインで配置） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleTts}
             aria-pressed={ttsMuted}
             title="音声ガイド ON/OFF"
@@ -9891,6 +10392,7 @@ export default function OnlineBattleScreen({
           {/* BGMミュート切替（Step BGM-1：こえボタンの隣に同じデザインで配置） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleBgm}
             aria-pressed={bgmMuted}
             title="BGM ON/OFF"
@@ -9911,6 +10413,7 @@ export default function OnlineBattleScreen({
           </button>
           <button
             className="battle-back"
+            data-sfx="cancel"
             onClick={onBack}
             disabled={isAnimating}
           >
@@ -10261,6 +10764,7 @@ export default function OnlineBattleScreen({
             <button
               type="button"
               className="battle-confirm-ok"
+              data-sfx="confirm"
               onClick={handleConfirm}
               disabled={isSubmitting || isAnimating}
             >
@@ -10299,437 +10803,56 @@ export default function OnlineBattleScreen({
 }
 </file>
 
-<file path="battle-app/src/data/pokemonMaster.js">
-// マスターデータ（テスト用）
-// 既存アセットが 0383(グラードン) / 0483(ディアルガ) のみのため、
-// 指示通り両者の画像を流用して最低6〜10体分のテストデータを用意する。
-// 将来、実際のポケモンデータが揃ったらこちらを差し替える。
-
-export const POKEMON_MASTER = [
-  {
-    id: "0383",
-    name: "グラードン",
-    type: "じめん",
-    maxHp: 180,
-    atk: 110,
-    def: 95,
-    spd: 3, // すばやすさ段階（1〜5：フレンダの矢印数）
-    moveName: "だんがいのつるぎ",
-    sprites: {
-      front: "/assets/0383_front.png",
-      back: "/assets/0383_back.png",
-    },
-  },
-  {
-    id: "0483",
-    name: "ディアルガ",
-    type: "ひんしゅう",
-    maxHp: 180,
-    atk: 110,
-    def: 100,
-    spd: 5,
-    moveName: "ダイアウール",
-    sprites: {
-      front: "/assets/0483_front.png",
-      back: "/assets/0483_back.png",
-    },
-  },
-  {
-    id: "T001",
-    name: "テストポケモン1",
-    type: "いけい",
-    maxHp: 120,
-    atk: 90,
-    def: 70,
-    spd: 2,
-    moveName: "イワヤブ",
-    sprites: {
-      front: "/assets/0383_front.png",
-      back: "/assets/0383_back.png",
-    },
-  },
-  {
-    id: "T002",
-    name: "テストポケモン2",
-    type: "むす",
-    maxHp: 100,
-    atk: 120,
-    def: 55,
-    spd: 4,
-    moveName: "かまあき",
-    sprites: {
-      front: "/assets/0483_front.png",
-      back: "/assets/0483_back.png",
-    },
-  },
-  {
-    id: "T003",
-    name: "テストポケモン3",
-    type: "ほし",
-    maxHp: 150,
-    atk: 70,
-    def: 100,
-    spd: 1,
-    moveName: "にわあひ",
-    sprites: {
-      front: "/assets/0383_front.png",
-      back: "/assets/0383_back.png",
-    },
-  },
-  {
-    id: "T004",
-    name: "テストポケモン4",
-    type: "いち",
-    maxHp: 80,
-    atk: 130,
-    def: 40,
-    spd: 5,
-    moveName: "ふぶき",
-    sprites: {
-      front: "/assets/0483_front.png",
-      back: "/assets/0483_back.png",
-    },
-  },
-  {
-    id: "T005",
-    name: "テストポケモン5",
-    type: "ぞく",
-    maxHp: 160,
-    atk: 85,
-    def: 110,
-    spd: 2,
-    moveName: "かべおろし",
-    sprites: {
-      front: "/assets/0383_front.png",
-      back: "/assets/0383_back.png",
-    },
-  },
-  {
-    id: "T006",
-    name: "テストポケモン6",
-    type: "かた",
-    maxHp: 90,
-    atk: 100,
-    def: 60,
-    spd: 3,
-    moveName: "でんげきつは",
-    sprites: {
-      front: "/assets/0483_front.png",
-      back: "/assets/0483_back.png",
-    },
-  },
-  {
-    id: "T007",
-    name: "テストポケモン7",
-    type: "ほえん",
-    maxHp: 110,
-    atk: 95,
-    def: 80,
-    spd: 3,
-    moveName: "おはるはな",
-    sprites: {
-      front: "/assets/0383_front.png",
-      back: "/assets/0383_back.png",
-    },
-  },
-  {
-    id: "T008",
-    name: "テストポケモン8",
-    type: "いけい",
-    maxHp: 140,
-    atk: 75,
-    def: 90,
-    spd: 4,
-    moveName: "かまのつな",
-    sprites: {
-      front: "/assets/0483_front.png",
-      back: "/assets/0483_back.png",
-    },
-  },
-];
-
-export const TEAM_SIZE = 6;
-export const LEAD_COUNT = 3;
-</file>
-
-<file path="battle-app/src/main.jsx">
-import React from "react";
-import ReactDOM from "react-dom/client";
-import App from "./App.jsx";
-import "./index.css";
-
-ReactDOM.createRoot(document.getElementById("root")).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
-</file>
-
-<file path="battle-app/verify-flow.mjs">
-import { chromium } from "playwright";
-import { spawn } from "node:child_process";
-
-const PORT = 4173;
-const BASE = `http://127.0.0.1:${PORT}`;
-
-// 1. Previewサーバー起動
-const server = spawn("npx", ["vite", "preview", "--port", String(PORT), "--strictPort", "--host", "127.0.0.1"], {
-  cwd: "/workspaces/poke-fr-pvp-proto/battle-app",
-  stdio: "ignore",
-  env: { ...process.env, CI: "1" },
-});
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function waitForPageUp() {
-  for (let i = 0; i < 30; i++) {
-    try {
-      const res = await fetch(BASE);
-      if (res.ok) return;
-    } catch {}
-    await sleep(500);
-  }
-  throw new Error("Server did not start.");
-}
-
-await waitForPageUp();
-
-const browser = await chromium.launch({
-  executablePath: "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
-  args: ["--no-sandbox", "--disable-dev-shm-usage"],
-});
-
-const errors = [];
-const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
-page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-page.on("console", (m) => {
-  if (m.type() === "error") errors.push(`console.error: ${m.text()}`);
-});
-
-let pass = 0;
-let fail = 0;
-function check(name, cond) {
-  if (cond) {
-    pass++;
-    console.log(`PASS: ${name}`);
-  } else {
-    fail++;
-    console.log(`FAIL: ${name}`);
+<file path="opencode.json">
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "local-server": {
+      "name": "Dev Inference Server",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "baseURL": "https://dev-infer.local/v1"
+      },
+      "models": {
+        "Qwen3.8-27B-GGUF-UD-IQ4_XS": {
+          "name": "Qwen3.8 27B",
+          "limit": {
+            "context": 81264,
+            "output": 8192
+          }
+        },
+        "Kwaipilot_KAT-Coder-V2.5-Dev-GGUF-IQ4_XS": {
+          "name": "KAT-Coder-V2.5-Dev",
+          "limit": {
+            "context": 102400,
+            "output": 8192
+          }
+        },
+        "Ternary-Bonsai-2.5-27B-GGUF-Ternary-Bonsai-2.5-27B-Q2_0-mtp": {
+          "name": "Bonsai2.5 27B",
+          "reasoning": true,
+          "limit": {
+            "context": 102400
+          }
+        },
+        "Swift-1.5-Qwen3.8-27B-GSQ-RCO-GGUF-Swift-1.5-Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp": {
+          "name": "Swift-1.5 27B GSQ RCO IQ3_XXS-MTP",
+          "reasoning": true,
+          "limit": {
+            "context": 122880
+          }
+        },
+        "gemma-4-26B-A4B-it-qat-q4_0-gguf-Q4_0": {
+          "name": "Gemma4 26B A4B",
+          "reasoning": true,
+          "limit": {
+            "context": 102400
+          }
+        }
+      }
+    }
   }
 }
-
-// -masterデータ（src/data/pokemonMaster.js と同一の順・spd値）
-// index: 0 グラードン(3) / 1 ディアルガ(5) / 2 テストポケモン1(2) / 3 テストポケモン2(4)
-//         4 テストポケモン3(1) / 5 テストポケモン4(5) / 6 テストポケモン5(2) / 7 テストポケモン6(3)
-//         8 テストポケモン7(3) / 9 テストポケモン8(4)
-const MASTER = [
-  { name: "グラードン", spd: 3 },
-  { name: "ディアルガ", spd: 5 },
-  { name: "テストポケモン1", spd: 2 },
-  { name: "テストポケモン2", spd: 4 },
-  { name: "テストポケモン3", spd: 1 },
-  { name: "テストポケモン4", spd: 5 },
-  { name: "テストポケモン5", spd: 2 },
-  { name: "テストポケモン6", spd: 3 },
-  { name: "テストポケモン7", spd: 3 },
-  { name: "テストポケモン8", spd: 4 },
-];
-
-// P1エントリー：指定カード（マスターインデックス順）をタップで追加
-async function playEntryP1(cards) {
-  await page.getByText("バトル スタート").click();
-  await page.waitForSelector("text=プレイヤー1 の選び方");
-  check("ENTRY_P1: 画面遷移", true);
-  check("ENTRY_P1: 6スロット表示", (await page.locator(".slot").count()) === 6);
-  check("ENTRY_P1: ポケモン一覧10体", (await page.locator(".pokemon-card").count()) === 10);
-  check(
-    "ENTRY_P1: けついボタンの初期無効化",
-    (await page.getByText("これで けつい！").isDisabled()) === true
-  );
-  for (const i of cards) {
-    await page.locator(".pokemon-card").nth(i).click();
-  }
-  check("ENTRY_P1: 手動選択で6枠埋まる", (await page.locator(".slot-filled").count()) === 6);
-  await page.screenshot({ path: "/tmp/opencode/shot2_entry_p1.png" });
-  await page.getByText("これで けつい！").click();
-}
-
-// P2エントリー：指定カード（マスターインデックス順）をタップで追加
-async function playEntryP2(cards) {
-  await page.waitForSelector("text=プレイヤー2 の選び方", { timeout: 6000 });
-  check("ENTRY_P2: 中継後自動遷移", true);
-  check("ENTRY_P2: 6スロット表示", (await page.locator(".slot").count()) === 6);
-  for (const i of cards) {
-    await page.locator(".pokemon-card").nth(i).click();
-  }
-  check("ENTRY_P2: 手動選択で6枠埋まる", (await page.locator(".slot-filled").count()) === 6);
-  await page.screenshot({ path: "/tmp/opencode/shot4_entry_p2.png" });
-  await page.getByText("これで けつい！").click();
-}
-
-// バトル選択：P1が先発カード p1i、P2が先発カード p2i を選び、結果フェーズまで進む
-async function playBattleSelect(p1i, p2i) {
-  await page.locator(".battle-command").nth(p1i).click();
-  await page.waitForSelector(".battle-handover");
-  await page.locator(".battle-handover-btn").click();
-  await page.waitForSelector("text=P2の ターン！");
-  await page.locator(".battle-command").nth(p2i).click();
-  await page.waitForSelector("text=もういちど えらぶ（リセット）");
-}
-
-// バトル開始まで進める（P1/P2のチームが既知なので先発3体も固定）
-async function startBattle(p1Cards, p2Cards) {
-  await playEntryP1(p1Cards);
-  await playEntryP2(p2Cards);
-  await page.waitForSelector("text=TURN 1/6");
-  check("BATTLE: 画面表示", true);
-  check("BATTLE: ターン表示", (await page.getByText("TURN 1/6").count()) === 1);
-  check("BATTLE: スコア表示", (await page.getByText("P1 0 - 0 P2").count()) === 1);
-  check("BATTLE: P2先発3体", (await page.locator(".battle-row-p2 .battle-card").count()) === 3);
-  check("BATTLE: P1先発3体", (await page.locator(".battle-row-p1 .battle-card").count()) === 3);
-  const p1BattleNames = await page.locator(".battle-row-p1 .battle-name").allTextContents();
-  const p2BattleNames = await page.locator(".battle-row-p2 .battle-name").allTextContents();
-  check(
-    "BATTLE: P1先発がエントリー先発と一致",
-    JSON.stringify(p1BattleNames) === JSON.stringify(p1Cards.slice(0, 3).map((i) => MASTER[i].name))
-  );
-  check(
-    "BATTLE: P2先発がエントリー先発と一致",
-    JSON.stringify(p2BattleNames) === JSON.stringify(p2Cards.slice(0, 3).map((i) => MASTER[i].name))
-  );
-}
-
-// ====================== パターン1：P1の spd が高い → P1 が先攻 ======================
-await page.goto(BASE, { waitUntil: "networkidle" });
-await page.waitForSelector("text=バトル スタート");
-check("TITLE: タイトル画面表示", (await page.getByText("POKE BATTLE").count()) === 1);
-await page.screenshot({ path: "/tmp/opencode/shot1_title.png" });
-
-// P1先発: T2(4)/T4(5)/T8(4) / P2先発: G(3)/D(5)/T1(2)
-await startBattle([3, 5, 9, 0, 1, 2], [0, 1, 2, 3, 4, 5]);
-
-// SELECT_P1
-check(
-  "SELECT_P1: メッセージ",
-  (await page.locator(".battle-message p").innerText()) ===
-    "P1の ターン！ こうげきする ポケモンを えらんでね！"
-);
-check("SELECT_P1: コマンド3ボタン", (await page.locator(".battle-command").count()) === 3);
-await page.screenshot({ path: "/tmp/opencode/shot5_battle.png" });
-
-await playBattleSelect(0, 0); // P1: T2(spd4) vs P2: G(spd3)
-check("SPEED_RESULT: 遷移（リセットボタン表示）", (await page.locator(".battle-reset").count()) === 1);
-check(
-  "SPEED_RESULT: メッセージ（P1高速）",
-  (await page.locator(".battle-message p").innerText()) ===
-    "P1(▲4) vs P2(▲3)！ せんこうは P1 の テストポケモン2！"
-);
-check(
-  "SPEED_RESULT: 1stバッジ1枚（P1選択カードに）",
-  (await page.locator(".battle-order-badge-first").count()) === 1 &&
-    (await page.locator(".battle-row-p1 .battle-card-selected .battle-order-badge").textContent()) ===
-      "1st せんこう"
-);
-check(
-  "SPEED_RESULT: 2ndバッジ1枚（P2選択カードに）",
-  (await page.locator(".battle-order-badge-second").count()) === 1 &&
-    (await page.locator(".battle-row-p2 .battle-card-selected .battle-order-badge").textContent()) ===
-      "2nd こうこう"
-);
-check(
-  "SPEED_RESULT: P1選択カード1枚（青ハイライト）",
-  (await page.locator(".battle-card-selected.battle-card-selected-p1").count()) === 1
-);
-check(
-  "SPEED_RESULT: P2選択カード1枚（赤ハイライト）",
-  (await page.locator(".battle-card-selected.battle-card-selected-p2").count()) === 1
-);
-await page.screenshot({ path: "/tmp/opencode/shot7_speed_result_p1_fast.png" });
-
-// リセット → SELECT_P1 に戻る
-await page.locator(".battle-reset").click();
-await page.waitForSelector("text=P1の ターン！");
-check("RESET: SELECT_P1 に戻る", (await page.locator(".battle-handover").count()) === 0);
-check("RESET: コマンド3ボタン", (await page.locator(".battle-command").count()) === 3);
-check("RESET: バッジ解除", (await page.locator(".battle-order-badge").count()) === 0);
-check("RESET: ハイライト解除", (await page.locator(".battle-card-selected").count()) === 0);
-check("RESET: P1ラベル復帰", (await page.locator(".battle-command-player").textContent()) === "P1");
-
-// ====================== パターン2：P2の spd が高い → P2 が先攻 ======================
-await page.getByText("もどる").click();
-await page.waitForSelector("text=バトル スタート");
-
-// P1先発: T1(2)/T3(1)/T5(2) / P2先発: G(3)/D(5)/T1(2)
-await startBattle([2, 4, 6, 0, 1, 3], [0, 1, 2, 3, 4, 5]);
-await playBattleSelect(0, 0); // P1: T1(spd2) vs P2: G(spd3)
-check(
-  "SPEED_RESULT: メッセージ（P2高速）",
-  (await page.locator(".battle-message p").innerText()) ===
-    "P1(▲2) vs P2(▲3)！ せんこうは P2 の グラードン！"
-);
-check(
-  "SPEED_RESULT: 1stバッジ1枚（P2選択カードに）",
-  (await page.locator(".battle-order-badge-first").count()) === 1 &&
-    (await page.locator(".battle-row-p2 .battle-card-selected .battle-order-badge").textContent()) ===
-      "1st せんこう"
-);
-check(
-  "SPEED_RESULT: 2ndバッジ1枚（P1選択カードに）",
-  (await page.locator(".battle-order-badge-second").count()) === 1 &&
-    (await page.locator(".battle-row-p1 .battle-card-selected .battle-order-badge").textContent()) ===
-      "2nd こうこう"
-);
-await page.screenshot({ path: "/tmp/opencode/shot8_speed_result_p2_fast.png" });
-
-// ====================== パターン3： spd が同じ → ランダム ======================
-await page.getByText("もどる").click();
-await page.waitForSelector("text=バトル スタート");
-
-// P1先発: G(3)/T6(3)/T7(3) / P2先発: G(3)/D(5)/T1(2)
-await startBattle([0, 7, 8, 1, 2, 4], [0, 1, 2, 3, 4, 5]);
-
-const winners = [];
-for (let i = 0; i < 10; i++) {
-  await playBattleSelect(0, 0); // P1: G(spd3) vs P2: G(spd3) → 同速
-  const msg = (await page.locator(".battle-message p").innerText());
-  const m = msg.match(/^すばやさが おなじ\(▲3\)！ ランダムで せんこうは (P1|P2) の グラードン に きまった！$/);
-  check(`TIE: 回 ${i + 1} メッセージ（同速ランダム）`, m !== null);
-  if (m) winners.push(m[1]);
-  // 回帰：バッジ表示の整合性
-  check(
-    `TIE: 回 ${i + 1} バッジ整合（1st×1 / 2nd×1）`,
-    (await page.locator(".battle-order-badge-first").count()) === 1 &&
-      (await page.locator(".battle-order-badge-second").count()) === 1
-  );
-  if (i < 9) {
-    // リセットして次へ
-    await page.locator(".battle-reset").click();
-    await page.waitForSelector("text=P1の ターン！");
-  }
-}
-check("TIE: 10回中 P1先攻もP2先攻も出た（ランダム確認）", winners.includes("P1") && winners.includes("P2"));
-console.log(`  winners: P1=${winners.filter((w) => w === "P1").length} / P2=${winners.filter((w) => w === "P2").length}`);
-await page.screenshot({ path: "/tmp/opencode/shot9_speed_result_tie.png" });
-
-// もどる
-await page.locator(".battle-reset").click();
-await page.waitForSelector("text=P1の ターン！");
-await page.getByText("もどる").click();
-await page.waitForSelector("text=バトル スタート");
-check("BATTLE: タイトルへ戻る", true);
-
-await browser.close();
-server.kill();
-// サイドのプロセスも掃除
-await sleep(300);
-
-console.log(`\n=== RESULT: ${pass} passed, ${fail} failed ===`);
-if (errors.length) {
-  console.log("Console/page errors:");
-  errors.forEach((e) => console.log("  " + e));
-  fail++;
-}
-process.exit(fail === 0 ? 0 : 1);
 </file>
 
 <file path="battle-app/src/components/CameraScanModal.jsx">
@@ -11103,6 +11226,7 @@ export default function CameraScanModal({
           <button
             type="button"
             className="camera-scan-modal-debug-toggle"
+            data-sfx="click"
             onClick={() => setShowDebug((prev) => !prev)}
           >
             DBG: {showDebug ? "ON" : "OFF"}
@@ -11150,6 +11274,7 @@ export default function CameraScanModal({
           <button
             type="button"
             className="camera-scan-modal-button camera-scan-modal-button-main"
+            data-sfx="confirm"
             onClick={handleManualCapture}
             disabled={!canCapture}
           >
@@ -11158,6 +11283,7 @@ export default function CameraScanModal({
           <button
             type="button"
             className="camera-scan-modal-button camera-scan-modal-button-sub"
+            data-sfx="cancel"
             onClick={() => onClose?.()}
           >
             とじる
@@ -11176,496 +11302,6 @@ export default function CameraScanModal({
           className="camera-scan-modal-canvas"
           aria-hidden="true"
         />
-      </div>
-    </div>
-  );
-}
-</file>
-
-<file path="opencode.json">
-{
-  "$schema": "https://opencode.ai/config.json",
-  "provider": {
-    "local-server": {
-      "name": "Dev Inference Server",
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
-        "baseURL": "https://dev-infer.local/v1"
-      },
-      "models": {
-        "Qwen3.8-27B-GGUF-UD-IQ4_XS": {
-          "name": "Qwen3.8 27B",
-          "limit": {
-            "context": 81264,
-            "output": 8192
-          }
-        },
-        "Kwaipilot_KAT-Coder-V2.5-Dev-GGUF-IQ4_XS": {
-          "name": "KAT-Coder-V2.5-Dev",
-          "limit": {
-            "context": 102400,
-            "output": 8192
-          }
-        },
-        "Ternary-Bonsai-2.5-27B-GGUF-Ternary-Bonsai-2.5-27B-Q2_0-mtp": {
-          "name": "Bonsai2.5 27B",
-          "reasoning": true,
-          "limit": {
-            "context": 102400
-          }
-        },
-        "Swift-1.5-Qwen3.8-27B-GSQ-RCO-GGUF-Swift-1.5-Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp": {
-          "name": "Swift-1.5 27B GSQ RCO IQ3_XXS-MTP",
-          "reasoning": true,
-          "limit": {
-            "context": 122880
-          }
-        },
-        "gemma-4-26B-A4B-it-qat-q4_0-gguf-Q4_0": {
-          "name": "Gemma4 26B A4B",
-          "reasoning": true,
-          "limit": {
-            "context": 102400
-          }
-        }
-      }
-    }
-  }
-}
-</file>
-
-<file path="battle-app/src/components/OnlineLobbyScreen.jsx">
-import { useCallback, useEffect, useRef, useState } from "react";
-import EntryScreen from "./EntryScreen.jsx";
-import { LEAD_COUNT } from "../data/pokemonMaster.js";
-import {
-  createRoom,
-  joinRoom,
-  fetchRoomState,
-  submitRoomTeam,
-} from "../utils/roomApi.js";
-import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
-import "./OnlineLobbyScreen.css";
-
-// ポーリング間隔：1000ms（Step Net-2 仕様）
-const POLL_INTERVAL_MS = 1000;
-
-/**
- * オンラインロビー画面（Step Net-2）
- * 3つの画面ステップを管理する：
- *  ① 入室メニュー（roomCode === null）：ルーム作成（P1）／合言葉参加（P2）
- *  ② ルーム待機 ＆ 自分のパーティ登録（1秒間隔の HTTP ポーリング）
- *  ③ 両者の準備完了（status === 'SELECT'）→ onBattleReady で App.jsx へ通知
- */
-export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
-  const [roomCode, setRoomCode] = useState(null);
-  const [player, setPlayer] = useState(null); // 'P1' | 'P2'
-  const [roomState, setRoomState] = useState(null);
-  const [myTeam, setMyTeam] = useState(null); // 自分が登録したパーティ（null=未登録）
-  const [showEntry, setShowEntry] = useState(false);
-  const [isWorking, setIsWorking] = useState(false);
-  const [error, setError] = useState("");
-  const [joinCode, setJoinCode] = useState("");
-  // CPUモード（1人テスト）：AIレベル（'random' | 'normal'）。デフォルトはランダム
-  const [aiLevel, setAiLevel] = useState("random");
-  // onBattleReady は1回だけ呼ぶ（ポーリングの重複送信防止）
-  const battleReadyRef = useRef(false);
-  const intervalRef = useRef(null);
-  // 音声ガイド：最後に読み上げたフェーズのキー（ポーリングの重複読み上げ防止）
-  const lastSpokenKeyRef = useRef("");
-
-  // アンマウント時：再生中の音声を停止（クリーンアップ）
-  useEffect(() => {
-    return () => {
-      stopSpeaking();
-    };
-  }, []);
-
-  // ===== 音声ガイド（Step TTS-1）：フェーズ状態が変化した瞬間だけ 1 回読み上げ =====
-  // 1秒ポーリングで再描画が走るため、lastSpokenKeyRef でキー管理し、
-  // 状態が変化したときのみ speak() を呼ぶ。
-  const isCpuModeEarly = roomState?.mode === "cpu";
-  const oppJoinedEarly =
-    player === "P1"
-      ? (roomState?.players?.P2?.joined ?? false)
-      : (roomState?.players?.P1?.joined ?? false);
-  useEffect(() => {
-    let key = "";
-    let text = "";
-    if (roomCode === null) {
-      // 入室メニュー表示時
-      key = "lobby:menu";
-      text = "ルームをつくるか、あいことばをいれてね";
-    } else if (!isCpuModeEarly && !oppJoinedEarly) {
-      // ルーム作成後・P2 入室待ち
-      key = "lobby:waiting-opp";
-      text = "ルームができたよ！あいてにばんごうをおしえてね";
-    } else if (myTeam !== null && roomState?.status !== "SELECT") {
-      // 自分のパーティ登録済み・相手待ち
-      key = "lobby:waiting-team";
-      text = "あいてのじゅんびをまっているよ";
-    }
-    if (key && key !== lastSpokenKeyRef.current) {
-      lastSpokenKeyRef.current = key;
-      speak(text);
-    }
-  }, [roomCode, myTeam, roomState, isCpuModeEarly, oppJoinedEarly]);
-
-  // ===== ステップ②：1秒間隔のルーム状態ポーリング =====
-  // roomCode がある間のみ実行。アンマウント時・退出時に必ず clearInterval。
-  useEffect(() => {
-    if (!roomCode) return;
-    let cancelled = false;
-
-    const stop = () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    };
-
-    const pollOnce = async () => {
-      try {
-        const state = await fetchRoomState(roomCode, player);
-        if (cancelled) return;
-        setRoomState(state);
-        // ステップ③：両者の準備完了を検知 → バトル開始通知（1回のみ）
-        if (state.status === "SELECT" && !battleReadyRef.current) {
-          battleReadyRef.current = true;
-          stop();
-          onBattleReady({ roomCode, player, initialRoomState: state });
-        }
-      } catch (err) {
-        if (cancelled) return;
-        // 404（ルームがTTLで消えた）／つうしんエラー：ポーリングを停止して案内
-        stop();
-        setError(`ルームの つうしんが ちぇどされました。（${err.message}）`);
-      }
-    };
-
-    pollOnce();
-    intervalRef.current = setInterval(pollOnce, POLL_INTERVAL_MS);
-
-    return () => {
-      cancelled = true;
-      stop();
-    };
-  }, [roomCode, player, onBattleReady]);
-
-  // ===== ステップ①：ルームを つくる（P1） =====
-  const handleCreate = useCallback(async () => {
-    unlockTts();
-    if (isWorking) return;
-    setIsWorking(true);
-    setError("");
-    try {
-      const result = await createRoom();
-      setRoomCode(result.roomCode);
-      setPlayer("P1");
-      setRoomState(result.state);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsWorking(false);
-    }
-  }, [isWorking]);
-
-  // ===== ステップ①：ルームに はいる（P2） =====
-  const handleJoin = useCallback(async () => {
-    unlockTts();
-    if (isWorking) return;
-    const code = joinCode.trim();
-    if (!/^\d{4}$/.test(code)) {
-      setError("4桁の ルームコードを 入力してね");
-      return;
-    }
-    setIsWorking(true);
-    setError("");
-    try {
-      const result = await joinRoom(code);
-      setRoomCode(result.roomCode);
-      setPlayer("P2");
-      setRoomState(result.state);
-    } catch (err) {
-      // 404（ルームが 存在しない）／409（ルームが 満員）など：サーバーのメッセージを案内
-      setError(err.message);
-    } finally {
-      setIsWorking(false);
-    }
-  }, [isWorking, joinCode]);
-
-  // ===== ステップ①：CPUと たいせん（1人テスト） =====
-  // P2（CPU）はサーバー側で入室・6体登録済み。
-  // P1 がパーティを登録した瞬間に SELECT となり、ステップ②でそのまま onBattleReady へ。
-  const handleCreateCpu = useCallback(async () => {
-    unlockTts();
-    if (isWorking) return;
-    setIsWorking(true);
-    setError("");
-    try {
-      const result = await createRoom({ mode: "cpu", aiLevel });
-      setRoomCode(result.roomCode);
-      setPlayer("P1");
-      setRoomState(result.state);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsWorking(false);
-    }
-  }, [isWorking, aiLevel]);
-
-  // ===== ステップ②：6体登録完了 → サーバーに送信 =====
-  const handleSingleComplete = useCallback(
-    async (team) => {
-      setShowEntry(false);
-      setIsWorking(true);
-      try {
-        // POST /team のレスポンスは { roomCode, player, state } の包装。
-        // state 本体を抜いてルーム状態として保存する（BattleScreen と同一の unwrap）。
-        const result = await submitRoomTeam(roomCode, player, team);
-        const state = result?.state ?? result;
-        setMyTeam(team);
-        setRoomState(state);
-        // 相手チームと合わせ両者揃った瞬間は即 SELECT（ポーリング待たない）
-        if (state.status === "SELECT" && !battleReadyRef.current) {
-          battleReadyRef.current = true;
-          onBattleReady({ roomCode, player, initialRoomState: state });
-        }
-      } catch (err) {
-        setError(err.message);
-        setShowEntry(true); // 登録画面に戻して再挑戦
-      } finally {
-        setIsWorking(false);
-      }
-    },
-    [roomCode, player, onBattleReady]
-  );
-
-  // エントリー中を中止してロビー待機へ戻る（チームは破棄）
-  const handleCancelEntry = useCallback(() => {
-    setShowEntry(false);
-    setError("");
-  }, []);
-
-  // ===== ステップ②：自分のパーティ登録中（EntryScreen 1プレイヤーモード） =====
-  if (roomCode !== null && showEntry) {
-    return (
-      <EntryScreen
-        singlePlayerLabel={player}
-        onSingleComplete={handleSingleComplete}
-        onCancel={handleCancelEntry}
-      />
-    );
-  }
-
-  // ===== ステップ①：入室メニュー =====
-  if (roomCode === null) {
-    return (
-      <div className="window">
-        <div className="window-title">つうしんたいせん</div>
-        <p className="window-subtitle">
-          2だい で 1つのルーム。
-          <br />
-          4桁の ルームコード が 合言葉だよ！
-        </p>
-
-        <div className="lobby-actions">
-          <button
-            className="btn btn-primary"
-            onClick={handleCreate}
-            disabled={isWorking}
-          >
-            ルームを つくる（P1）
-          </button>
-        </div>
-
-        <div className="lobby-join">
-          <p className="lobby-join-label">ルームに はいる（P2）</p>
-          <input
-            className="lobby-code-input"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            maxLength={4}
-            value={joinCode}
-            onChange={(e) =>
-              setJoinCode(e.target.value.replace(/\D/g, "").slice(0, 4))
-            }
-            placeholder="4桁"
-            aria-label="ルームコード"
-          />
-          <button
-            className="btn"
-            onClick={handleJoin}
-            disabled={isWorking || joinCode.length !== 4}
-          >
-            さんか する
-          </button>
-        </div>
-
-        {/* CPUとたいせん（1人テスト）セクション */}
-        <div className="lobby-cpu">
-          <p className="lobby-cpu-label">CPUと たいせん（1人テスト）</p>
-          <div className="lobby-ai-toggle" role="radiogroup" aria-label="AIレベル">
-            <label>
-              <input
-                type="radio"
-                name="aiLevel"
-                value="random"
-                checked={aiLevel === "random"}
-                onChange={() => setAiLevel("random")}
-              />
-              ランダム（テスト用）
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="aiLevel"
-                value="normal"
-                checked={aiLevel === "normal"}
-                onChange={() => setAiLevel("normal")}
-              />
-              ふつう（AI）
-            </label>
-          </div>
-          <button
-            className="btn btn-primary"
-            onClick={handleCreateCpu}
-            disabled={isWorking}
-          >
-            CPUと たいせん
-          </button>
-        </div>
-
-        {error && <p className="lobby-error">{error}</p>}
-
-        <div className="lobby-actions">
-          <button
-            className="btn"
-            onClick={() => {
-              unlockTts();
-              onBack();
-            }}
-          >
-            タイトルへ もどる
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // ===== ステップ②：ルーム待機 ＆ 自分のパーティ登録 =====
-  // CPUモード（1人テスト）：相手はCPU。レベル表示とルームコード表示を切り替える。
-  const isCpuMode = roomState?.mode === "cpu";
-  const aiLevelLabel = roomState?.aiLevel === "normal" ? "ふつう" : "ランダム";
-  const oppKey = player === "P1" ? "P2" : "P1";
-  const opp = roomState?.players?.[oppKey] ?? null;
-  const oppJoined = opp ? opp.joined : false;
-  const readyLabel = (key) =>
-    roomState?.players?.[key]?.hasTeam
-      ? "じゅんびOK"
-      : "えらびちゅう";
-
-  // 待機メッセージ：P2未入室はコード案内、P2入室済み・相手未登録は登録待ち
-  // CPUモード：相手はCPU（常に入室済み）なのでルームコード案内は不要
-  const waitMessage = isCpuMode ? (
-    <>CPUの たいせん じゅんびが かんりょうしました。はじまる まつ…</>
-  ) : player === "P1" && !oppJoined ? (
-    <>
-      あいてに ルームコード <b>{roomCode}</b> を おしえてね！
-    </>
-  ) : (
-    <>あいてが パーティを とうろくするのを まっています…</>
-  );
-
-  return (
-    <div className="window">
-      <div className="window-title">
-        {player} の つうしんロビー
-      </div>
-
-      {/* 上部：ルーム情報バー（常時表示） */}
-      <div className="lobby-info-bar">
-        <div className="lobby-info-row">
-          <span className="lobby-room-code">
-            {isCpuMode ? `ROOM: ${roomCode} [CPU]` : `ルーム: ${roomCode}`}
-          </span>
-          <span className="lobby-badge">じぶん: {player}</span>
-        </div>
-        <div className="lobby-info-row">
-          <span>
-            あいて:{" "}
-            {isCpuMode
-              ? `CPU (${aiLevelLabel}) じゅんびOK`
-              : oppJoined
-                ? "入室ずみ"
-                : "待機中…"}
-          </span>
-          <span>
-            <span className="lobby-ready">P1: {readyLabel("P1")}</span>{" "}
-            <span className="lobby-ready">P2: {readyLabel("P2")}</span>
-          </span>
-        </div>
-      </div>
-
-      {error && <p className="lobby-error">{error}</p>}
-
-      {myTeam === null && !error ? (
-        <>
-          <p className="lobby-note">
-            自分の パーティを まず とうろくしてね
-            <br />
-            （あいての 入室を まつ 必要は ないよ）
-          </p>
-          <div className="lobby-actions">
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                unlockTts();
-                setShowEntry(true);
-              }}
-            >
-              パーティを とうろくする
-            </button>
-          </div>
-        </>
-      ) : (
-        myTeam !== null && (
-          <>
-            <div className="lobby-my-team">
-              <p className="lobby-my-team-title">
-                じぶんの パーティ（とうろくずみ）
-              </p>
-              {myTeam.map((p, i) => (
-                <div key={`${p.id ?? p.name}-${i}`} className="lobby-team-row">
-                  <span className="lobby-team-label">
-                    {i < LEAD_COUNT ? "先発" : "控え"}
-                  </span>
-                  {p.sprites?.front ? (
-                    <img
-                      className="pixel-img lobby-team-img"
-                      src={p.sprites.front}
-                      alt={p.name}
-                    />
-                  ) : null}
-                  <span>{p.name}</span>
-                </div>
-              ))}
-            </div>
-            <p className="lobby-wait-msg">{waitMessage}</p>
-          </>
-        )
-      )}
-
-      <div className="lobby-actions">
-        <button
-          className="btn"
-          onClick={() => {
-            unlockTts();
-            onBack();
-          }}
-        >
-          タイトルへ もどる
-        </button>
       </div>
     </div>
   );
@@ -13727,6 +13363,450 @@ app.listen(PORT, () => {
 });
 </file>
 
+<file path="battle-app/src/components/OnlineLobbyScreen.jsx">
+import { useCallback, useEffect, useRef, useState } from "react";
+import EntryScreen from "./EntryScreen.jsx";
+import { LEAD_COUNT } from "../data/pokemonMaster.js";
+import {
+  createRoom,
+  joinRoom,
+  fetchRoomState,
+  submitRoomTeam,
+} from "../utils/roomApi.js";
+import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import "./OnlineLobbyScreen.css";
+
+// ポーリング間隔：1000ms（Step Net-2 仕様）
+const POLL_INTERVAL_MS = 1000;
+
+/**
+ * オンラインロビー画面（Step Net-2）
+ * 3つの画面ステップを管理する：
+ *  ① 入室メニュー（roomCode === null）：ルーム作成（P1）／合言葉参加（P2）
+ *  ② ルーム待機 ＆ 自分のパーティ登録（1秒間隔の HTTP ポーリング）
+ *  ③ 両者の準備完了（status === 'SELECT'）→ onBattleReady で App.jsx へ通知
+ */
+export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
+  const [roomCode, setRoomCode] = useState(null);
+  const [player, setPlayer] = useState(null); // 'P1' | 'P2'
+  const [roomState, setRoomState] = useState(null);
+  const [myTeam, setMyTeam] = useState(null); // 自分が登録したパーティ（null=未登録）
+  const [showEntry, setShowEntry] = useState(false);
+  const [isWorking, setIsWorking] = useState(false);
+  const [error, setError] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  // CPUモード（1人テスト）：AIレベル（'random' | 'normal'）。デフォルトはランダム
+  const [aiLevel, setAiLevel] = useState("random");
+  // onBattleReady は1回だけ呼ぶ（ポーリングの重複送信防止）
+  const battleReadyRef = useRef(false);
+  const intervalRef = useRef(null);
+  // 音声ガイド：最後に読み上げたフェーズのキー（ポーリングの重複読み上げ防止）
+  const lastSpokenKeyRef = useRef("");
+
+  // アンマウント時：再生中の音声を停止（クリーンアップ）
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+    };
+  }, []);
+
+  // ===== 音声ガイド（Step TTS-1）：フェーズ状態が変化した瞬間だけ 1 回読み上げ =====
+  // 1秒ポーリングで再描画が走るため、lastSpokenKeyRef でキー管理し、
+  // 状態が変化したときのみ speak() を呼ぶ。
+  const isCpuModeEarly = roomState?.mode === "cpu";
+  const oppJoinedEarly =
+    player === "P1"
+      ? (roomState?.players?.P2?.joined ?? false)
+      : (roomState?.players?.P1?.joined ?? false);
+  useEffect(() => {
+    let key = "";
+    let text = "";
+    if (roomCode === null) {
+      // 入室メニュー表示時
+      key = "lobby:menu";
+      text = "ルームをつくるか、あいことばをいれてね";
+    } else if (!isCpuModeEarly && !oppJoinedEarly) {
+      // ルーム作成後・P2 入室待ち
+      key = "lobby:waiting-opp";
+      text = "ルームができたよ！あいてにばんごうをおしえてね";
+    } else if (myTeam !== null && roomState?.status !== "SELECT") {
+      // 自分のパーティ登録済み・相手待ち
+      key = "lobby:waiting-team";
+      text = "あいてのじゅんびをまっているよ";
+    }
+    if (key && key !== lastSpokenKeyRef.current) {
+      lastSpokenKeyRef.current = key;
+      speak(text);
+    }
+  }, [roomCode, myTeam, roomState, isCpuModeEarly, oppJoinedEarly]);
+
+  // ===== ステップ②：1秒間隔のルーム状態ポーリング =====
+  // roomCode がある間のみ実行。アンマウント時・退出時に必ず clearInterval。
+  useEffect(() => {
+    if (!roomCode) return;
+    let cancelled = false;
+
+    const stop = () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+    };
+
+    const pollOnce = async () => {
+      try {
+        const state = await fetchRoomState(roomCode, player);
+        if (cancelled) return;
+        setRoomState(state);
+        // ステップ③：両者の準備完了を検知 → バトル開始通知（1回のみ）
+        if (state.status === "SELECT" && !battleReadyRef.current) {
+          battleReadyRef.current = true;
+          stop();
+          onBattleReady({ roomCode, player, initialRoomState: state });
+        }
+      } catch (err) {
+        if (cancelled) return;
+        // 404（ルームがTTLで消えた）／つうしんエラー：ポーリングを停止して案内
+        stop();
+        setError(`ルームの つうしんが ちぇどされました。（${err.message}）`);
+      }
+    };
+
+    pollOnce();
+    intervalRef.current = setInterval(pollOnce, POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, [roomCode, player, onBattleReady]);
+
+  // ===== ステップ①：ルームを つくる（P1） =====
+  const handleCreate = useCallback(async () => {
+    unlockTts();
+    if (isWorking) return;
+    setIsWorking(true);
+    setError("");
+    try {
+      const result = await createRoom();
+      setRoomCode(result.roomCode);
+      setPlayer("P1");
+      setRoomState(result.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsWorking(false);
+    }
+  }, [isWorking]);
+
+  // ===== ステップ①：ルームに はいる（P2） =====
+  const handleJoin = useCallback(async () => {
+    unlockTts();
+    if (isWorking) return;
+    const code = joinCode.trim();
+    if (!/^\d{4}$/.test(code)) {
+      setError("4桁の ルームコードを 入力してね");
+      return;
+    }
+    setIsWorking(true);
+    setError("");
+    try {
+      const result = await joinRoom(code);
+      setRoomCode(result.roomCode);
+      setPlayer("P2");
+      setRoomState(result.state);
+    } catch (err) {
+      // 404（ルームが 存在しない）／409（ルームが 満員）など：サーバーのメッセージを案内
+      setError(err.message);
+    } finally {
+      setIsWorking(false);
+    }
+  }, [isWorking, joinCode]);
+
+  // ===== ステップ①：CPUと たいせん（1人テスト） =====
+  // P2（CPU）はサーバー側で入室・6体登録済み。
+  // P1 がパーティを登録した瞬間に SELECT となり、ステップ②でそのまま onBattleReady へ。
+  const handleCreateCpu = useCallback(async () => {
+    unlockTts();
+    if (isWorking) return;
+    setIsWorking(true);
+    setError("");
+    try {
+      const result = await createRoom({ mode: "cpu", aiLevel });
+      setRoomCode(result.roomCode);
+      setPlayer("P1");
+      setRoomState(result.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsWorking(false);
+    }
+  }, [isWorking, aiLevel]);
+
+  // ===== ステップ②：6体登録完了 → サーバーに送信 =====
+  const handleSingleComplete = useCallback(
+    async (team) => {
+      setShowEntry(false);
+      setIsWorking(true);
+      try {
+        // POST /team のレスポンスは { roomCode, player, state } の包装。
+        // state 本体を抜いてルーム状態として保存する（BattleScreen と同一の unwrap）。
+        const result = await submitRoomTeam(roomCode, player, team);
+        const state = result?.state ?? result;
+        setMyTeam(team);
+        setRoomState(state);
+        // 相手チームと合わせ両者揃った瞬間は即 SELECT（ポーリング待たない）
+        if (state.status === "SELECT" && !battleReadyRef.current) {
+          battleReadyRef.current = true;
+          onBattleReady({ roomCode, player, initialRoomState: state });
+        }
+      } catch (err) {
+        setError(err.message);
+        setShowEntry(true); // 登録画面に戻して再挑戦
+      } finally {
+        setIsWorking(false);
+      }
+    },
+    [roomCode, player, onBattleReady]
+  );
+
+  // エントリー中を中止してロビー待機へ戻る（チームは破棄）
+  const handleCancelEntry = useCallback(() => {
+    setShowEntry(false);
+    setError("");
+  }, []);
+
+  // ===== ステップ②：自分のパーティ登録中（EntryScreen 1プレイヤーモード） =====
+  if (roomCode !== null && showEntry) {
+    return (
+      <EntryScreen
+        singlePlayerLabel={player}
+        onSingleComplete={handleSingleComplete}
+        onCancel={handleCancelEntry}
+      />
+    );
+  }
+
+  // ===== ステップ①：入室メニュー =====
+  if (roomCode === null) {
+    return (
+      <div className="window">
+        <div className="window-title">つうしんたいせん</div>
+        <p className="window-subtitle">
+          2だい で 1つのルーム。
+          <br />
+          4桁の ルームコード が 合言葉だよ！
+        </p>
+
+        <div className="lobby-actions">
+          <button
+            className="btn btn-primary"
+            data-sfx="confirm"
+            onClick={handleCreate}
+            disabled={isWorking}
+          >
+            ルームを つくる（P1）
+          </button>
+        </div>
+
+        <div className="lobby-join">
+          <p className="lobby-join-label">ルームに はいる（P2）</p>
+          <input
+            className="lobby-code-input"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={4}
+            value={joinCode}
+            onChange={(e) =>
+              setJoinCode(e.target.value.replace(/\D/g, "").slice(0, 4))
+            }
+            placeholder="4桁"
+            aria-label="ルームコード"
+          />
+          <button
+            className="btn"
+            data-sfx="confirm"
+            onClick={handleJoin}
+            disabled={isWorking || joinCode.length !== 4}
+          >
+            さんか する
+          </button>
+        </div>
+
+        {/* CPUとたいせん（1人テスト）セクション */}
+        <div className="lobby-cpu">
+          <p className="lobby-cpu-label">CPUと たいせん（1人テスト）</p>
+          <div className="lobby-ai-toggle" role="radiogroup" aria-label="AIレベル">
+            <label>
+              <input
+                type="radio"
+                name="aiLevel"
+                value="random"
+                checked={aiLevel === "random"}
+                onChange={() => setAiLevel("random")}
+              />
+              ランダム（テスト用）
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="aiLevel"
+                value="normal"
+                checked={aiLevel === "normal"}
+                onChange={() => setAiLevel("normal")}
+              />
+              ふつう（AI）
+            </label>
+          </div>
+          <button
+            className="btn btn-primary"
+            data-sfx="confirm"
+            onClick={handleCreateCpu}
+            disabled={isWorking}
+          >
+            CPUと たいせん
+          </button>
+        </div>
+
+        {error && <p className="lobby-error">{error}</p>}
+
+        <div className="lobby-actions">
+          <button
+            className="btn"
+            data-sfx="cancel"
+            onClick={() => {
+              unlockTts();
+              onBack();
+            }}
+          >
+            タイトルへ もどる
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== ステップ②：ルーム待機 ＆ 自分のパーティ登録 =====
+  // CPUモード（1人テスト）：相手はCPU。レベル表示とルームコード表示を切り替える。
+  const isCpuMode = roomState?.mode === "cpu";
+  const aiLevelLabel = roomState?.aiLevel === "normal" ? "ふつう" : "ランダム";
+  const oppKey = player === "P1" ? "P2" : "P1";
+  const opp = roomState?.players?.[oppKey] ?? null;
+  const oppJoined = opp ? opp.joined : false;
+  const readyLabel = (key) =>
+    roomState?.players?.[key]?.hasTeam
+      ? "じゅんびOK"
+      : "えらびちゅう";
+
+  // 待機メッセージ：P2未入室はコード案内、P2入室済み・相手未登録は登録待ち
+  // CPUモード：相手はCPU（常に入室済み）なのでルームコード案内は不要
+  const waitMessage = isCpuMode ? (
+    <>CPUの たいせん じゅんびが かんりょうしました。はじまる まつ…</>
+  ) : player === "P1" && !oppJoined ? (
+    <>
+      あいてに ルームコード <b>{roomCode}</b> を おしえてね！
+    </>
+  ) : (
+    <>あいてが パーティを とうろくするのを まっています…</>
+  );
+
+  return (
+    <div className="window">
+      <div className="window-title">
+        {player} の つうしんロビー
+      </div>
+
+      {/* 上部：ルーム情報バー（常時表示） */}
+      <div className="lobby-info-bar">
+        <div className="lobby-info-row">
+          <span className="lobby-room-code">
+            {isCpuMode ? `ROOM: ${roomCode} [CPU]` : `ルーム: ${roomCode}`}
+          </span>
+          <span className="lobby-badge">じぶん: {player}</span>
+        </div>
+        <div className="lobby-info-row">
+          <span>
+            あいて:{" "}
+            {isCpuMode
+              ? `CPU (${aiLevelLabel}) じゅんびOK`
+              : oppJoined
+                ? "入室ずみ"
+                : "待機中…"}
+          </span>
+          <span>
+            <span className="lobby-ready">P1: {readyLabel("P1")}</span>{" "}
+            <span className="lobby-ready">P2: {readyLabel("P2")}</span>
+          </span>
+        </div>
+      </div>
+
+      {error && <p className="lobby-error">{error}</p>}
+
+      {myTeam === null && !error ? (
+        <>
+          <p className="lobby-note">
+            自分の パーティを まず とうろくしてね
+            <br />
+            （あいての 入室を まつ 必要は ないよ）
+          </p>
+          <div className="lobby-actions">
+            <button
+              className="btn btn-primary"
+              data-sfx="confirm"
+              onClick={() => {
+                unlockTts();
+                setShowEntry(true);
+              }}
+            >
+              パーティを とうろくする
+            </button>
+          </div>
+        </>
+      ) : (
+        myTeam !== null && (
+          <>
+            <div className="lobby-my-team">
+              <p className="lobby-my-team-title">
+                じぶんの パーティ（とうろくずみ）
+              </p>
+              {myTeam.map((p, i) => (
+                <div key={`${p.id ?? p.name}-${i}`} className="lobby-team-row">
+                  <span className="lobby-team-label">
+                    {i < LEAD_COUNT ? "先発" : "控え"}
+                  </span>
+                  {p.sprites?.front ? (
+                    <img
+                      className="pixel-img lobby-team-img"
+                      src={p.sprites.front}
+                      alt={p.name}
+                    />
+                  ) : null}
+                  <span>{p.name}</span>
+                </div>
+              ))}
+            </div>
+            <p className="lobby-wait-msg">{waitMessage}</p>
+          </>
+        )
+      )}
+
+      <div className="lobby-actions">
+        <button
+          className="btn"
+          data-sfx="cancel"
+          onClick={() => {
+            unlockTts();
+            onBack();
+          }}
+        >
+          タイトルへ もどる
+        </button>
+      </div>
+    </div>
+  );
+}
+</file>
+
 <file path="battle-app/package.json">
 {
   "name": "battle-app",
@@ -13763,6 +13843,7 @@ import BattleScreen from "./components/BattleScreen.jsx";
 import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
 import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
 import { playBgm, stopBgm } from "./utils/battleBgm.js";
+import { playUiSfx } from "./utils/battleSfx.js";
 
 // モード選択画面（Step Net-2）：オフライン／オンラインの導線
 function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
@@ -13775,10 +13856,18 @@ function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
         1戦！
       </p>
       <div className="entry-footer">
-        <button className="btn btn-primary" onClick={onSelectOffline}>
+        <button
+          className="btn btn-primary"
+          data-sfx="confirm"
+          onClick={onSelectOffline}
+        >
           1だいで たいせん（オフライン）
         </button>
-        <button className="btn btn-primary" onClick={onSelectOnline}>
+        <button
+          className="btn btn-primary"
+          data-sfx="confirm"
+          onClick={onSelectOnline}
+        >
           2だいで つうしんたいせん（オンライン）
         </button>
       </div>
@@ -13833,6 +13922,38 @@ export default function App() {
 
   const backToTitle = useCallback(() => {
     setPhase("MODE");
+  }, []);
+
+  // UI操作SE（Step UI-SFX）：グローバルクリック委譲（Event Delegation）。
+  // document レベルで click を捕捉し、操作可能なUI要素なら音色を判定して
+  // playUiSfx() を再生する。個別コンポーネントの onClick を触らない。
+  useEffect(() => {
+    const UI_SFX_TYPES = new Set(["confirm", "cancel", "select", "click"]);
+    const handleGlobalClick = (event) => {
+      if (!(event.target instanceof Element)) return;
+      const el = event.target.closest(
+        'button, [role="button"], .battle-card-selectable, .slot-filled, ' +
+          'input[type="radio"], input[type="checkbox"], label'
+      );
+      if (!el) return;
+      // 非活性・無効指定の要素は鳴らさない
+      if (el.disabled === true) return;
+      if (el.getAttribute("aria-disabled") === "true") return;
+      if (el.dataset.sfx === "none") return;
+      // 音色判定：① data-sfx 指定 → ② カード・スロットクラス → ③ デフォルト click
+      const sfxType =
+        UI_SFX_TYPES.has(el.dataset.sfx)
+          ? el.dataset.sfx
+          : el.classList.contains("battle-card-selectable") ||
+            el.classList.contains("pokemon-card") ||
+            el.classList.contains("slot-filled")
+            ? "select"
+            : "click";
+      playUiSfx(sfxType);
+    };
+    document.addEventListener("click", handleGlobalClick, { capture: true });
+    return () =>
+      document.removeEventListener("click", handleGlobalClick, { capture: true });
   }, []);
 
   // オンライン：両者の準備完了通知（OnlineLobbyScreen のポーリング検知）
@@ -14132,6 +14253,7 @@ export default function EntryScreen({
       <div className="scan-bar">
         <button
           className="btn btn-scan"
+          data-sfx="click"
           onClick={handleOpenCamera}
           disabled={isComplete}
           aria-label="カメラでピックをスキャン"
@@ -14199,20 +14321,31 @@ export default function EntryScreen({
       {/* 下部：決定ボタン */}
       <div className="entry-footer">
         {isSingleMode && onCancel && (
-          <button className="btn" onClick={onCancel}>
+          <button className="btn" data-sfx="cancel" onClick={onCancel}>
             やめる（ロビーへ もどる）
           </button>
         )}
         {isSingleMode && (
-          <button className="btn" onClick={randomSix} disabled={isComplete}>
+          <button
+            className="btn"
+            data-sfx="click"
+            onClick={randomSix}
+            disabled={isComplete}
+          >
             🎲 おまかせ6たい セット
           </button>
         )}
-        <button className="btn" onClick={randomSelect} disabled={isComplete}>
+        <button
+          className="btn"
+          data-sfx="click"
+          onClick={randomSelect}
+          disabled={isComplete}
+        >
           ランダムで6たい えらぶ
         </button>
         <button
           className="btn btn-primary"
+          data-sfx="confirm"
           onClick={() => {
             unlockTts();
             isSingleMode ? onSingleComplete(team) : onConfirm(team);
@@ -15934,6 +16067,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           {/* 効果音ミュート切替（Step UI-4：操作の邪魔にならないヘッダー隅に配置） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleSfx}
             aria-pressed={sfxMuted}
             title="効果音 ON/OFF"
@@ -15955,6 +16089,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           {/* 音声ガイドミュート切替（Step TTS-1：SEボタンの隣に同じデザインで配置） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleTts}
             aria-pressed={ttsMuted}
             title="音声ガイド ON/OFF"
@@ -15976,6 +16111,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           {/* BGMミュート切替（Step BGM-1：こえボタンの隣に同じデザインで配置） */}
           <button
             className="battle-sfx-toggle"
+            data-sfx="click"
             onClick={toggleBgm}
             aria-pressed={bgmMuted}
             title="BGM ON/OFF"
@@ -15996,6 +16132,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           </button>
           <button
             className="battle-reset-hp"
+            data-sfx="cancel"
             onClick={resetAll}
             disabled={isAnimating}
             title="テスト用：全HP回復して最初からやり直す"
@@ -16004,6 +16141,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           </button>
           <button
             className="battle-back"
+            data-sfx="cancel"
             onClick={onBack}
             disabled={isAnimating}
           >
@@ -16418,6 +16556,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             <button
               type="button"
               className="battle-confirm-ok"
+              data-sfx="confirm"
               onClick={confirmSelection}
               disabled={isAnimating}
             >
@@ -16431,6 +16570,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
               <button
                 type="button"
                 className="battle-message-reset"
+                data-sfx="cancel"
                 onClick={resetSelection}
                 disabled={isAnimating}
               >
@@ -16441,6 +16581,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
               <button
                 type="button"
                 className="battle-message-reset"
+                data-sfx="cancel"
                 onClick={resetAll}
                 disabled={isAnimating}
               >
@@ -16467,6 +16608,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             </p>
             <button
               className="battle-handover-btn"
+              data-sfx="confirm"
               onClick={() => {
                 setPendingIndex(null); // 仮選択のリセット（Step UI-8：目隠しからP2へ進むとき）
                 setTurnPhase(PHASE_SELECT_P2);
@@ -16490,6 +16632,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             </p>
             <button
               className="battle-handover-btn"
+              data-sfx="confirm"
               onClick={() => {
                 setTurnPhase(PHASE_REPLACE_P2);
                 setMessage(
@@ -16571,5 +16714,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
    - `<file>` タグ内のコードは、一般的なソースコードとしてそのまま記述してください（HTMLエスケープ等は不要です）。
 5. **解説が必要な場合**:
    - もし説明やコメントが必要な場合は、XMLの外に書くのではなく、各ソースコード内のコメント文として記述してください。
+
+## 補足情報
+
+1. これはポケモンフレンダのピックを使ったpvpゲームのコードベースです。
+2. Opencode + Qwen3.8 27bを使ってエージェントコーディングしています。指示書の生成を指示された場合は、このレベルのモデルでも開発できる指示書を生成してください。
 
 </instruction>
