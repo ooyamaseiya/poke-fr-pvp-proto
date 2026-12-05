@@ -8,7 +8,7 @@ data/processed/
 data/processed_realistic/
 *.pth
 *.zip
-webapp/dist/
+battle-app/dist/
 
 generated.xml
 
