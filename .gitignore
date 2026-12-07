@@ -9,6 +9,8 @@ data/processed_realistic/
 *.pth
 *.zip
 battle-app/dist/
+battle-app/test-results/
+battle-app/playwright-report/
 
 generated.xml
 
