@@ -1,0 +1,911 @@
+// E2E モック バattle サーバー（battle-app/server 互換）
+// ============================================================
+// battle-app/server の仕様に準拠した軽量 HTTP モックサーバー。
+// - Express + Node.js 標準モジュールのみ使用
+// - ESM（package.json の "type": "module" に合わせる）
+// - 決定論的：Math.random() 不使用（固定ルームコード 1001〜、固定ダメージ、
+//   同速は常に P1 先攻）
+// - 実サーバー（battle-app/server/**）への import 禁止
+
+import express from "express";
+import http from "node:http";
+import { MOCK_POKEMONS, DEFAULT_RECOGNIZE_RESPONSE } from "./mockData.js";
+
+// ---------------------------------------------------------------------------
+// 定数
+// ---------------------------------------------------------------------------
+const MAX_TURNS = 6;
+const DEFAULT_FIXED_DAMAGE = 50;
+
+// ---------------------------------------------------------------------------
+// ルーム管理（インメモリ）
+// ---------------------------------------------------------------------------
+const rooms = new Map();
+let roomCodeCounter = 1001;
+
+// モック設定（/__mock/config で変更可能）
+let mockConfig = {
+  fixedDamage: DEFAULT_FIXED_DAMAGE,
+  recognizeResponse: null,
+  forceErrors: {},
+  delayMs: 0,
+};
+
+// ---------------------------------------------------------------------------
+// ヘルパー
+// ---------------------------------------------------------------------------
+const sleep = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
+
+function generateRoomCode() {
+  const code = String(roomCodeCounter);
+  roomCodeCounter += 1;
+  return code;
+}
+
+function isPlayer(player) {
+  return player === "P1" || "P2";
+}
+
+function makePlayerState(joined) {
+  return {
+    joined,
+    team: null,
+    field: null,
+    bench: null,
+    initialTotal: null,
+    selectedIndex: null,
+  };
+}
+
+function validateTeam(team) {
+  if (!Array.isArray(team)) throw { status: 400, message: "team は配列である必要があります" };
+  if (team.length < 1 || team.length > 6) throw { status: 400, message: "team は 1〜6 体の配列である必要があります" };
+  for (const p of team) {
+    if (typeof p !== "object" || p === null) throw { status: 400, message: "team の要素はポケモンオブジェクトである必要があります" };
+    if (typeof p.name !== "string" || p.name.trim() === "") throw { status: 400, message: "各ポケモンに name（空文字不可）が必要です" };
+    if (typeof p.maxHp !== "number" || !Number.isInteger(p.maxHp) || p.maxHp <= 0) throw { status: 400, message: "各ポケモンに正の整数の maxHp が必要です" };
+  }
+}
+
+function initSideState(team) {
+  const field = team.slice(0, 3).map((p) => ({
+    ...p,
+    atk: typeof p.atk === "number" ? p.atk : 100,
+    def: typeof p.def === "number" ? p.def : 100,
+    spd: typeof p.spd === "number" ? p.spd : 3,
+    currentHp: p.maxHp,
+    isFainted: false,
+    fatigueTurns: 0,
+  }));
+  const bench = team.slice(3, 6);
+  return { field, bench, initialTotal: field.length + bench.length };
+}
+
+function countAlive(field, bench) {
+  const fieldAlive = field.filter((p) => !p.isFainted).length;
+  return fieldAlive + bench.length;
+}
+
+function calcTotalRemainingHp(field, bench) {
+  const fieldHp = field.reduce((sum, p) => sum + (p.isFainted ? 0 : Math.max(0, p.currentHp)), 0);
+  const benchHp = bench.reduce((sum, p) => sum + p.maxHp, 0);
+  return fieldHp + benchHp;
+}
+
+/**
+ * 固定ダメージの全体攻撃（乱数なし）。
+ * 相手生存ポケモン全員に fixedDamage を与える。
+ */
+function applyFixedDamageAttack(attacker, defenderField) {
+  const dmg = mockConfig.fixedDamage;
+  let totalDamage = 0;
+  const perTargetDamages = [];
+  const newlyFaintedIndices = [];
+  const nextField = defenderField.map((p, i) => {
+    if (p.isFainted) {
+      perTargetDamages.push(0);
+      return p;
+    }
+    const nextHp = Math.max(0, p.currentHp - dmg);
+    totalDamage += dmg;
+    perTargetDamages.push(dmg);
+    const fainted = nextHp <= 0;
+    if (fainted) newlyFaintedIndices.push(i);
+    return { ...p, currentHp: nextHp, isFainted: fainted };
+  });
+  return { nextField, perTargetDamages, totalDamage, newlyFaintedIndices };
+}
+
+/**
+ * 疲労更新（攻撃したポケモンは fatigueTurns=2、それ以外は -1 下限0、詰み防止）。
+ */
+function updateFatigue(field, attackedSet) {
+  const decremented = field.map((p, i) => {
+    const wasAttacker = attackedSet.has(i);
+    let fatigue = p.fatigueTurns;
+    if (!wasAttacker && fatigue > 0) fatigue = Math.max(0, fatigue - 1);
+    if (wasAttacker) fatigue = 2;
+    return { ...p, fatigueTurns: fatigue };
+  });
+  // 詰み防止
+  const survivors = decremented.filter((p) => !p.isFainted);
+  if (survivors.length > 0 && survivors.every((p) => p.fatigueTurns > 0)) {
+    const minFatigue = Math.min(...survivors.map((p) => p.fatigueTurns));
+    return decremented.map((p) =>
+      p.isFainted ? p : { ...p, fatigueTurns: Math.max(0, p.fatigueTurns - minFatigue) }
+    );
+  }
+  return decremented;
+}
+
+/**
+ * 勝敗判定（KO数 → 残りHP合計 → 引き分け）。
+ */
+function judgeBattleResult(p1Field, p1Bench, p2Field, p2Bench, p1InitialTotal, p2InitialTotal) {
+  const p1Alive = countAlive(p1Field, p1Bench);
+  const p2Alive = countAlive(p2Field, p2Bench);
+  const p1Ko = Math.max(0, p2InitialTotal - p2Alive);
+  const p2Ko = Math.max(0, p1InitialTotal - p1Alive);
+  const p1RemainingHp = calcTotalRemainingHp(p1Field, p1Bench);
+  const p2RemainingHp = calcTotalRemainingHp(p2Field, p2Bench);
+
+  let winner;
+  let reason;
+  if (p1Ko > p2Ko) {
+    winner = "P1";
+    reason = p2Alive === 0 ? "あいてを ぜんめつさせて しょうり！" : "たおした かずで しょうり！";
+  } else if (p2Ko > p1Ko) {
+    winner = "P2";
+    reason = p1Alive === 0 ? "あいてを ぜんめつさせて しょうり！" : "たおした かずで しょうり！";
+  } else if (p1RemainingHp > p2RemainingHp) {
+    winner = "P1";
+    reason = "のこりHP ごうけいで はんていがち！";
+  } else if (p2RemainingHp > p1RemainingHp) {
+    winner = "P2";
+    reason = "のこりHP ごうけいで はんていがち！";
+  } else {
+    winner = "DRAW";
+    reason = "たおした かずも HPも おなじ！";
+  }
+
+  return { winner, reason, p1Ko, p2Ko, p1RemainingHp, p2RemainingHp };
+}
+
+/**
+ * 攻撃イベント生成（フロントエンド演出用）。
+ */
+function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res) {
+  return {
+    attackerPlayer,
+    defenderPlayer,
+    attackerIndex,
+    defenderIndex,
+    attackerName: pokemon.name,
+    moveName: pokemon.moveName || "たいあたり",
+    moveType: pokemon.moveType || "ノーマル",
+    moveCategory: pokemon.moveCategory || "物理",
+    isSpecial: !!pokemon.isSpecial,
+    gimmickType: pokemon.gimmickType || "",
+    effectiveness: 1,
+    totalDamage: res.totalDamage,
+    perTargetDamages: res.perTargetDamages,
+    fieldAfterAttack: res.nextField,
+    newlyFaintedIndices: res.newlyFaintedIndices,
+  };
+}
+
+/**
+ * 1ターンの解決（決定論的：同速は常に P1 先攻、固定ダメージ）。
+ */
+function resolveTurn(room, p1Sel, p2Sel) {
+  // 呼び出し元（resolveCurrentTurn）はフラットなオブジェクト
+  // { p1Field, p2Field, p1Bench, p2Bench, p1InitialTotal, p2InitialTotal, turn } を渡す。
+  let p1Field = room.p1Field;
+  let p2Field = room.p2Field;
+  const p1Bench = room.p1Bench;
+  const p2Bench = room.p2Bench;
+  const p1InitialTotal = room.p1InitialTotal;
+  const p2InitialTotal = room.p2InitialTotal;
+  const turn = room.turn;
+
+  // 1. すばやさ比較（同速は常に P1 先攻）
+  const p1Pokemon = p1Field[p1Sel];
+  const p2Pokemon = p2Field[p2Sel];
+  let turnOrder;
+  if (p1Pokemon.spd > p2Pokemon.spd) {
+    turnOrder = { first: "P1", second: "P2", isTie: false };
+  } else if (p2Pokemon.spd > p1Pokemon.spd) {
+    turnOrder = { first: "P2", second: "P1", isTie: false };
+  } else {
+    turnOrder = { first: "P1", second: "P2", isTie: true };
+  }
+
+  const firstPlayer = turnOrder.first;
+  const secondPlayer = turnOrder.second;
+  const firstSel = firstPlayer === "P1" ? p1Sel : p2Sel;
+  const secondSel = secondPlayer === "P1" ? p1Sel : p2Sel;
+
+  const attacks = [];
+  const p1Attacked = new Set();
+  const p2Attacked = new Set();
+
+  // 2. 先攻の攻撃
+  const firstPokemon = firstPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
+  if (firstPlayer === "P1") p1Attacked.add(p1Sel);
+  else p2Attacked.add(p2Sel);
+  const firstDefenderField = secondPlayer === "P1" ? p1Field : p2Field;
+  const firstAttackRes = applyFixedDamageAttack(firstPokemon, firstDefenderField);
+  attacks.push(
+    makeAttackEvent(firstPlayer, secondPlayer, firstSel, secondSel, firstPokemon, firstAttackRes)
+  );
+  if (secondPlayer === "P1") p1Field = firstAttackRes.nextField;
+  else p2Field = firstAttackRes.nextField;
+
+  // 3. 後攻のひんしチェック＆後攻の攻撃
+  const secondPokemon = secondPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
+  let skippedSecond = null;
+  if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
+    skippedSecond = {
+      player: secondPlayer,
+      pokemonName: secondPokemon.name,
+      reason: "FAINTED",
+    };
+  } else {
+    if (secondPlayer === "P1") p1Attacked.add(p1Sel);
+    else p2Attacked.add(p2Sel);
+    const secondDefenderField = firstPlayer === "P1" ? p1Field : p2Field;
+    const secondAttackRes = applyFixedDamageAttack(secondPokemon, secondDefenderField);
+    attacks.push(
+      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondPokemon, secondAttackRes)
+    );
+    if (firstPlayer === "P1") p1Field = secondAttackRes.nextField;
+    else p2Field = secondAttackRes.nextField;
+  }
+
+  // 4. 疲労更新
+  p1Field = updateFatigue(p1Field, p1Attacked);
+  p2Field = updateFatigue(p2Field, p2Attacked);
+
+  // 5. 勝敗・交代フェーズ判定
+  const p1Alive = countAlive(p1Field, p1Bench);
+  const p2Alive = countAlive(p2Field, p2Bench);
+  let nextStatus;
+  let pendingReplaces;
+  let battleResult = null;
+  if (p1Alive === 0 || p2Alive === 0 || turn >= MAX_TURNS) {
+    nextStatus = "RESULT";
+    pendingReplaces = { P1: false, P2: false };
+    battleResult = judgeBattleResult(p1Field, p1Bench, p2Field, p2Bench, p1InitialTotal, p2InitialTotal);
+  } else {
+    const p1NeedsReplace = p1Field.some((p) => p.isFainted) && p1Bench.length > 0;
+    const p2NeedsReplace = p2Field.some((p) => p.isFainted) && p2Bench.length > 0;
+    if (p1NeedsReplace || p2NeedsReplace) {
+      nextStatus = "REPLACE";
+      pendingReplaces = { P1: p1NeedsReplace, P2: p2NeedsReplace };
+    } else {
+      nextStatus = "SELECT";
+      pendingReplaces = { P1: false, P2: false };
+    }
+  }
+
+  const turnResult = {
+    turnNumber: turn,
+    turnOrder,
+    attacks,
+    skippedSecond,
+    nextStatus,
+    pendingReplaces,
+    battleResult,
+  };
+
+  return {
+    p1Field,
+    p2Field,
+    turnResult,
+    nextTurn: nextStatus === "SELECT" ? turn + 1 : turn,
+  };
+}
+
+/**
+ * CPU 自動攻撃選択：先頭の生存・非疲労ポケモンを返す（決定論的）。
+ */
+function cpuChooseAttackIndex(room, playerKey) {
+  const field = room[playerKey].field;
+  if (!field || field.length === 0) return null;
+  for (let i = 0; i < field.length; i++) {
+    if (field[i] && !field[i].isFainted && (field[i].fatigueTurns ?? 0) === 0) return i;
+  }
+  // 全員疲労中：先頭の生存ポケモン
+  const firstAlive = field.findIndex((p) => p && !p.isFainted);
+  return firstAlive === -1 ? null : firstAlive;
+}
+
+/**
+ * CPU 自動控え選択：控え先頭を返す（決定論的）。
+ */
+function cpuChooseBenchIndex(room, playerKey) {
+  const bench = room[playerKey].bench;
+  if (!Array.isArray(bench) || bench.length === 0) return null;
+  return 0;
+}
+
+/**
+ * CPU 自動応答：P1 選択直後に P2（CPU）の行動を自動解決。
+ */
+function runCpuAutoActions(room) {
+  if (room.mode !== "cpu") return;
+
+  // 1. 攻撃選択の自動応答
+  if (
+    room.status === "SELECT" &&
+    room.P1.selectedIndex !== null &&
+    room.P2.selectedIndex === null
+  ) {
+    const cpuIdx = cpuChooseAttackIndex(room, "P2");
+    if (cpuIdx !== null) {
+      room.P2.selectedIndex = cpuIdx;
+      resolveCurrentTurn(room);
+    }
+  }
+
+  // 2. ひんし時の控え交代自動応答
+  if (room.status === "REPLACE" && room.pendingReplaces.P2 === true) {
+    let guard = 0;
+    while (room.status === "REPLACE" && room.pendingReplaces.P2 && guard < 6) {
+      const benchIdx = cpuChooseBenchIndex(room, "P2");
+      if (benchIdx === null) {
+        room.pendingReplaces.P2 = false;
+        break;
+      }
+      performReplace(room, "P2", benchIdx);
+      guard += 1;
+    }
+    if (!room.pendingReplaces.P1 && !room.pendingReplaces.P2) {
+      room.turn += 1;
+      room.status = "SELECT";
+    }
+    room.updatedAt = Date.now();
+  }
+}
+
+function resolveCurrentTurn(room) {
+  const p1Sel = room.P1.selectedIndex;
+  const p2Sel = room.P2.selectedIndex;
+  const res = resolveTurn(
+    {
+      p1Field: room.P1.field,
+      p2Field: room.P2.field,
+      p1Bench: room.P1.bench,
+      p2Bench: room.P2.bench,
+      p1InitialTotal: room.P1.initialTotal,
+      p2InitialTotal: room.P2.initialTotal,
+      turn: room.turn,
+    },
+    p1Sel,
+    p2Sel
+  );
+  room.P1.field = res.p1Field;
+  room.P2.field = res.p2Field;
+  room.lastTurnResult = res.turnResult;
+  room.P1.selectedIndex = null;
+  room.P2.selectedIndex = null;
+  room.pendingReplaces = res.turnResult.pendingReplaces;
+  room.turn = res.nextTurn;
+  if (res.turnResult.nextStatus === "RESULT") {
+    room.status = "RESULT";
+    room.battleResult = res.turnResult.battleResult;
+  } else if (res.turnResult.nextStatus === "REPLACE") {
+    room.status = "REPLACE";
+  } else {
+    room.status = "SELECT";
+  }
+  room.updatedAt = Date.now();
+}
+
+function performReplace(room, player, benchIndex) {
+  const side = room[player];
+  const faintedIndex = side.field.findIndex((p) => p.isFainted);
+  const benchPokemon = side.bench[benchIndex];
+  const freshPokemon = {
+    ...benchPokemon,
+    atk: typeof benchPokemon.atk === "number" ? benchPokemon.atk : 100,
+    def: typeof benchPokemon.def === "number" ? benchPokemon.def : 100,
+    spd: typeof benchPokemon.spd === "number" ? benchPokemon.spd : 3,
+    currentHp: benchPokemon.maxHp,
+    isFainted: false,
+    fatigueTurns: 0,
+  };
+  side.field = side.field.map((p, i) => (i === faintedIndex ? freshPokemon : p));
+  side.bench = side.bench.filter((_, i) => i !== benchIndex);
+  room.pendingReplaces[player] = side.field.some((p) => p.isFainted) && side.bench.length > 0;
+}
+
+function resetToSelect(room) {
+  room.status = "SELECT";
+  room.turn = 1;
+  room.pendingReplaces = { P1: false, P2: false };
+  room.lastTurnResult = null;
+  room.battleResult = null;
+}
+
+// ---------------------------------------------------------------------------
+// serializeRoomForPlayer（ブラインド仕様）
+// ---------------------------------------------------------------------------
+function serializeRoomForPlayer(room, viewer) {
+  const isBattlePhase =
+    room.status === "SELECT" || room.status === "REPLACE" || room.status === "RESULT";
+
+  const sideView = (key) => {
+    const side = room[key];
+    const opp = room[key === "P1" ? "P2" : "P1"];
+    return {
+      joined: side.joined,
+      hasTeam: !!side.team,
+      hasSelected: side.selectedIndex !== null,
+      needsReplace: room.pendingReplaces[key],
+      koCount:
+        isBattlePhase && side.initialTotal
+          ? Math.max(0, opp.initialTotal - countAlive(opp.field, opp.bench))
+          : 0,
+      benchCount: side.bench ? side.bench.length : 0,
+      field: isBattlePhase && side.field ? side.field : [],
+      bench: viewer === key && side.bench ? side.bench : [],
+    };
+  };
+
+  return {
+    roomCode: room.code,
+    status: room.status,
+    turn: room.turn,
+    maxTurns: room.maxTurns,
+    mode: room.mode || "pvp",
+    aiLevel: room.aiLevel || "random",
+    updatedAt: room.updatedAt,
+    you: viewer,
+    players: {
+      P1: sideView("P1"),
+      P2: sideView("P2"),
+    },
+    lastTurnResult: room.lastTurnResult,
+    battleResult: room.battleResult,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// CPU ティーム編成（決定論的：MOCK_POKEMONS の先頭6体）
+// ---------------------------------------------------------------------------
+function pickCpuTeam() {
+  return MOCK_POKEMONS.slice(0, 6).map((p) => ({ ...p }));
+}
+
+// ---------------------------------------------------------------------------
+// Express アプリ生成
+// ---------------------------------------------------------------------------
+export function createMockBattleServer() {
+  const app = express();
+  app.use(express.json());
+
+  // forceErrors チェックヘルパー
+  function checkForceError(method, path) {
+    const key = `${method} ${path}`;
+    const forced = mockConfig.forceErrors[key];
+    if (forced) return forced;
+    return null;
+  }
+
+  // --- ヘルスチェック・マスタ取得 ---
+  app.get("/api/health", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    const forced = checkForceError("GET", "/api/health");
+    if (forced) {
+      res.status(forced.status).json(forced.body || { error: "mock forced error" });
+      return;
+    }
+    res.status(200).json({
+      status: "ok",
+      dbCount: MOCK_POKEMONS.length,
+      mode: "mock",
+      mock: true,
+    });
+  });
+
+  app.get("/api/pokemons", async (_req, res) => {
+    await sleep(mockConfig.delayMs);
+    const forced = checkForceError("GET", "/api/pokemons");
+    if (forced) {
+      res.status(forced.status).json(forced.body || { error: "mock forced error" });
+      return;
+    }
+    res.status(200).json(MOCK_POKEMONS);
+  });
+
+  // --- ピック認識 API ---
+  app.post("/api/recognize-pick", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    const forced = checkForceError("POST", "/api/recognize-pick");
+    if (forced) {
+      res.status(forced.status).json(forced.body || { error: "mock forced error" });
+      return;
+    }
+    const response = mockConfig.recognizeResponse || DEFAULT_RECOGNIZE_RESPONSE;
+    res.status(200).json(response);
+  });
+
+  // --- ルーム対戦 API ---
+
+  // POST /api/rooms
+  app.post("/api/rooms", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    const forced = checkForceError("POST", "/api/rooms");
+    if (forced) {
+      res.status(forced.status).json(forced.body || { error: "mock forced error" });
+      return;
+    }
+    try {
+      const body = req.body || {};
+      const { team, cpuTeam } = body;
+      const mode = body.mode === "cpu" ? "cpu" : "pvp";
+      const aiLevel = body.aiLevel === "normal" ? "normal" : "random";
+
+      let resolvedCpuTeam = cpuTeam;
+      if (mode === "cpu" && !resolvedCpuTeam) {
+        resolvedCpuTeam = pickCpuTeam();
+      }
+
+      const room = {
+        code: generateRoomCode(),
+        status: "WAITING_P2",
+        turn: 1,
+        maxTurns: MAX_TURNS,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        pendingReplaces: { P1: false, P2: false },
+        lastTurnResult: null,
+        battleResult: null,
+        mode,
+        aiLevel,
+        P1: makePlayerState(true),
+        P2: makePlayerState(false),
+      };
+      rooms.set(room.code, room);
+
+      if (mode === "cpu") {
+        room.P2.joined = true;
+        if (cpuTeam || resolvedCpuTeam) {
+          const side = initSideState(resolvedCpuTeam);
+          room.P2.team = resolvedCpuTeam;
+          room.P2.field = side.field;
+          room.P2.bench = side.bench;
+          room.P2.initialTotal = side.initialTotal;
+        }
+        if (team) {
+          const side = initSideState(team);
+          room.P1.team = team;
+          room.P1.field = side.field;
+          room.P1.bench = side.bench;
+          room.P1.initialTotal = side.initialTotal;
+          resetToSelect(room);
+        } else {
+          room.status = "TEAM_SETUP";
+        }
+      } else if (team) {
+        const side = initSideState(team);
+        room.P1.team = team;
+        room.P1.field = side.field;
+        room.P1.bench = side.bench;
+        room.P1.initialTotal = side.initialTotal;
+      }
+
+      res.status(201).json({
+        roomCode: room.code,
+        player: "P1",
+        state: serializeRoomForPlayer(room, "P1"),
+      });
+    } catch (err) {
+      const status = err.status || 500;
+      res.status(status).json({ error: err.message || "サーバー内部エラーが発生しました" });
+    }
+  });
+
+  // POST /api/rooms/:code/join
+  app.post("/api/rooms/:code/join", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    const forced = checkForceError("POST", `/api/rooms/${req.params.code}/join`);
+    if (forced) {
+      res.status(forced.status).json(forced.body || { error: "mock forced error" });
+      return;
+    }
+    const room = rooms.get(req.params.code);
+    if (!room) {
+      res.status(404).json({ error: "ルームが見つかりません" });
+      return;
+    }
+    if (room.P2.joined) {
+      res.status(409).json({ error: "このルームは満員です" });
+      return;
+    }
+    room.P2.joined = true;
+    room.updatedAt = Date.now();
+    if (room.P1.team && room.P2.team) {
+      resetToSelect(room);
+    } else {
+      room.status = "TEAM_SETUP";
+    }
+    res.status(200).json({
+      roomCode: room.code,
+      player: "P2",
+      state: serializeRoomForPlayer(room, "P2"),
+    });
+  });
+
+  // GET /api/rooms/:code
+  app.get("/api/rooms/:code", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    const room = rooms.get(req.params.code);
+    if (!room) {
+      res.status(404).json({ error: "ルームが見つかりません" });
+      return;
+    }
+    const player = req.query.player;
+    const viewer = isPlayer(player) ? player : "SPECTATOR";
+    res.status(200).json(serializeRoomForPlayer(room, viewer));
+  });
+
+  // POST /api/rooms/:code/team
+  app.post("/api/rooms/:code/team", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    try {
+      const body = req.body || {};
+      if (!isPlayer(body.player)) throw { status: 400, message: "player は P1 または P2 である必要があります" };
+      const room = rooms.get(req.params.code);
+      if (!room) throw { status: 404, message: "ルームが見つかりません" };
+      if (room.mode === "cpu" && body.player === "P2") {
+        throw { status: 400, message: "CPUモードのルームでは P2（CPU）のパーティ登録はできません" };
+      }
+      validateTeam(body.team);
+      const side = initSideState(body.team);
+      room[body.player].team = body.team;
+      room[body.player].field = side.field;
+      room[body.player].bench = side.bench;
+      room[body.player].initialTotal = side.initialTotal;
+      room.updatedAt = Date.now();
+      if (room.P1.team && room.P2.team) {
+        resetToSelect(room);
+      }
+      res.status(200).json({
+        roomCode: room.code,
+        player: body.player,
+        state: serializeRoomForPlayer(room, body.player),
+      });
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message || "サーバー内部エラー" });
+    }
+  });
+
+  // POST /api/rooms/:code/select
+  app.post("/api/rooms/:code/select", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    try {
+      const body = req.body || {};
+      if (!isPlayer(body.player)) throw { status: 400, message: "player は P1 または P2 である必要があります" };
+      const room = rooms.get(req.params.code);
+      if (!room) throw { status: 404, message: "ルームが見つかりません" };
+      if (room.mode === "cpu" && body.player === "P2") {
+        throw { status: 400, message: "CPUモードのルームでは P2（CPU）の操作はできません" };
+      }
+      if (room.status !== "SELECT") {
+        throw { status: 400, message: "現在 SELECT フェーズでないため選択できません" };
+      }
+      const side = room[body.player];
+      const idx = Number(body.index);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= side.field.length) {
+        throw { status: 400, message: "index が不正です" };
+      }
+      const pokemon = side.field[idx];
+      if (pokemon.isFainted || pokemon.currentHp <= 0) {
+        throw { status: 400, message: "戦闘不能のポケモンは選択できません" };
+      }
+      if (pokemon.fatigueTurns > 0) {
+        throw { status: 400, message: "疲労中のポケモンは選択できません" };
+      }
+
+      side.selectedIndex = idx;
+      room.updatedAt = Date.now();
+
+      // CPU モード：P1 の選択保存直後、P2（CPU）の行動を自動解決
+      runCpuAutoActions(room);
+
+      // まだ片方だけ選択：ターンは実行しない
+      if (room.P1.selectedIndex === null || room.P2.selectedIndex === null) {
+        res.status(200).json({
+          roomCode: room.code,
+          player: body.player,
+          state: serializeRoomForPlayer(room, body.player),
+        });
+        return;
+      }
+
+      // 両者選択揃い：resolveTurn を実行
+      resolveCurrentTurn(room);
+      res.status(200).json({
+        roomCode: room.code,
+        player: body.player,
+        state: serializeRoomForPlayer(room, body.player),
+      });
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message || "サーバー内部エラー" });
+    }
+  });
+
+  // POST /api/rooms/:code/replace
+  app.post("/api/rooms/:code/replace", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    try {
+      const body = req.body || {};
+      if (!isPlayer(body.player)) throw { status: 400, message: "player は P1 または P2 である必要があります" };
+      const room = rooms.get(req.params.code);
+      if (!room) throw { status: 404, message: "ルームが見つかりません" };
+      if (room.mode === "cpu" && body.player === "P2") {
+        throw { status: 400, message: "CPUモードのルームでは P2（CPU）の操作はできません" };
+      }
+      if (room.status !== "REPLACE") {
+        throw { status: 400, message: "現在 REPLACE フェーズでないため交代できません" };
+      }
+      if (!room.pendingReplaces[body.player]) {
+        throw { status: 400, message: "このプレイヤーには交代の必要がありません" };
+      }
+      const side = room[body.player];
+      const idx = Number(body.benchIndex);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= side.bench.length) {
+        throw { status: 400, message: "benchIndex が不正です" };
+      }
+      const faintedIndex = side.field.findIndex((p) => p.isFainted);
+      if (faintedIndex === -1) {
+        throw { status: 400, message: "戦闘不能スロットがありません" };
+      }
+
+      performReplace(room, body.player, idx);
+      room.updatedAt = Date.now();
+
+      // CPU モード：P2 側が残っていれば確実に消化し、次ターンへ進める
+      runCpuAutoActions(room);
+
+      // 両者の交代がすべて完了 → 次のターンへ
+      if (room.status === "REPLACE" && !room.pendingReplaces.P1 && !room.pendingReplaces.P2) {
+        room.turn += 1;
+        room.status = "SELECT";
+      }
+      res.status(200).json({
+        roomCode: room.code,
+        player: body.player,
+        state: serializeRoomForPlayer(room, body.player),
+      });
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message || "サーバー内部エラー" });
+    }
+  });
+
+  // POST /api/rooms/:code/rematch
+  app.post("/api/rooms/:code/rematch", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    try {
+      const body = req.body || {};
+      if (!isPlayer(body.player)) throw { status: 400, message: "player は P1 または P2 である必要があります" };
+      const room = rooms.get(req.params.code);
+      if (!room) throw { status: 404, message: "ルームが見つかりません" };
+      if (room.status !== "RESULT") {
+        throw { status: 400, message: "再戦は試合終了（RESULT）後のみ利用できます" };
+      }
+      for (const key of ["P1", "P2"]) {
+        const p = room[key];
+        if (!p.team) throw { status: 400, message: "登録されたパーティがないため再戦できません" };
+        const side = initSideState(p.team);
+        p.field = side.field;
+        p.bench = side.bench;
+        p.initialTotal = side.initialTotal;
+        p.selectedIndex = null;
+      }
+      room.turn = 1;
+      room.pendingReplaces = { P1: false, P2: false };
+      room.lastTurnResult = null;
+      room.battleResult = null;
+      room.status = "SELECT";
+      room.updatedAt = Date.now();
+      res.status(200).json({
+        roomCode: room.code,
+        player: body.player,
+        state: serializeRoomForPlayer(room, body.player),
+      });
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message || "サーバー内部エラー" });
+    }
+  });
+
+  // --- 管理画面 API（軽量スタブ）---
+  app.get("/api/admin/pokemons", async (_req, res) => {
+    await sleep(mockConfig.delayMs);
+    res.status(200).json(MOCK_POKEMONS);
+  });
+
+  app.post("/api/admin/pokemons", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    const body = req.body || {};
+    if (typeof body.name !== "string" || body.name.trim() === "") {
+      res.status(400).json({ error: "name は必須です（空文字不可）" });
+      return;
+    }
+    if (typeof body.maxHp !== "number" || !Number.isInteger(body.maxHp) || body.maxHp <= 0) {
+      res.status(400).json({ error: "maxHp は正の整数である必要があります" });
+      return;
+    }
+    res.status(200).json(body);
+  });
+
+  app.delete("/api/admin/pokemons/:id", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    res.status(200).json({ deleted: true, id: req.params.id });
+  });
+
+  // --- テスト制御用エンドポイント ---
+  app.post("/__mock/config", (req, res) => {
+    const body = req.body || {};
+    if (body.fixedDamage !== undefined) mockConfig.fixedDamage = body.fixedDamage;
+    if (body.recognizeResponse !== undefined) mockConfig.recognizeResponse = body.recognizeResponse;
+    if (body.forceErrors !== undefined) mockConfig.forceErrors = body.forceErrors;
+    if (body.delayMs !== undefined) mockConfig.delayMs = body.delayMs;
+    res.status(200).json({ ok: true });
+  });
+
+  app.post("/__mock/reset", (_req, res) => {
+    rooms.clear();
+    roomCodeCounter = 1001;
+    mockConfig = {
+      fixedDamage: DEFAULT_FIXED_DAMAGE,
+      recognizeResponse: null,
+      forceErrors: {},
+      delayMs: 0,
+    };
+    res.status(200).json({ ok: true });
+  });
+
+  return app;
+}
+
+/**
+ * モック battle サーバーを起動する。
+ * @param {{ port?: number, host?: string }} [opts]
+ * @returns {Promise<{ server: http.Server, port: number, url: string, close: () => Promise<void> }>}
+ */
+export async function startMockBattleServer({
+  port = Number(process.env.MOCK_SERVER_PORT || 13001),
+  host = "127.0.0.1",
+} = {}) {
+  const app = createMockBattleServer();
+  const server = http.createServer(app);
+
+  await new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(port, host, resolve);
+  });
+
+  const url = `http://${host}:${port}`;
+  return {
+    server,
+    port,
+    url,
+    close: () =>
+      new Promise((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      }),
+  };
+}
+
+// CLI 直接実行時
+if (import.meta.url === `file://${process.argv[1]}`) {
+  startMockBattleServer().then(({ url }) => {
+    console.log(`[mock-battle] listening on ${url}`);
+    const shutdown = () => process.exit(0);
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+  });
+}
