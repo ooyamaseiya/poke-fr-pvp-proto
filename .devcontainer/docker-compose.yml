@@ -10,6 +10,9 @@ services:
         PYTORCH_INDEX_URL: ${PYTORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}
         PIO_LIBRARIES: ${PIO_LIBRARIES:-m5stack/M5Unified}
         GITLEAKS_VERSION: ${GITLEAKS_VERSION:-8.30.0}
+    networks:
+      - ai_isolated
+
     volumes:
       - ..:/workspaces/${PROJECT_NAME:?PROJECT_NAME must be set}:cached
       # node_modules をコンテナ専用ボリュームにしてI/Oとリビルド時の再DLを高速化
@@ -21,6 +24,9 @@ services:
       SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
       DISPLAY: :99
       XDG_RUNTIME_DIR: /tmp/runtime-${CONTAINER_USER:-root}
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,dev-infer.local # ローカル推論サーバーのIP等を除外
     ports:
       - "${APP_PORT:-5173}:${APP_PORT:-5173}"
       - "${NOVNC_PORT:-6080}:${NOVNC_PORT:-6080}"
@@ -31,6 +37,24 @@ services:
     command: sleep infinity
     extra_hosts:
       - "${INFER_HOST:-dev-infer.local}:${DEV_INFER_IP:?DEV_INFER_IP must be set}"
+
+  egress-proxy:
+    image: ubuntu/squid:latest
+    networks:
+      - ai_isolated
+      - external_net
+    volumes:
+      - /etc/devcon-egress/squid.conf:/etc/squid/squid.conf:ro
+      - /etc/devcon-egress/allowed_domains.txt:/etc/squid/allowed_domains.txt:ro
+
+networks:
+  ai_isolated:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+  external_net:
+    driver: bridge
 
 volumes:
   node_modules:
