@@ -4,7 +4,6 @@ services:
       context: ..
       dockerfile: dockerfiles/${DOCKERFILE_NAME:?Dockerfile name must be set}
       args:
-        # BASE_IMAGE は各Dockerfile固有の前提条件となるため削除
         PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:-1.52.0}
         NODE_MAJOR_VERSION: ${NODE_MAJOR_VERSION:-22}
         PYTORCH_INDEX_URL: ${PYTORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}
@@ -12,6 +11,11 @@ services:
         GITLEAKS_VERSION: ${GITLEAKS_VERSION:-8.30.0}
     networks:
       - ai_isolated
+    dns:
+      - 172.30.10.3
+    depends_on:
+      - egress-proxy
+      - egress-dns
 
     volumes:
       - ..:/workspaces/${PROJECT_NAME:?PROJECT_NAME must be set}:cached
@@ -41,12 +45,24 @@ services:
   egress-proxy:
     image: ubuntu/squid:latest
     networks:
-      - ai_isolated
-      - external_net
+      ai_isolated:
+        ipv4_address: 172.30.10.2
+      external_net:
     volumes:
       - /etc/devcon-egress/squid.conf:/etc/squid/squid.conf:ro
       - /etc/devcon-egress/allowed_domains.txt:/etc/squid/allowed_domains.txt:ro
       - /etc/devcon-egress/allowed_ips.txt:/etc/squid/allowed_ips.txt:ro
+
+  egress-dns:
+    image: coredns/coredns:latest
+    command: -conf /etc/coredns/Corefile
+    networks:
+      ai_isolated:
+        ipv4_address: 172.30.10.3
+      external_net:
+    volumes:
+      - /etc/devcon-egress/Corefile:/etc/coredns/Corefile:ro
+      - /etc/devcon-egress/hosts.infer:/etc/coredns/hosts.infer:ro
 
 networks:
   ai_isolated:
