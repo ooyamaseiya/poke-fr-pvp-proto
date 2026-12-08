@@ -26,7 +26,7 @@ services:
       XDG_RUNTIME_DIR: /tmp/runtime-${CONTAINER_USER:-root}
       HTTP_PROXY: http://egress-proxy:3128
       HTTPS_PROXY: http://egress-proxy:3128
-      NO_PROXY: localhost,127.0.0.1,dev-infer.local # ローカル推論サーバーのIP等を除外
+      NO_PROXY: localhost,127.0.0.1
     ports:
       - "${APP_PORT:-5173}:${APP_PORT:-5173}"
       - "${NOVNC_PORT:-6080}:${NOVNC_PORT:-6080}"
@@ -46,6 +46,7 @@ services:
     volumes:
       - /etc/devcon-egress/squid.conf:/etc/squid/squid.conf:ro
       - /etc/devcon-egress/allowed_domains.txt:/etc/squid/allowed_domains.txt:ro
+      - /etc/devcon-egress/allowed_ips.txt:/etc/squid/allowed_ips.txt:ro
 
 networks:
   ai_isolated:
