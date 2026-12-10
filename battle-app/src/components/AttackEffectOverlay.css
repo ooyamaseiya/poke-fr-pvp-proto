@@ -2,6 +2,17 @@
 /* インライン SVG + CSS @keyframes のみで完結する軽量エフェクト。
    配色はルート要素の CSS 変数（--fx-primary / --fx-secondary / --fx-glow）で注入。
    再生時間はすべて 440ms 以内（effect フェーズ 450ms に収まる）。 */
+/*
+   Step 1 追加：全体攻撃の多点ヒット対応。
+   JSX 側が 3スロット座標マップ（PLAYER_SLOTS / ENEMY_SLOTS）で
+   origin（攻撃起点 1点）・targets（着弾点 最大3点）を生成し、
+   SlashFX / BurstFX / SparkleFX / BeamFX / BlizzardFX が
+   targets 全座標に着弾エフェクトを描画する。
+   各ターゲットは同時描画（animationDelay は追加しない）のため、
+   各アニメーションの「delay 込み総再生時間 440ms 以内」の制約は維持される。
+   AuraFX のみ従来通り origin（1点）に描画。
+   prefers-reduced-motion 用の .fx-ring も targets 各座標に配置される。
+*/
 
 /* ルート：ステージ全体を覆う非操作オーバーレイ */
 .fx-overlay {
@@ -267,6 +278,98 @@
   100% {
     opacity: 0;
     transform: translateY(-22px);
+  }
+}
+
+/* ===== ⑥ blizzard（専用: ふぶき）===== */
+/* 相手陣地全体を吹き荒れる猛吹雪。
+   全アニメーションは animation-delay + animation-duration <= 440ms で完走する。 */
+
+/* 冷気フラッシュ幕：対象陣地エリアを覆う半透明の冷気フラッシュ */
+.fx-blizzard-curtain {
+  fill: var(--fx-secondary);
+  opacity: 0;
+  animation: fx-blizzard-curtain-flash 400ms ease-out forwards;
+}
+
+@keyframes fx-blizzard-curtain-flash {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.25;
+  }
+  65% {
+    opacity: 0.15;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 強風ストリーク線：dash が陣地横幅いっぱいに高速で吹き抜ける
+   （pathLength=100 で長さを正規化済み） */
+.fx-blizzard-streak {
+  stroke: var(--fx-primary);
+  stroke-linecap: round;
+  stroke-dasharray: 40 60;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  animation: fx-blizzard-streak-rush 320ms linear forwards;
+}
+
+/* 色バリエーション（配色は CSS 変数のみ） */
+.fx-blizzard-streak-secondary {
+  stroke: var(--fx-secondary);
+}
+
+.fx-blizzard-streak-glow {
+  stroke: var(--fx-glow);
+}
+
+@keyframes fx-blizzard-streak-rush {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 100;
+  }
+  30% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -60;
+  }
+}
+
+/* 氷晶・雪の結晶：回転＋拡大＋風向きへのスライドしながら消える
+   （スライド量は --fx-slip / --fx-drop で JSX 側から注入） */
+.fx-blizzard-crystal {
+  fill: var(--fx-glow);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-blizzard-crystal-drift 280ms ease-out forwards;
+}
+
+.fx-blizzard-crystal-primary {
+  fill: var(--fx-primary);
+}
+
+@keyframes fx-blizzard-crystal-drift {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--fx-slip, 14px), var(--fx-drop, -6px))
+      scale(1.25) rotate(120deg);
   }
 }
 

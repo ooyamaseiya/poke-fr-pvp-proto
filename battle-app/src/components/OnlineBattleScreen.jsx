@@ -105,11 +105,20 @@ export default function OnlineBattleScreen({
       for (const atk of turnResult.attacks) {
         const attackerSide = toVisualSide(atk.attackerPlayer);
         const defenderSide = toVisualSide(atk.defenderPlayer);
+        // perTargetDamages からダメージを受けた（dmg > 0）インデックスを抽出。
+        // 未定義・空の場合は [defenderIndex] にフォールバックする。
+        const targetIndices =
+          Array.isArray(atk.perTargetDamages) && atk.perTargetDamages.length > 0
+            ? atk.perTargetDamages
+                .map((d, i) => (d > 0 ? i : null))
+                .filter((i) => i !== null)
+            : [atk.defenderIndex];
         const baseAnim = {
           attackerSide,
           defenderSide,
           attackerIndex: atk.attackerIndex,
           defenderIndex: atk.defenderIndex,
+          targetIndices,
           moveName: atk.moveName,
           moveType: atk.moveType,
           moveCategory: atk.moveCategory,

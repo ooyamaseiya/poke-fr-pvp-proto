@@ -4,6 +4,10 @@ import "./AttackEffectOverlay.css";
 // 演出状態 animState.phase === 'effect' のときだけ描画し、
 // 技タイプ（18タイプ）×技分類（物理・特殊・変化）に応じた 5 テンプレートを描画する。
 // 外部アセット・アニメーションライブラリ不使用：インライン SVG + CSS @keyframes のみ。
+//
+// Step 2 追加：技名（animState.moveName）を最優先で判定する専用エフェクト基盤。
+// MOVE_EFFECT_MAP に登録された技名は専用テンプレート（現状: ふぶき → blizzard）で
+// 描画し、未登録の技は従来の 5 テンプレート判定へフォールバックする。
 
 // ① 18タイプ配色マップ：moveType（日本語タイプ名）→ { primary, secondary, glow }
 // 未設定・未知のタイプは「ノーマル」へフォールバックする。
@@ -35,14 +39,32 @@ function resolveTheme(moveType) {
   return TYPE_THEME_MAP[moveType] || FALLBACK_THEME;
 }
 
+// ②-Step2 技名 → 専用エフェクトテンプレート名のマップ（最優先で判定される）
+const MOVE_EFFECT_MAP = {
+  ふぶき: "blizzard",
+};
+
+// 専用テンプレートのデフォルト配色：animState.moveType 未設定（空文字）または
+// 未知タイプの場合に、専用テンプレート側の配色へフォールバックする。
+// （例: テストポケモン T004「ふぶき」は moveType 未設定 → こおりで描画）
+const TEMPLATE_DEFAULT_TYPE = {
+  blizzard: "こおり",
+};
+
 // ② 動きのテンプレート（5種類）の自動選択ロジック
+//   技名が MOVE_EFFECT_MAP に一致 → 専用テンプレート（最優先）
 //   変化                          → 'aura'
 //   特殊: ほのお/でんき/どく/ゴースト/あく → 'burst'
 //         こおり/エスパー/フェアリー/はがね  → 'sparkle'
 //         その他（みず・くさ・ドラゴン等）  → 'beam'
 //   物理（または未指定）: はがね/こおり/フェアリー → 'sparkle'
 //                        その他（かくとう・ノーマル等） → 'slash'
-function resolveEffectTemplate(moveType, moveCategory) {
+function resolveEffectTemplate(moveType, moveCategory, moveName) {
+  // Step 2: 技名（前後空白トリム）による専用テンプレート判定を最優先
+  if (typeof moveName === "string") {
+    const specialized = MOVE_EFFECT_MAP[moveName.trim()];
+    if (specialized) return specialized;
+  }
   if (moveCategory === "変化") return "aura";
   if (moveCategory === "特殊") {
     if (["ほのお", "でんき", "どく", "ゴースト", "あく"].includes(moveType)) {
@@ -58,11 +80,29 @@ function resolveEffectTemplate(moveType, moveCategory) {
   return "slash";
 }
 
-// 攻撃方向のアンカー座標（viewBox 0 0 100 100）
-// 味方攻撃（player → enemy）: 起点 左下 / 被弾点 右上
-// 敵攻撃（enemy → player）: 起点 右上 / 被弾点 左下
-const PLAYER_ORIGIN = { x: 24, y: 74 };
-const ENEMY_ORIGIN = { x: 74, y: 30 };
+// 3スロット基準座標マップ（viewBox 0 0 100 100）
+// レイアウト .battle-row-p1（手前・味方側）/ .battle-row-p2（奥・敵側）の
+// 左・中・右スロット中心に合わせる。
+const PLAYER_SLOTS = [
+  { x: 20, y: 74 },
+  { x: 50, y: 74 },
+  { x: 80, y: 74 },
+];
+const ENEMY_SLOTS = [
+  { x: 24, y: 30 },
+  { x: 50, y: 30 },
+  { x: 76, y: 30 },
+];
+
+// スロット座標ルックアップ（index が 0〜2 の範囲外・非整数 → 中央スロット 1）
+function getSlot(side, index) {
+  const slots = side === "player" ? PLAYER_SLOTS : ENEMY_SLOTS;
+  const i =
+    Number.isInteger(index) && index >= 0 && index < slots.length
+      ? index
+      : 1;
+  return slots[i];
+}
 
 // 爆発・斬撃のドット火花（8個：60°間隔の放射方向、半径約14）
 const BURST_DOTS = [
@@ -96,134 +136,154 @@ const STAR_POINTS =
   "0,-5 1.25,-1.25 5,0 1.25,1.25 0,5 -1.25,1.25 -5,0 -1.25,-1.25";
 
 // ---- ① slash（斬撃・打撃系）----
-// 被弾点中心に斜め交差する 2 本の光線 + 衝撃リング + 6 個のドット火花
-function SlashFX({ target }) {
+// 各被弾点（targets 全座標）中心に斜め交差する 2 本の光線 + 衝撃リング
+// + 6 個のドット火花。多点は同時描画で全体攻撃のヒット感を出す。
+function SlashFX({ targets }) {
   return (
     <g>
-      <line
-        className="fx-slash"
-        x1={target.x - 16}
-        y1={target.y + 16}
-        x2={target.x + 16}
-        y2={target.y - 16}
-      />
-      <line
-        className="fx-slash fx-slash-b"
-        x1={target.x - 16}
-        y1={target.y - 16}
-        x2={target.x + 16}
-        y2={target.y + 16}
-      />
-      <circle className="fx-ring" cx={target.x} cy={target.y} r={7} />
-      {BURST_DOTS.slice(0, 6).map((d, i) => (
-        <circle
-          key={i}
-          className="fx-dot"
-          cx={target.x}
-          cy={target.y}
-          r={1.6}
-          style={{
-            "--fx-dx": `${d.dx}px`,
-            "--fx-dy": `${d.dy}px`,
-            animationDelay: `${i * 30}ms`,
-          }}
-        />
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          <line
+            className="fx-slash"
+            x1={target.x - 16}
+            y1={target.y + 16}
+            x2={target.x + 16}
+            y2={target.y - 16}
+          />
+          <line
+            className="fx-slash fx-slash-b"
+            x1={target.x - 16}
+            y1={target.y - 16}
+            x2={target.x + 16}
+            y2={target.y + 16}
+          />
+          <circle className="fx-ring" cx={target.x} cy={target.y} r={7} />
+          {BURST_DOTS.slice(0, 6).map((d, i) => (
+            <circle
+              key={i}
+              className="fx-dot"
+              cx={target.x}
+              cy={target.y}
+              r={1.6}
+              style={{
+                "--fx-dx": `${d.dx}px`,
+                "--fx-dy": `${d.dy}px`,
+                animationDelay: `${i * 30}ms`,
+              }}
+            />
+          ))}
+        </g>
       ))}
     </g>
   );
 }
 
 // ---- ② beam（飛翔・ビーム系）----
-// 起点 → 被弾点への太めのエネルギー線（外枠 primary + 芯 glow、dashoffset で伸びて消える）
-// + 被弾点での着弾フラッシュリング
-function BeamFX({ origin, target }) {
+// 起点（1点）→ 各被弾点（targets 最大3点）への太めのエネルギー線
+// （外枠 primary + 芯 glow、dashoffset で伸びて消える）+ 着弾フラッシュリング
+function BeamFX({ origin, targets }) {
   return (
     <g>
-      <line
-        className="fx-beam-outer"
-        x1={origin.x}
-        y1={origin.y}
-        x2={target.x}
-        y2={target.y}
-        pathLength={100}
-      />
-      <line
-        className="fx-beam-core"
-        x1={origin.x}
-        y1={origin.y}
-        x2={target.x}
-        y2={target.y}
-        pathLength={100}
-      />
-      <circle className="fx-ring" cx={target.x} cy={target.y} r={6} />
-      <circle
-        className="fx-ring fx-ring-b"
-        cx={target.x}
-        cy={target.y}
-        r={6}
-      />
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          <line
+            className="fx-beam-outer"
+            x1={origin.x}
+            y1={origin.y}
+            x2={target.x}
+            y2={target.y}
+            pathLength={100}
+          />
+          <line
+            className="fx-beam-core"
+            x1={origin.x}
+            y1={origin.y}
+            x2={target.x}
+            y2={target.y}
+            pathLength={100}
+          />
+          <circle className="fx-ring" cx={target.x} cy={target.y} r={6} />
+          <circle
+            className="fx-ring fx-ring-b"
+            cx={target.x}
+            cy={target.y}
+            r={6}
+          />
+        </g>
+      ))}
     </g>
   );
 }
 
 // ---- ③ burst（爆発・波動系）----
-// 被弾点中心から放射状に広がる二重の衝撃波リング + 8 個のドットパーティクル
-// （でんき の場合はジグザグ稲波パスを叠加する）
-function BurstFX({ target, showBolt }) {
+// 各被弾点（targets 全座標）中心から放射状に広がる二重の衝撃波リング
+// + 8 個のドットパーティクル（でんき の場合はジグザグ稲波パスを叠加する）
+function BurstFX({ targets, showBolt }) {
   return (
     <g>
-      <circle className="fx-ring" cx={target.x} cy={target.y} r={7} />
-      <circle className="fx-ring fx-ring-b" cx={target.x} cy={target.y} r={7} />
-      {BURST_DOTS.map((d, i) => (
-        <circle
-          key={i}
-          className="fx-dot"
-          cx={target.x}
-          cy={target.y}
-          r={1.7}
-          style={{
-            "--fx-dx": `${d.dx}px`,
-            "--fx-dy": `${d.dy}px`,
-            animationDelay: `${i * 20}ms`,
-          }}
-        />
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          <circle className="fx-ring" cx={target.x} cy={target.y} r={7} />
+          <circle className="fx-ring fx-ring-b" cx={target.x} cy={target.y} r={7} />
+          {BURST_DOTS.map((d, i) => (
+            <circle
+              key={i}
+              className="fx-dot"
+              cx={target.x}
+              cy={target.y}
+              r={1.7}
+              style={{
+                "--fx-dx": `${d.dx}px`,
+                "--fx-dy": `${d.dy}px`,
+                animationDelay: `${i * 20}ms`,
+              }}
+            />
+          ))}
+          {showBolt && (
+            <polyline
+              className="fx-bolt"
+              points={`${target.x - 14},${target.y + 2} ${target.x - 6},${
+                target.y - 5
+              } ${target.x + 1},${target.y + 3} ${target.x + 8},${
+                target.y - 5
+              } ${target.x + 15},${target.y + 1}`}
+            />
+          )}
+        </g>
       ))}
-      {showBolt && (
-        <polyline
-          className="fx-bolt"
-          points={`${target.x - 14},${target.y + 2} ${target.x - 6},${
-            target.y - 5
-          } ${target.x + 1},${target.y + 3} ${target.x + 8},${
-            target.y - 5
-          } ${target.x + 15},${target.y + 1}`}
-        />
-      )}
     </g>
   );
 }
 
 // ---- ④ sparkle（金属・光沢系）----
-// 被弾点周囲に 4 個の十字星（4芒星）が時間差でキラッと拡大・回転・発光
-// + 中央の鋭い斜めフラッシュ
-function SparkleFX({ target }) {
+// 各被弾点（targets 全座標）周囲に 4 個の十字星（4芒星）が時間差で
+// キラッと拡大・回転・発光 + 中央の鋭い斜めフラッシュ
+function SparkleFX({ targets }) {
   return (
     <g>
-      {SPARKLE_OFFSETS.map((o, i) => (
-        <g key={i} transform={`translate(${target.x + o.x} ${target.y + o.y})`}>
-          <polygon
-            className="fx-sparkle"
-            points={STAR_POINTS}
-            style={{ animationDelay: `${i * 60}ms` }}
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          {SPARKLE_OFFSETS.map((o, i) => (
+            <g
+              key={i}
+              transform={`translate(${target.x + o.x} ${target.y + o.y})`}
+            >
+              <polygon
+                className="fx-sparkle"
+                points={STAR_POINTS}
+                style={{ animationDelay: `${i * 60}ms` }}
+              />
+            </g>
+          ))}
+          <line
+            className="fx-spark-flash"
+            x1={target.x - 12}
+            y1={target.y + 12}
+            x2={target.x + 12}
+            y2={target.y - 12}
           />
         </g>
       ))}
-      <line
-        className="fx-spark-flash"
-        x1={target.x - 12}
-        y1={target.y + 12}
-        x2={target.x + 12}
-        y2={target.y - 12}
-      />
     </g>
   );
 }
@@ -270,27 +330,134 @@ function AuraFX({ origin }) {
   );
 }
 
+// ---- ⑥ blizzard（専用: ふぶき）----
+// 相手陣地全体を吹き荒れる猛吹雪：
+// 冷気フラッシュ幕 + 強風ストリーク線 + 氷晶 + 被弾リング。
+// isPlayerAttack: 味方攻撃 → 上半分（相手陣地）を 左→右 へ吹き抜ける
+//                  敵攻撃   → 下半分（味方陣地）を 右→左 へ吹き抜ける
+// 風向き方向ベクトル（ストリーク・氷晶のスライド方向）
+const BLIZZARD_DIR = {
+  player: { dirX: 1, drop: -6 }, // 左下→右上
+  enemy: { dirX: -1, drop: 6 }, // 右上→左下
+};
+
+// 強風ストリーク線（6本）：y = 陣地上端からのオフセット、slope = 横幅100に対する落差
+const BLIZZARD_STREAKS = [
+  { y: 2, slope: 6, width: 1.8, delay: 0, color: "primary" },
+  { y: 12, slope: 4, width: 2.4, delay: 40, color: "glow" },
+  { y: 20, slope: 8, width: 1.4, delay: 20, color: "primary" },
+  { y: 26, slope: 5, width: 2.0, delay: 70, color: "secondary" },
+  { y: 8, slope: 10, width: 1.2, delay: 30, color: "glow" },
+  { y: 16, slope: 7, width: 1.6, delay: 90, color: "primary" },
+];
+
+// 氷晶・雪の結晶（7個）：相手陣地の左(x≈18)・中(x≈50)・右(x≈82)に散らす
+const BLIZZARD_CRYSTALS = [
+  { x: 18, y: 6, scale: 0.9, delay: 0, color: "glow" },
+  { x: 38, y: 20, scale: 1.2, delay: 60, color: "primary" },
+  { x: 50, y: 4, scale: 1.0, delay: 30, color: "glow" },
+  { x: 62, y: 24, scale: 0.8, delay: 90, color: "primary" },
+  { x: 82, y: 8, scale: 1.1, delay: 50, color: "glow" },
+  { x: 30, y: 28, scale: 0.7, delay: 110, color: "primary" },
+  { x: 70, y: 16, scale: 0.9, delay: 130, color: "glow" },
+];
+
+// 6方向クロスの雪の結晶 polygon（中心原点、外径 4・内径 1、12頂点）
+const SNOW_POINTS =
+  "4,0 0.9,0.5 2,3.5 0,1 -2,3.5 -0.9,0.5 -4,0 -0.9,-0.5 -2,-3.5 0,-1 2,-3.5 0.9,-0.5";
+
+function BlizzardFX({ isPlayerAttack, targets }) {
+  // 吹き荒れる対象エリア：味方攻撃 → 相手陣地（上半分 y=14〜48）、敵攻撃 → 味方陣地（下半分 y=54〜88）
+  const area = isPlayerAttack ? { top: 14, height: 34 } : { top: 54, height: 34 };
+  const dir = isPlayerAttack ? BLIZZARD_DIR.player : BLIZZARD_DIR.enemy;
+  const xStart = dir.dirX > 0 ? 0 : 100; // 吹雪の出発端
+  const xEnd = dir.dirX > 0 ? 100 : 0; // 吹雪の到達端
+  const slip = 14 * dir.dirX; // 氷晶のスライド量（px = ユーザー単位）
+
+  return (
+    <g>
+      {/* 1. 冷気フラッシュ幕：対象陣地エリア全体を覆う半透明の幕 */}
+      <rect
+        className="fx-blizzard-curtain"
+        x={0}
+        y={area.top}
+        width={100}
+        height={area.height}
+      />
+      {/* 2. 強風ストリーク線：陣地横幅いっぱいに斜めに高速で吹き抜ける */}
+      {BLIZZARD_STREAKS.map((s, i) => (
+        <line
+          key={i}
+          className={`fx-blizzard-streak fx-blizzard-streak-${s.color}`}
+          x1={xStart}
+          y1={area.top + s.y}
+          x2={xEnd}
+          y2={area.top + s.y + s.slope}
+          pathLength={100}
+          style={{
+            strokeWidth: s.width,
+            animationDelay: `${s.delay}ms`,
+          }}
+        />
+      ))}
+      {/* 3. 氷晶・雪の結晶：回転＋拡大＋風向きへスライドしながら消える */}
+      {BLIZZARD_CRYSTALS.map((c, i) => (
+        <g key={i} transform={`translate(${c.x} ${area.top + c.y}) scale(${c.scale})`}>
+          <polygon
+            className={`fx-blizzard-crystal fx-blizzard-crystal-${c.color}`}
+            points={SNOW_POINTS}
+            style={{
+              "--fx-slip": `${slip}px`,
+              "--fx-drop": `${dir.drop}px`,
+              animationDelay: `${c.delay}ms`,
+            }}
+          />
+        </g>
+      ))}
+      {/* 4. 被弾リング：各ターゲットスロット（targets）に配置。
+          prefers-reduced-motion 環境下での代替フェード表示にも使用 */}
+      {targets.map((target, ti) => (
+        <circle key={ti} className="fx-ring" cx={target.x} cy={target.y} r={7} />
+      ))}
+    </g>
+  );
+}
+
 // 攻撃エフェクトオーバーレイ（Step UI-3）
 // Props: { animState }
 // - phase !== 'effect' のときは null を返す（DOM に残さず、次の攻撃時に
 //   CSS アニメーションを確実に再発火させるため）。
 // - 配色はルート要素の CSS 変数（--fx-primary / --fx-secondary / --fx-glow）
 //   で全テンプレートに注入される。
+// - Step 2: 技名（animState.moveName）が MOVE_EFFECT_MAP に一致すると
+//   専用テンプレート（blizzard）で描画する。
 export default function AttackEffectOverlay({ animState }) {
   if (animState?.phase !== "effect") return null;
 
   const isPlayerAttack = animState.attackerSide === "player";
-  const theme = resolveTheme(animState.moveType);
   const template = resolveEffectTemplate(
     animState.moveType,
     animState.moveCategory,
+    animState.moveName,
   );
+  // 配色：moveType が設定済み（既知タイプ）ならその配色を使う。
+  // 未設定（空文字）または未知タイプのときは、専用テンプレートの
+  // デフォルト配色（blizzard → こおり）へフォールバック。
+  const theme =
+    (animState.moveType && TYPE_THEME_MAP[animState.moveType]) ||
+    resolveTheme(TEMPLATE_DEFAULT_TYPE[template] ?? animState.moveType);
   const showBolt =
     template === "burst" && animState.moveType === "でんき";
 
-  // 攻撃方向に応じた起点・被弾点
-  const origin = isPlayerAttack ? PLAYER_ORIGIN : ENEMY_ORIGIN;
-  const target = isPlayerAttack ? ENEMY_ORIGIN : PLAYER_ORIGIN;
+  // 攻撃起点：攻撃者のスロット座標（index 範囲外・非整数 → 中央スロット 1）
+  const origin = getSlot(animState.attackerSide, animState.attackerIndex);
+  // 着弾座標リスト：targetIndices（空の場合は [defenderIndex ?? 1]）の
+  // 各インデックスを防御側のスロット座標へ変換
+  const targetList =
+    Array.isArray(animState.targetIndices) && animState.targetIndices.length > 0
+      ? animState.targetIndices
+      : [animState.defenderIndex ?? 1];
+  const targets = targetList.map((i) => getSlot(animState.defenderSide, i));
 
   return (
     <div
@@ -304,11 +471,14 @@ export default function AttackEffectOverlay({ animState }) {
       aria-hidden="true"
     >
       <svg className="fx-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-        {template === "slash" && <SlashFX target={target} />}
-        {template === "beam" && <BeamFX origin={origin} target={target} />}
-        {template === "burst" && <BurstFX target={target} showBolt={showBolt} />}
-        {template === "sparkle" && <SparkleFX target={target} />}
+        {template === "slash" && <SlashFX targets={targets} />}
+        {template === "beam" && <BeamFX origin={origin} targets={targets} />}
+        {template === "burst" && <BurstFX targets={targets} showBolt={showBolt} />}
+        {template === "sparkle" && <SparkleFX targets={targets} />}
         {template === "aura" && <AuraFX origin={origin} />}
+        {template === "blizzard" && (
+          <BlizzardFX isPlayerAttack={isPlayerAttack} targets={targets} />
+        )}
       </svg>
     </div>
   );

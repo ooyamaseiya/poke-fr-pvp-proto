@@ -11,6 +11,7 @@ export const INITIAL_ANIM_STATE = {
   defenderSide: null,
   attackerIndex: null,
   defenderIndex: null,
+  targetIndices: [],
   moveName: "",
   moveType: "",
   moveCategory: "",

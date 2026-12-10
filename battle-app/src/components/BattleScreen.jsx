@@ -134,11 +134,16 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       attacker,
       defenderField,
     );
+    // 攻撃前の生存ポケモンのインデックス配列（全体攻撃の対象スロット）
+    const targetIndices = defenderField
+      .map((p, i) => (p.isFainted ? null : i))
+      .filter((i) => i !== null);
     const baseAnim = {
       attackerSide,
       defenderSide,
       attackerIndex,
       defenderIndex,
+      targetIndices,
       moveName: attacker.moveName || "",
       moveType: attacker.moveType || "",
       moveCategory: attacker.moveCategory || "",

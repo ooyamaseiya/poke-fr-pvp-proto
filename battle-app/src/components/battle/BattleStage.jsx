@@ -125,8 +125,15 @@ function PokemonCard({
 }) {
   const isAttacker =
     animState.attackerSide === side && animState.attackerIndex === index;
+  // 全体攻撃：targetIndices の対象スロット全員に被弾リアクションを付与
+  const targetList =
+    Array.isArray(animState.targetIndices) && animState.targetIndices.length > 0
+      ? animState.targetIndices
+      : animState.defenderIndex !== null && animState.defenderIndex !== undefined
+        ? [animState.defenderIndex]
+        : [];
   const isDefender =
-    animState.defenderSide === side && animState.defenderIndex === index;
+    animState.defenderSide === side && targetList.includes(index);
   const isPlayerSide = side === "player";
 
   const statusBlock = (
