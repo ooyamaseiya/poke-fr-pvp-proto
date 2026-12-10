@@ -423,7 +423,201 @@ function BlizzardFX({ isPlayerAttack, targets }) {
   );
 }
 
-// 攻撃エフェクトオーバーレイ（Step UI-3）
+// ---- ⑦〜⑪ Step 3: レイヤー単位のパーツ（3レイヤー・最大3枚重ね）----
+// レイヤーIDごとに描画できるパーツをパーツマップ（renderLayerPart）で共通化。
+// 既存テンプレート（slash / beam / burst / sparkle / aura / blizzard）の
+// 描画関数を再利用し、新パーツを足す構成にする。
+
+// ---- ⑦ charge_orb（発生系：光球収束）----
+// 攻撃起点を中心に 4 個の光点が収束しながら中央の光球が膨らんで消える
+function ChargeOrbFX({ origin }) {
+  const dots = [
+    { dx: -14, dy: 0, delay: 0 },
+    { dx: 14, dy: 0, delay: 0 },
+    { dx: 0, dy: -14, delay: 40 },
+    { dx: 0, dy: 14, delay: 40 },
+  ];
+  return (
+    <g>
+      {dots.map((d, i) => (
+        <circle
+          key={i}
+          className="fx-charge-dot"
+          cx={origin.x + d.dx}
+          cy={origin.y + d.dy}
+          r={1.8}
+          style={{
+            "--charge-dx": `${-d.dx}px`,
+            "--charge-dy": `${-d.dy}px`,
+            animationDelay: `${d.delay}ms`,
+          }}
+        />
+      ))}
+      <circle className="fx-charge-core" cx={origin.x} cy={origin.y} r={4} />
+    </g>
+  );
+}
+
+// ---- ⑧ wind_storm（軌道・全体系：吹雪・疾風ストリーク）----
+// 被弾側の陣地エリアを高速ストリーク線が横切るとともに
+// 半透明の疾風フラッシュ幕が全体を覆う。blizzard と同構造の汎用版。
+function WindStormFX({ isPlayerAttack, targets }) {
+  const area = isPlayerAttack ? { top: 14, height: 34 } : { top: 54, height: 34 };
+  const dir = isPlayerAttack ? BLIZZARD_DIR.player : BLIZZARD_DIR.enemy;
+  const xStart = dir.dirX > 0 ? 0 : 100;
+  const xEnd = dir.dirX > 0 ? 100 : 0;
+  const streaks = [
+    { y: 2, slope: 6, width: 1.8, delay: 0, color: "primary" },
+    { y: 12, slope: 4, width: 2.2, delay: 40, color: "glow" },
+    { y: 20, slope: 8, width: 1.5, delay: 20, color: "primary" },
+    { y: 8, slope: 10, width: 1.2, delay: 60, color: "glow" },
+    { y: 26, slope: 5, width: 1.8, delay: 90, color: "secondary" },
+  ];
+  return (
+    <g>
+      <rect
+        className="fx-blizzard-curtain"
+        x={0}
+        y={area.top}
+        width={100}
+        height={area.height}
+      />
+      {streaks.map((s, i) => (
+        <line
+          key={i}
+          className={`fx-blizzard-streak fx-blizzard-streak-${s.color}`}
+          x1={xStart}
+          y1={area.top + s.y}
+          x2={xEnd}
+          y2={area.top + s.y + s.slope}
+          pathLength={100}
+          style={{
+            strokeWidth: s.width,
+            animationDelay: `${s.delay}ms`,
+          }}
+        />
+      ))}
+      {targets.map((target, ti) => (
+        <circle key={ti} className="fx-ring" cx={target.x} cy={target.y} r={6} />
+      ))}
+    </g>
+  );
+}
+
+// ---- ⑨ ground_wave（軌道・全体系：地走り衝撃波）----
+// 各被弾点の足元を水平方向へ地走りする楕円衝撃波 2 重 + 地面ライン
+function GroundWaveFX({ targets }) {
+  return (
+    <g>
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          <ellipse className="fx-ground-wave" cx={target.x} cy={target.y + 4} rx={14} ry={4} />
+          <ellipse
+            className="fx-ground-wave fx-ground-wave-b"
+            cx={target.x}
+            cy={target.y + 4}
+            rx={10}
+            ry={3}
+            style={{ animationDelay: "60ms" }}
+          />
+          <line
+            className="fx-ground-line"
+            x1={target.x - 20}
+            y1={target.y + 9}
+            x2={target.x + 20}
+            y2={target.y + 9}
+          />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+// ---- ⑩ ice_crystals（着弾系：氷晶散乱）----
+// 各被弾点の周囲に雪の結晶が散乱し、回転しながら下がって消える
+function IceCrystalsFX({ targets }) {
+  const offsets = [
+    { x: -10, y: -8, scale: 1.0, delay: 0 },
+    { x: 10, y: -6, scale: 0.8, delay: 50 },
+    { x: -7, y: 8, scale: 0.9, delay: 20 },
+    { x: 8, y: 7, scale: 0.7, delay: 70 },
+    { x: 0, y: -11, scale: 0.6, delay: 40 },
+  ];
+  return (
+    <g>
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          {offsets.map((o, i) => (
+            <g
+              key={i}
+              transform={`translate(${target.x + o.x} ${target.y + o.y}) scale(${o.scale})`}
+            >
+              <polygon
+                className="fx-ice-crystal"
+                points={SNOW_POINTS}
+                style={{ animationDelay: `${o.delay}ms` }}
+              />
+            </g>
+          ))}
+          <circle className="fx-ring" cx={target.x} cy={target.y} r={6} />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+// ---- ⑪ bolt_strike（着弾系：稲妻）----
+// 各被弾点の上方からジグザグの稲波が落ちる + 着弾リング
+function BoltStrikeFX({ targets }) {
+  return (
+    <g>
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          <polyline
+            className="fx-bolt-strike"
+            points={`${target.x + 6},${target.y - 24} ${target.x - 4},${
+              target.y - 14
+            } ${target.x + 3},${target.y - 6} ${target.x - 2},${target.y}`}
+          />
+          <circle className="fx-ring" cx={target.x} cy={target.y} r={5} />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+// レイヤーパーツID → 描画関数のマップ（最大3レイヤー: [発生層, 軌道・全体層, 着弾層]）
+// 発生系   : aura_rise / charge_orb
+// 軌道・全体系 : beam_ray / wind_storm / ground_wave
+// 着弾系   : slash_cross / burst_ring / sparkle_star / ice_crystals / bolt_strike
+function renderLayerPart(partId, { origin, targets, isPlayerAttack }) {
+  switch (partId) {
+    case "aura_rise":
+      return <AuraFX origin={origin} />;
+    case "charge_orb":
+      return <ChargeOrbFX origin={origin} />;
+    case "beam_ray":
+      return <BeamFX origin={origin} targets={targets} />;
+    case "wind_storm":
+      return <WindStormFX isPlayerAttack={isPlayerAttack} targets={targets} />;
+    case "ground_wave":
+      return <GroundWaveFX targets={targets} />;
+    case "slash_cross":
+      return <SlashFX targets={targets} />;
+    case "burst_ring":
+      return <BurstFX targets={targets} showBolt={false} />;
+    case "sparkle_star":
+      return <SparkleFX targets={targets} />;
+    case "ice_crystals":
+      return <IceCrystalsFX targets={targets} />;
+    case "bolt_strike":
+      return <BoltStrikeFX targets={targets} />;
+    default:
+      return null;
+  }
+}
+
+// 攻撃エフェクトオーバーレイ（Step UI-3 + Step 3 レイヤー基盤）
 // Props: { animState }
 // - phase !== 'effect' のときは null を返す（DOM に残さず、次の攻撃時に
 //   CSS アニメーションを確実に再発火させるため）。
@@ -431,23 +625,46 @@ function BlizzardFX({ isPlayerAttack, targets }) {
 //   で全テンプレートに注入される。
 // - Step 2: 技名（animState.moveName）が MOVE_EFFECT_MAP に一致すると
 //   専用テンプレート（blizzard）で描画する。
+// - Step 3: animState.fxLayers（空でない配列）が渡された場合は、
+//   指定されたパーツIDを順番に重ねて <g> 描画（最大3レイヤー）。
+//   animState.fxColorType が指定されていれば配色テーマ解決で moveType より優先。
+//   fxLayers が未指定または空の場合は、従来の MOVE_EFFECT_MAP →
+//   moveType × moveCategory の自動判定へ完全フォールバック。
 export default function AttackEffectOverlay({ animState }) {
   if (animState?.phase !== "effect") return null;
 
   const isPlayerAttack = animState.attackerSide === "player";
-  const template = resolveEffectTemplate(
-    animState.moveType,
-    animState.moveCategory,
-    animState.moveName,
-  );
-  // 配色：moveType が設定済み（既知タイプ）ならその配色を使う。
-  // 未設定（空文字）または未知タイプのときは、専用テンプレートの
-  // デフォルト配色（blizzard → こおり）へフォールバック。
+
+  // Step 3: レイヤーID配列（空要素・無効値を除外、最大3要素）
+  const fxLayers = Array.isArray(animState.fxLayers)
+    ? animState.fxLayers
+        .filter((l) => typeof l === "string" && l.trim() !== "")
+        .slice(0, 3)
+    : [];
+  const isLayerMode = fxLayers.length > 0;
+
+  // テンプレート：レイヤーモードは "layers"、
+  // それ以外は従来の 技名 → moveType × moveCategory 自動判定。
+  const template = isLayerMode
+    ? "layers"
+    : resolveEffectTemplate(
+        animState.moveType,
+        animState.moveCategory,
+        animState.moveName,
+      );
+
+  // 配色：fxColorType > moveType（Step 3）。
+  // 両方未設定（空文字）または未知タイプのときは、
+  // 専用テンプレートのデフォルト配色（blizzard → こおり）または
+  // ノーマル配色へフォールバック。
+  const themeType = animState.fxColorType || animState.moveType;
   const theme =
-    (animState.moveType && TYPE_THEME_MAP[animState.moveType]) ||
-    resolveTheme(TEMPLATE_DEFAULT_TYPE[template] ?? animState.moveType);
+    (themeType && TYPE_THEME_MAP[themeType]) ||
+    resolveTheme(TEMPLATE_DEFAULT_TYPE[template] ?? themeType);
+  // でんきのジグザグ稲波は従来テンプレート（burst）時のみ追加。
+  // レイヤーモードでは bolt_strike パーツで別途制御する。
   const showBolt =
-    template === "burst" && animState.moveType === "でんき";
+    !isLayerMode && template === "burst" && animState.moveType === "でんき";
 
   // 攻撃起点：攻撃者のスロット座標（index 範囲外・非整数 → 中央スロット 1）
   const origin = getSlot(animState.attackerSide, animState.attackerIndex);
@@ -471,14 +688,26 @@ export default function AttackEffectOverlay({ animState }) {
       aria-hidden="true"
     >
       <svg className="fx-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-        {template === "slash" && <SlashFX targets={targets} />}
-        {template === "beam" && <BeamFX origin={origin} targets={targets} />}
-        {template === "burst" && <BurstFX targets={targets} showBolt={showBolt} />}
-        {template === "sparkle" && <SparkleFX targets={targets} />}
-        {template === "aura" && <AuraFX origin={origin} />}
-        {template === "blizzard" && (
-          <BlizzardFX isPlayerAttack={isPlayerAttack} targets={targets} />
-        )}
+        {isLayerMode
+          ? fxLayers.map((partId, i) => (
+              <g key={`${partId}-${i}`}>
+                {renderLayerPart(partId, { origin, targets, isPlayerAttack })}
+              </g>
+            ))
+          : (
+            <>
+              {template === "slash" && <SlashFX targets={targets} />}
+              {template === "beam" && <BeamFX origin={origin} targets={targets} />}
+              {template === "burst" && (
+                <BurstFX targets={targets} showBolt={showBolt} />
+              )}
+              {template === "sparkle" && <SparkleFX targets={targets} />}
+              {template === "aura" && <AuraFX origin={origin} />}
+              {template === "blizzard" && (
+                <BlizzardFX isPlayerAttack={isPlayerAttack} targets={targets} />
+              )}
+            </>
+          )}
       </svg>
     </div>
   );

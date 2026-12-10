@@ -20,6 +20,12 @@ export const INITIAL_ANIM_STATE = {
   damage: 0,
   gimmickType: "",
   attackerName: "",
+  // Step 3: 技登録コンソールの演出レシピ（/api/moves から解決）
+  fxColorType: "",
+  fxLayers: [],
+  fxDurationMs: 450,
+  sfxAttackId: "",
+  sfxHitId: "",
 };
 
 // props を受けて先発3体の配列に正規化（未定義・空配列はフォールバック）
@@ -137,13 +143,13 @@ export function judgeBattleResult(
     winner = "P1";
     reason =
       p2Alive === 0
-        ? "あいてを ぜんめつさせて しょうり！"
+        ? `${p1Ko}たい ぜんめつで しょうり！`
         : "たおした かずで しょうり！";
   } else if (p2Ko > p1Ko) {
     winner = "P2";
     reason =
       p1Alive === 0
-        ? "あいてを ぜんめつさせて しょうり！"
+        ? `${p2Ko}たい ぜんめつで しょうり！`
         : "たおした かずで しょうり！";
   } else if (p1RemainingHp > p2RemainingHp) {
     winner = "P1";

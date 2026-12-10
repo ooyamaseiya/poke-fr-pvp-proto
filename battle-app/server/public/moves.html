@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>技登録コンソール</title>
+  <link rel="stylesheet" href="/admin-assets/admin.css" />
+  <style>
+    /* ===== 技登録コンソール：ミニバトルステージ SVG プレビュー ===== */
+    .preview-stage-box {
+      border: 3px solid var(--ink);
+      border-radius: 3px;
+      background: linear-gradient(#eaf4ff 0 50%, #f3efe2 50% 100%);
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    #previewSvg {
+      display: block;
+      width: 100%;
+      height: 220px;
+    }
+
+    /* ステージの固定要素（スロット枠・ポケモン占め・地面） */
+    .pv-slot { fill: none; stroke: #94a3b8; stroke-width: 0.8; stroke-dasharray: 2 2; }
+    .pv-mon { fill: #cbd5e1; }
+    .pv-ground { stroke: #94a3b8; stroke-width: 1; }
+
+    /* 攻撃 SE / 被弾 SE の状態表示（プレビュー横のラベル） */
+    .sfx-label {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      background: #fff;
+      border: 2px solid var(--ink);
+      border-radius: 3px;
+      padding: 1px 6px;
+      margin-right: 6px;
+    }
+
+    /* ===== プレビュー用の fx パーツ（React 版 AttackEffectOverlay と同構造）=====
+       名前空間 pv-* で管理。配色は #previewSvg の CSS 変数で注入。
+       再生時間は fxDurationMs（300〜1200ms）に収まるよう設計。 */
+    .pv-aura-ring {
+      fill: none;
+      stroke: var(--fx-primary);
+      stroke-width: 1.6;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-aura-rise 250ms ease-out forwards;
+    }
+    .pv-aura-ring-b { stroke: var(--fx-secondary); }
+    .pv-aura-ring-c { stroke: var(--fx-glow); }
+    @keyframes pv-aura-rise {
+      0% { opacity: 0.85; transform: translateY(0) scale(0.7); }
+      70% { opacity: 0.4; }
+      100% { opacity: 0; transform: translateY(-26px) scale(1.5); }
+    }
+    .pv-aura-particle {
+      fill: var(--fx-glow);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-aura-particle-rise 250ms ease-out forwards;
+    }
+    @keyframes pv-aura-particle-rise {
+      0% { opacity: 0.9; transform: translateY(0); }
+      100% { opacity: 0; transform: translateY(-22px); }
+    }
+
+    .pv-charge-dot {
+      fill: var(--fx-glow);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-charge-in 220ms ease-out forwards;
+    }
+    @keyframes pv-charge-in {
+      0% { opacity: 0; transform: translate(0, 0) scale(1); }
+      60% { opacity: 1; }
+      100% { opacity: 0; transform: translate(var(--charge-dx, 0), var(--charge-dy, 0)) scale(0.2); }
+    }
+    .pv-charge-core {
+      fill: var(--fx-primary);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-charge-core 300ms ease-out forwards;
+    }
+    @keyframes pv-charge-core {
+      0% { opacity: 0; transform: scale(0); }
+      40% { opacity: 1; }
+      100% { opacity: 0; transform: scale(1.6); }
+    }
+
+    .pv-beam-outer {
+      stroke: var(--fx-primary);
+      stroke-width: 3;
+      stroke-linecap: round;
+      stroke-dasharray: 100;
+      stroke-dashoffset: 100;
+      opacity: 0;
+      animation: pv-beam-draw 420ms ease-out forwards;
+    }
+    .pv-beam-core {
+      stroke: var(--fx-glow);
+      stroke-width: 1.2;
+      stroke-linecap: round;
+      stroke-dasharray: 100;
+      stroke-dashoffset: 100;
+      opacity: 0;
+      animation: pv-beam-draw 420ms ease-out forwards;
+    }
+    @keyframes pv-beam-draw {
+      0% { stroke-dashoffset: 100; opacity: 1; }
+      30% { stroke-dashoffset: 0; opacity: 1; }
+      55% { opacity: 1; }
+      100% { stroke-dashoffset: 0; opacity: 0; }
+    }
+
+    .pv-wind-curtain {
+      fill: var(--fx-secondary);
+      opacity: 0;
+      animation: pv-wind-curtain-flash 400ms ease-out forwards;
+    }
+    @keyframes pv-wind-curtain-flash {
+      0% { opacity: 0; }
+      30% { opacity: 0.25; }
+      65% { opacity: 0.15; }
+      100% { opacity: 0; }
+    }
+    .pv-wind-streak {
+      stroke: var(--fx-primary);
+      stroke-linecap: round;
+      stroke-dasharray: 40 60;
+      stroke-dashoffset: 100;
+      opacity: 0;
+      animation: pv-wind-streak-rush 320ms linear forwards;
+    }
+    .pv-wind-streak-secondary { stroke: var(--fx-secondary); }
+    .pv-wind-streak-glow { stroke: var(--fx-glow); }
+    @keyframes pv-wind-streak-rush {
+      0% { opacity: 0; stroke-dashoffset: 100; }
+      30% { opacity: 0.9; }
+      70% { opacity: 0.8; }
+      100% { opacity: 0; stroke-dashoffset: -60; }
+    }
+
+    .pv-ground-wave {
+      fill: none;
+      stroke: var(--fx-primary);
+      stroke-width: 1.8;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-ground-wave 360ms ease-out forwards;
+    }
+    .pv-ground-wave-b { stroke: var(--fx-glow); }
+    @keyframes pv-ground-wave {
+      0% { opacity: 0; transform: scale(0.2, 0.3); }
+      40% { opacity: 0.9; }
+      100% { opacity: 0; transform: scale(1.6, 1); }
+    }
+    .pv-ground-line {
+      stroke: var(--fx-secondary);
+      stroke-width: 1.2;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-ground-line 380ms ease-out forwards;
+    }
+    @keyframes pv-ground-line {
+      0% { opacity: 0; transform: scaleX(0.1); }
+      40% { opacity: 0.9; }
+      100% { opacity: 0; transform: scaleX(1); }
+    }
+
+    .pv-slash {
+      stroke: var(--fx-primary);
+      stroke-width: 2.4;
+      stroke-linecap: round;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-slash-pop 380ms ease-out forwards;
+    }
+    .pv-slash-b { stroke: var(--fx-glow); animation-delay: 50ms; }
+    @keyframes pv-slash-pop {
+      0% { opacity: 0; transform: scale(0.2); }
+      35% { opacity: 1; }
+      60% { transform: scale(1.15); }
+      100% { opacity: 0; transform: scale(1); }
+    }
+    .pv-ring {
+      fill: none;
+      stroke: var(--fx-primary);
+      stroke-width: 2;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-ring-burst 360ms ease-out forwards;
+    }
+    .pv-ring-b { stroke: var(--fx-glow); animation-delay: 60ms; }
+    @keyframes pv-ring-burst {
+      0% { opacity: 0.95; transform: scale(0.2); }
+      70% { opacity: 0.6; }
+      100% { opacity: 0; transform: scale(2.2); }
+    }
+    .pv-dot {
+      fill: var(--fx-glow);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-dot-fly 280ms ease-out forwards;
+    }
+    @keyframes pv-dot-fly {
+      0% { opacity: 1; transform: translate(0, 0) scale(0.4); }
+      60% { opacity: 1; }
+      100% { opacity: 0; transform: translate(var(--fx-dx, 10px), var(--fx-dy, -10px)) scale(1); }
+    }
+
+    .pv-sparkle {
+      fill: var(--fx-glow);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-sparkle-pop 250ms ease-out forwards;
+    }
+    @keyframes pv-sparkle-pop {
+      0% { opacity: 0; transform: scale(0) rotate(0deg); }
+      40% { opacity: 1; }
+      70% { opacity: 0.8; transform: scale(1.2) rotate(60deg); }
+      100% { opacity: 0; transform: scale(0.4) rotate(90deg); }
+    }
+    .pv-spark-flash {
+      stroke: var(--fx-glow);
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-slash-pop 360ms ease-out forwards;
+    }
+
+    .pv-ice-crystal {
+      fill: var(--fx-glow);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-ice-drift 300ms ease-out forwards;
+    }
+    @keyframes pv-ice-drift {
+      0% { opacity: 0; transform: translate(0, 0) scale(0.3) rotate(0deg); }
+      35% { opacity: 1; }
+      100% { opacity: 0; transform: translate(3px, 8px) scale(1.1) rotate(90deg); }
+    }
+
+    .pv-bolt {
+      fill: none;
+      stroke: var(--fx-glow);
+      stroke-width: 1.8;
+      stroke-linejoin: round;
+      opacity: 0;
+      animation: pv-bolt-flash 320ms linear forwards;
+    }
+    @keyframes pv-bolt-flash {
+      0% { opacity: 0; }
+      15% { opacity: 1; }
+      40% { opacity: 0.2; }
+      55% { opacity: 1; }
+      80% { opacity: 0.6; }
+      100% { opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="admin-shell">
+    <header class="admin-header">
+      <h1 class="admin-title">技登録コンソール</h1>
+      <div class="header-actions">
+        <a id="backToAdminLink" class="btn btn-accent" href="/admin">ポケモン管理コンソールへ戻る</a>
+        <span id="countBadge" class="count-badge">登録件数: 0 件</span>
+        <button id="reloadBtn" class="btn" type="button">一覧を再読み込み</button>
+      </div>
+    </header>
+
+    <div id="notificationBar" class="notification" role="alert" aria-live="polite"></div>
+
+    <div class="admin-layout">
+      <section class="panel" id="panelForm">
+        <h2 class="panel-title">1. 技登録・編集（全フィールド）</h2>
+
+        <div class="mode-badge-row">
+          <span id="modeBadge" class="mode-badge mode-new">新規登録モード</span>
+        </div>
+
+        <form id="moveForm" novalidate>
+          <fieldset class="section-card">
+            <legend>① 基本情報</legend>
+            <div class="grid-2">
+              <div class="field-row">
+                <label for="fieldId">ID（任意）</label>
+                <input type="text" id="fieldId" placeholder="空欄なら move_${Date.now()} で自動生成" />
+              </div>
+              <div class="field-row">
+                <label for="fieldName">技名 (name)（必須）</label>
+                <input type="text" id="fieldName" required placeholder="例: ふぶき" />
+              </div>
+              <div class="field-row">
+                <label for="fieldNameEn">英語名 (nameEn)（PokeAPI補完用）</label>
+                <input type="text" id="fieldNameEn" placeholder="例: Blizzard" />
+              </div>
+              <div class="field-row">
+                <button id="lookupBtn" class="btn btn-accent" type="button">英語名からタイプ・威力を自動補完</button>
+                <div class="hint">現在の「英語名」を PokeAPI で照会し、技タイプ・技分類・威力をフォームへ反映します。</div>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="section-card">
+            <legend>② 技スペック</legend>
+            <div class="grid-3">
+              <div class="field-row">
+                <label for="fieldMoveType">技タイプ (moveType)</label>
+                <select id="fieldMoveType"></select>
+              </div>
+              <div class="field-row">
+                <label for="fieldMoveCategory">技分類 (moveCategory)</label>
+                <select id="fieldMoveCategory">
+                  <option value="">（未設定）</option>
+                  <option value="物理">物理</option>
+                  <option value="特殊" selected>特殊</option>
+                  <option value="変化">変化</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label for="fieldMovePower">技威力 (movePower)</label>
+                <input type="number" id="fieldMovePower" min="0" placeholder="例: 80" />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="section-card">
+            <legend>③ 演出レシピ（最大3レイヤー）</legend>
+            <div class="grid-2">
+              <div class="field-row">
+                <label for="fieldFxColorType">エフェクト配色タイプ (fxColorType)</label>
+                <select id="fieldFxColorType">
+                  <option value="">（未指定：技タイプと同じ）</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label for="fieldFxDurationMs">再生時間 (fxDurationMs: ms)</label>
+                <input type="number" id="fieldFxDurationMs" min="300" max="1200" value="450" />
+                <div class="hint">300〜1200ms（デフォルト 450ms）</div>
+              </div>
+              <div class="field-row">
+                <label for="fieldLayer1">レイヤー1（発生・チャージ）</label>
+                <select id="fieldLayer1">
+                  <option value="">なし</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label for="fieldLayer2">レイヤー2（軌道・全体）</label>
+                <select id="fieldLayer2">
+                  <option value="">なし</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label for="fieldLayer3">レイヤー3（着弾・ヒット）</label>
+                <select id="fieldLayer3">
+                  <option value="">なし</option>
+                </select>
+              </div>
+            </div>
+            <div class="hint">レイヤーは 1 → 2 → 3 の順に重ねて描画されます。3レイヤーすべて「なし」の場合、バトル画面では従来の自動エフェクト（技名・タイプ・分類判定）がそのまま使用されます。</div>
+          </fieldset>
+
+          <fieldset class="section-card">
+            <legend>④ 効果音（Web Audio SE プリセット）</legend>
+            <div class="grid-2">
+              <div class="field-row">
+                <label for="fieldSfxAttack">攻撃発動 SE (sfxAttackId)</label>
+                <select id="fieldSfxAttack"></select>
+              </div>
+              <div class="field-row">
+                <label for="fieldSfxHit">被弾 SE (sfxHitId)</label>
+                <select id="fieldSfxHit"></select>
+              </div>
+            </div>
+            <div class="hint">「default」は従来の分類・相性自動ロジックにフォールバックします。</div>
+          </fieldset>
+
+          <fieldset class="section-card">
+            <legend>⑤ リアルタイムプレビュー</legend>
+            <div class="preview-stage-box">
+              <svg id="previewSvg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                <!-- 固定：ミニバトルステージ（敵側3スロット / 味方側3スロット / 地面） -->
+                <g>
+                  <line class="pv-ground" x1="0" y1="88" x2="100" y2="88" />
+                  <circle class="pv-slot" cx="24" cy="30" r="7" />
+                  <circle class="pv-slot" cx="50" cy="30" r="7" />
+                  <circle class="pv-slot" cx="76" cy="30" r="7" />
+                  <circle class="pv-slot" cx="20" cy="74" r="7" />
+                  <circle class="pv-slot" cx="50" cy="74" r="7" />
+                  <circle class="pv-slot" cx="80" cy="74" r="7" />
+                  <circle class="pv-mon" cx="50" cy="74" r="5" />
+                  <circle class="pv-mon" cx="50" cy="30" r="5" />
+                </g>
+                <!-- 動的：選択中のレイヤー fx（#previewFx へ書き換え） -->
+                <g id="previewFx"></g>
+              </svg>
+            </div>
+            <div class="form-actions">
+              <button id="testPlayBtn" class="btn btn-accent" type="button">▶ テスト再生（エフェクト＋SE）</button>
+            </div>
+            <div class="hint">DB保存前でも、選択中のレイヤー・配色・Web Audio API SE をその場で確認できます。ボタンを押すたびにエフェクトとSEが再生されます。</div>
+          </fieldset>
+
+          <div class="form-actions">
+            <button type="submit" id="submitBtn" class="btn btn-primary">DBに登録 / 更新</button>
+            <button type="button" id="clearBtn" class="btn">フォームをクリア（新規へ）</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" id="panelList">
+        <h2 class="panel-title">2. 登録済み技一覧</h2>
+        <input type="text" id="searchInput" class="search" placeholder="技名・英語名・タイプ・レイヤー・SEで絞り込み..." />
+        <div id="moveList" class="card-list"></div>
+      </section>
+    </div>
+  </div>
+
+  <script src="/admin-assets/moves.js" defer></script>
+</body>
+</html>

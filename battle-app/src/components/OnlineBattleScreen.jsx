@@ -4,6 +4,7 @@ import { playAttackSequence } from "../utils/battleAnimation.js";
 import { playBgm, stopBgm } from "../utils/battleBgm.js";
 import { INITIAL_ANIM_STATE } from "../utils/battleLogic.js";
 import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import {
   fetchRoomState,
   requestRematch,
@@ -71,6 +72,11 @@ export default function OnlineBattleScreen({
     };
   }, []);
 
+  // Step 3: 技マスタ（演出レシピ）の取得・キャッシュ（オフライン時は静かに無視）
+  useEffect(() => {
+    loadMoveMaster();
+  }, []);
+
   const waitStep = (ms, seqId) =>
     new Promise((resolve) => {
       window.setTimeout(() => {
@@ -113,6 +119,11 @@ export default function OnlineBattleScreen({
                 .map((d, i) => (d > 0 ? i : null))
                 .filter((i) => i !== null)
             : [atk.defenderIndex];
+        // Step 3: 技マスタ（/api/moves）から技名の演出レシピを解決。
+        // 未登録・オフライン（null）の場合は従来どおり自動エフェクト・SE で再生する。
+        // P1/P2 双方の画面で同じ技名 → 同じレシピが解決され、
+        // 同一エフェクト・SE が再生される。
+        const recipe = getMoveRecipe(atk.moveName);
         const baseAnim = {
           attackerSide,
           defenderSide,
@@ -127,6 +138,11 @@ export default function OnlineBattleScreen({
           attackerName: atk.attackerName,
           effectiveness: atk.effectiveness,
           damage: atk.totalDamage,
+          fxColorType: recipe ? recipe.fxColorType : "",
+          fxLayers: recipe ? recipe.fxLayers : [],
+          fxDurationMs: recipe ? recipe.fxDurationMs : 450,
+          sfxAttackId: recipe ? recipe.sfxAttackId : "",
+          sfxHitId: recipe ? recipe.sfxHitId : "",
         };
         const faintedNames =
           atk.newlyFaintedIndices?.length > 0

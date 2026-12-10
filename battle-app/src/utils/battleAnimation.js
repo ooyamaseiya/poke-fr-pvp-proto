@@ -36,11 +36,11 @@ export async function playAttackSequence({
   if (!(await waitStep(220))) return false;
 
   setAnimState({ ...baseAnim, phase: "effect" });
-  playAttackSfx(baseAnim.moveCategory);
-  if (!(await waitStep(450))) return false;
+  playAttackSfx(baseAnim.moveCategory, baseAnim.sfxAttackId);
+  if (!(await waitStep(baseAnim.fxDurationMs || 450))) return false;
 
   setAnimState({ ...baseAnim, phase: "hit" });
-  playHitSfx(baseAnim.effectiveness);
+  playHitSfx(baseAnim.effectiveness, baseAnim.sfxHitId);
   if (!(await waitStep(350))) return false;
 
   setAnimState({ ...baseAnim, phase: "hp_drop" });

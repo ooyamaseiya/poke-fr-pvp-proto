@@ -373,6 +373,163 @@
   }
 }
 
+/* ===== ⑦ charge_orb（発生系：光球収束）===== */
+/* 光点：外側から中心へ収束しながらフェードアウト */
+.fx-charge-dot {
+  fill: var(--fx-glow);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-charge-in 220ms ease-out forwards;
+}
+
+@keyframes fx-charge-in {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(1);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--charge-dx, 0), var(--charge-dy, 0)) scale(0.2);
+  }
+}
+
+/* 中央の光球：収束に合わせて膨らんで消える */
+.fx-charge-core {
+  fill: var(--fx-primary);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-charge-core 300ms ease-out forwards;
+}
+
+@keyframes fx-charge-core {
+  0% {
+    opacity: 0;
+    transform: scale(0);
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
+/* ===== ⑨ ground_wave（軌道・全体系：地走り衝撃波）===== */
+/* 足元を水平方向へ広がる楕円リング（2重目：glow 色 + 時間差） */
+.fx-ground-wave {
+  fill: none;
+  stroke: var(--fx-primary);
+  stroke-width: 1.8;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-ground-wave 360ms ease-out forwards;
+}
+
+.fx-ground-wave-b {
+  stroke: var(--fx-glow);
+}
+
+@keyframes fx-ground-wave {
+  0% {
+    opacity: 0;
+    transform: scale(0.2, 0.3);
+  }
+  40% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6, 1);
+  }
+}
+
+/* 地面ライン：水平方向へ伸びてフェード */
+.fx-ground-line {
+  stroke: var(--fx-secondary);
+  stroke-width: 1.2;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-ground-line 380ms ease-out forwards;
+}
+
+@keyframes fx-ground-line {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.1);
+  }
+  40% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+/* ===== ⑩ ice_crystals（着弾系：氷晶散乱）===== */
+/* 雪の結晶：回転しながら下方向へスライドして消える */
+.fx-ice-crystal {
+  fill: var(--fx-glow);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-ice-drift 300ms ease-out forwards;
+}
+
+@keyframes fx-ice-drift {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(3px, 8px) scale(1.1) rotate(90deg);
+  }
+}
+
+/* ===== ⑪ bolt_strike（着弾系：稲妻）===== */
+/* 上方から落ちるジグザグ稲波：チカチカ点滅して消える */
+.fx-bolt-strike {
+  fill: none;
+  stroke: var(--fx-glow);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  opacity: 0;
+  animation: fx-bolt-strike-flash 320ms linear forwards;
+}
+
+@keyframes fx-bolt-strike-flash {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  40% {
+    opacity: 0.2;
+  }
+  55% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 /* ===== アクセシビリティ：動体過敏対策 ===== */
 /* 移動・回転・点滅を抑制し、被弾点のシンプルなフェードリングのみにする */
 @media (prefers-reduced-motion: reduce) {

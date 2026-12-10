@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   estimatePokemonFromOcrTexts,
+  getAllMoves,
   getAllPokemons,
   getPokemonCount,
   initDb,
@@ -44,6 +45,11 @@ app.get('/api/health', (req, res) => {
 // GET /api/pokemons
 app.get('/api/pokemons', (req, res) => {
   res.status(200).json(getAllPokemons());
+});
+
+// GET /api/moves（バトル画面が参照する公開技マスタ一覧）
+app.get('/api/moves', (req, res) => {
+  res.status(200).json(getAllMoves());
 });
 
 // POST /api/recognize-pick
@@ -106,6 +112,11 @@ app.use('/api/rooms', roomsRouter);
 // 管理者コンソール GUI
 app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+// 技登録コンソール GUI
+app.get('/admin/moves', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'moves.html'));
 });
 
 app.listen(PORT, () => {

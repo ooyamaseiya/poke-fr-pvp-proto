@@ -17,6 +17,7 @@ import {
   updateFatigue,
 } from "../utils/battleLogic.js";
 import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
@@ -88,6 +89,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     };
   }, []);
 
+  // Step 3: 技マスタ（演出レシピ）の取得・キャッシュ（オフライン時は静かに無視）
+  useEffect(() => {
+    loadMoveMaster();
+  }, []);
+
   const waitStep = (ms, seqId) =>
     new Promise((resolve) => {
       window.setTimeout(() => {
@@ -138,6 +144,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     const targetIndices = defenderField
       .map((p, i) => (p.isFainted ? null : i))
       .filter((i) => i !== null);
+    // Step 3: 技マスタ（/api/moves）から技名の演出レシピを解決。
+    // 未登録・オフライン（null）の場合は従来どおり自動エフェクト・SE で再生する。
+    const recipe = getMoveRecipe(attacker.moveName);
     const baseAnim = {
       attackerSide,
       defenderSide,
@@ -152,6 +161,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       damage: totalDamage,
       gimmickType: attacker.gimmickType || "",
       attackerName: attacker.name || "",
+      fxColorType: recipe ? recipe.fxColorType : "",
+      fxLayers: recipe ? recipe.fxLayers : [],
+      fxDurationMs: recipe ? recipe.fxDurationMs : 450,
+      sfxAttackId: recipe ? recipe.sfxAttackId : "",
+      sfxHitId: recipe ? recipe.sfxHitId : "",
     };
     const faintedNames = nextField.filter((p) => p.isFainted).map((p) => p.name);
     const completed = await playAttackSequence({

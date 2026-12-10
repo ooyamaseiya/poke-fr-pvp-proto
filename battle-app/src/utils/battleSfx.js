@@ -154,12 +154,68 @@ export function playCutInSfx() {
   });
 }
 
-// 2) playAttackSfx(moveCategory)（攻撃発動・effect フェーズ開始時）
-// 特殊：矩形波の周波数スイープ（880→320Hz、180ms）ビーム・波動感
-// 物理（その他）：短いホワイトノイズ＋低め矩形波（260→110Hz、140ms）打撃・斬撃感
-// 変化：三角波の上昇音（440→660→880Hz、220ms）
-export function playAttackSfx(moveCategory) {
+// 2) playAttackSfx(moveCategory, sfxAttackId)（攻撃発動・effect フェーズ開始時）
+// 技登録コンソール（Step 3）の SE プリセットID が指定されていれば優先再生し、
+// 未指定（空文字・"default"）なら従来の分類自動ロジックにフォールバックする。
+//
+// プリセット辞書（sfxAttackId）：
+//   default      分類自動（特殊：矩形波スイープ 880→320Hz / 物理：ノイズ+矩形波 260→110Hz / 変化：三角波上昇）
+//   slash_sharp  鋭い斬撃（高域矩形波の急降下 + 短ノイズ）
+//   beam_laser   高音スイープ（矩形波 300→2400Hz の上昇ビーム）
+//   blizzard_wind ホワイトノイズ吹雪（低域フィルタの長いノイズ風切り音）
+//   fire_roar    低域ノイズ＋下降波（低域フィルタノイズ + 三角波 220→60Hz）
+//   thunder_zap  高速矩形波アルペジオ（660/990/1320/1760/1980Hz の速い連打）
+//   aura_chime   上昇和音（三角波 C5/E5/G5/C6 の弦進行）
+export function playAttackSfx(moveCategory, sfxAttackId = "") {
   withCtx((ctx) => {
+    const preset =
+      typeof sfxAttackId === "string" ? sfxAttackId.trim() : "";
+    if (preset !== "" && preset !== "default") {
+      switch (preset) {
+        case "slash_sharp": {
+          // 鋭い斬撃：高域矩形波の一閃 + 短ノイズ
+          playTone(ctx, { type: "square", from: 1400, to: 200, start: 0, duration: 0.08, gain: 1 });
+          playNoise(ctx, { start: 0, duration: 0.06, gain: 0.4, lowpass: 4000 });
+          return;
+        }
+        case "beam_laser": {
+          // 高音スイープ：矩形波の上昇ビーム
+          playTone(ctx, { type: "square", from: 300, to: 2400, start: 0, duration: 0.4, gain: 0.9 });
+          return;
+        }
+        case "blizzard_wind": {
+          // ホワイトノイズ吹雪：長い低域フィルタノイズ風切り音
+          playNoise(ctx, { start: 0, duration: 0.7, gain: 0.7, lowpass: 2200 });
+          playTone(ctx, { type: "triangle", from: 330, to: 220, start: 0.1, duration: 0.5, gain: 0.3 });
+          return;
+        }
+        case "fire_roar": {
+          // 低域ノイズ＋下降波：低域ノイズの唸り + 低域三角波の下降
+          playNoise(ctx, { start: 0, duration: 0.5, gain: 0.8, lowpass: 400 });
+          playTone(ctx, { type: "triangle", from: 220, to: 60, start: 0, duration: 0.5, gain: 0.9 });
+          return;
+        }
+        case "thunder_zap": {
+          // 高速矩形波アルペジオ：速い高音の連打 + ノイズフラッシュ
+          const notes = [660, 990, 1320, 1760, 1980];
+          notes.forEach((freq, i) => {
+            playTone(ctx, { type: "square", from: freq, to: freq, start: i * 0.045, duration: 0.05, gain: 0.8 });
+          });
+          playNoise(ctx, { start: 0, duration: 0.1, gain: 0.4, lowpass: 3000 });
+          return;
+        }
+        case "aura_chime": {
+          // 上昇和音：三角波の C5→E5→G5→C6 弦進行
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((freq, i) => {
+            playTone(ctx, { type: "triangle", from: freq, to: freq, start: i * 0.06, duration: 0.28, gain: 0.8 });
+          });
+          return;
+        }
+        default:
+          break;
+      }
+    }
     if (moveCategory === "特殊") {
       playTone(ctx, {
         type: "square",
@@ -201,12 +257,44 @@ export function playAttackSfx(moveCategory) {
   });
 }
 
-// 3) playHitSfx(effectiveness)（被弾・hit フェーズ開始時）
-// こうかばつぐん（>1）：強めのノイズ＋矩形波の鋭い2連ヒット音（260ms）
-// 通常（===1）：短いノイズ＋中音矩形波の「バシッ！」音（140ms）
-// いまひとつ（<1）：鈍く低い三角波（180→120Hz、130ms）
-export function playHitSfx(effectiveness) {
+// 3) playHitSfx(effectiveness, sfxHitId)（被弾・hit フェーズ開始時）
+// 技登録コンソール（Step 3）の SE プリセットID が指定されていれば優先再生し、
+// 未指定（空文字・"default"）なら従来の相性自動ロジックにフォールバックする。
+//
+// プリセット辞書（sfxHitId）：
+//   default       相性自動（こうかばつぐん：強ノイズ+2連ヒット / 通常：「バシッ！」/ いまひとつ：低域三角波）
+//   impact_heavy  重打撃（低域矩形波 120→40Hz + 低域ノイズ）
+//   ice_shatter   高音ノイズ＋結晶音（高域ノイズ + 高音矩形波の連続）
+//   explosion_boom 低音爆発ノイズ（低域フィルタノイズ + 超低域矩形波）
+export function playHitSfx(effectiveness, sfxHitId = "") {
   withCtx((ctx) => {
+    const preset =
+      typeof sfxHitId === "string" ? sfxHitId.trim() : "";
+    if (preset !== "" && preset !== "default") {
+      switch (preset) {
+        case "impact_heavy": {
+          // 重打撃：低域矩形波の強い一撃 + 低域ノイズ
+          playTone(ctx, { type: "square", from: 120, to: 40, start: 0, duration: 0.2, gain: 1 });
+          playNoise(ctx, { start: 0, duration: 0.15, gain: 0.8, lowpass: 500 });
+          return;
+        }
+        case "ice_shatter": {
+          // 高音ノイズ＋結晶音：高域ノイズの割れ + 高音矩形波の連打
+          playNoise(ctx, { start: 0, duration: 0.1, gain: 0.6, lowpass: 6000 });
+          playTone(ctx, { type: "square", from: 2200, to: 900, start: 0, duration: 0.15, gain: 0.8 });
+          playTone(ctx, { type: "square", from: 1800, to: 1400, start: 0.12, duration: 0.12, gain: 0.7 });
+          return;
+        }
+        case "explosion_boom": {
+          // 低音爆発ノイズ：低域フィルタの爆発 + 超低域矩形波
+          playNoise(ctx, { start: 0, duration: 0.5, gain: 1, lowpass: 150 });
+          playTone(ctx, { type: "square", from: 90, to: 40, start: 0, duration: 0.45, gain: 0.9 });
+          return;
+        }
+        default:
+          break;
+      }
+    }
     if (effectiveness > 1) {
       playNoise(ctx, { start: 0, duration: 0.12, gain: 0.8, lowpass: 2500 });
       playTone(ctx, {

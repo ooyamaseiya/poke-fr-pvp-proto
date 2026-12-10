@@ -4,7 +4,7 @@
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { INITIAL_POKEMONS } from './seedData.js';
+import { INITIAL_MOVES, INITIAL_POKEMONS } from './seedData.js';
 import {
   calcTextSimilarity,
   extractNumberCandidates,
@@ -90,7 +90,61 @@ export function initDb() {
     });
     seedAll(INITIAL_POKEMONS);
   }
+
+  initMovesTable();
   return db;
+}
+
+// 技登録コンソール用 moves テーブルの作成＋空テーブル時の初期シード
+function initMovesTable() {
+  const db = getDb();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS moves (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      name_en TEXT DEFAULT '',
+      move_type TEXT DEFAULT 'ノーマル',
+      move_category TEXT DEFAULT '特殊',
+      move_power INTEGER DEFAULT NULL,
+      fx_color_type TEXT DEFAULT '',
+      fx_layers TEXT DEFAULT '[]',
+      fx_duration_ms INTEGER DEFAULT 450,
+      sfx_attack_id TEXT DEFAULT '',
+      sfx_hit_id TEXT DEFAULT ''
+    );
+  `);
+
+  const { count } = db.prepare('SELECT COUNT(*) AS count FROM moves').get();
+  if (count === 0) {
+    const insert = db.prepare(`
+      INSERT INTO moves (
+        id, name, name_en, move_type, move_category, move_power,
+        fx_color_type, fx_layers, fx_duration_ms, sfx_attack_id, sfx_hit_id
+      )
+      VALUES (
+        @id, @name, @nameEn, @moveType, @moveCategory, @movePower,
+        @fxColorType, @fxLayers, @fxDurationMs, @sfxAttackId, @sfxHitId
+      );
+    `);
+    const seedAll = db.transaction((rows) => {
+      for (const row of rows) {
+        insert.run({
+          id: row.id,
+          name: row.name,
+          nameEn: row.nameEn ?? '',
+          moveType: row.moveType ?? 'ノーマル',
+          moveCategory: row.moveCategory ?? '特殊',
+          movePower: row.movePower ?? null,
+          fxColorType: row.fxColorType ?? '',
+          fxLayers: JSON.stringify(row.fxLayers ?? []),
+          fxDurationMs: row.fxDurationMs ?? 450,
+          sfxAttackId: row.sfxAttackId ?? '',
+          sfxHitId: row.sfxHitId ?? '',
+        });
+      }
+    });
+    seedAll(INITIAL_MOVES);
+  }
 }
 
 function toFrontend(row) {
@@ -223,6 +277,113 @@ export function upsertPokemon(data) {
 
 export function deletePokemon(id) {
   const result = getDb().prepare('DELETE FROM pokemons WHERE id = ?').run(id);
+  return result.changes > 0;
+}
+
+// ---- 技登録コンソール（moves テーブル）CRUD ----
+
+function toMoveFrontend(row) {
+  let layers = [];
+  try {
+    const parsed = JSON.parse(row.fx_layers || '[]');
+    if (Array.isArray(parsed)) {
+      layers = parsed
+        .filter((v) => typeof v === 'string' && v.trim() !== '')
+        .slice(0, 3);
+    }
+  } catch {
+    layers = [];
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    nameEn: row.name_en || '',
+    moveType: row.move_type || '',
+    moveCategory: row.move_category || '',
+    movePower: row.move_power ?? null,
+    fxColorType: row.fx_color_type || '',
+    fxLayers: layers,
+    fxDurationMs: row.fx_duration_ms ?? 450,
+    sfxAttackId: row.sfx_attack_id || '',
+    sfxHitId: row.sfx_hit_id || '',
+  };
+}
+
+export function getAllMoves() {
+  const rows = getDb().prepare('SELECT * FROM moves ORDER BY name').all();
+  return rows.map(toMoveFrontend);
+}
+
+export function upsertMove(data) {
+  const db = getDb();
+  const id =
+    data.id != null && String(data.id).trim() !== ''
+      ? String(data.id).trim()
+      : `move_${Date.now()}`;
+  const toStringSafe = (v) => (typeof v === 'string' ? v.trim() : '');
+  const toIntOrNull = (v) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : null;
+
+  let layers = [];
+  if (Array.isArray(data.fxLayers)) {
+    layers = data.fxLayers
+      .filter((v) => typeof v === 'string' && v.trim() !== '')
+      .slice(0, 3);
+  } else if (typeof data.fxLayers === 'string') {
+    try {
+      const parsed = JSON.parse(data.fxLayers);
+      if (Array.isArray(parsed)) {
+        layers = parsed
+          .filter((v) => typeof v === 'string' && v.trim() !== '')
+          .slice(0, 3);
+      }
+    } catch {
+      layers = [];
+    }
+  }
+
+  const params = {
+    id,
+    name: data.name != null ? String(data.name) : '',
+    nameEn: toStringSafe(data.nameEn),
+    moveType: toStringSafe(data.moveType) || 'ノーマル',
+    moveCategory: toStringSafe(data.moveCategory) || '特殊',
+    movePower: toIntOrNull(data.movePower),
+    fxColorType: toStringSafe(data.fxColorType),
+    fxLayers: JSON.stringify(layers),
+    fxDurationMs: toIntOrNull(data.fxDurationMs) ?? 450,
+    sfxAttackId: toStringSafe(data.sfxAttackId),
+    sfxHitId: toStringSafe(data.sfxHitId),
+  };
+
+  db.prepare(`
+    INSERT INTO moves (
+      id, name, name_en, move_type, move_category, move_power,
+      fx_color_type, fx_layers, fx_duration_ms, sfx_attack_id, sfx_hit_id
+    )
+    VALUES (
+      @id, @name, @nameEn, @moveType, @moveCategory, @movePower,
+      @fxColorType, @fxLayers, @fxDurationMs, @sfxAttackId, @sfxHitId
+    )
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      name_en = excluded.name_en,
+      move_type = excluded.move_type,
+      move_category = excluded.move_category,
+      move_power = excluded.move_power,
+      fx_color_type = excluded.fx_color_type,
+      fx_layers = excluded.fx_layers,
+      fx_duration_ms = excluded.fx_duration_ms,
+      sfx_attack_id = excluded.sfx_attack_id,
+      sfx_hit_id = excluded.sfx_hit_id;
+  `).run(params);
+
+  const row = db.prepare('SELECT * FROM moves WHERE id = ?').get(id);
+  return toMoveFrontend(row);
+}
+
+export function deleteMove(id) {
+  const result = getDb().prepare('DELETE FROM moves WHERE id = ?').run(id);
   return result.changes > 0;
 }
 

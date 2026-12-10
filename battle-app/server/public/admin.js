@@ -100,6 +100,7 @@
   const backUploadBtn = $('backUploadBtn');
   const searchInput = $('searchInput');
   const pokemonList = $('pokemonList');
+  const moveSelect = $('fieldMoveSelect');
 
   // 状態
   let editingId = null;
@@ -167,6 +168,49 @@
     } catch (err) {
       setNotification('error', `一覧の取得に失敗しました（${err.message}）`);
     }
+  }
+
+  // 技登録コンソール（/api/admin/moves）の技一覧を取得し、
+  // 「登録済み技から入力補助」プルダウンへ反映する。
+  let moves = [];
+  async function loadMoves() {
+    try {
+      const res = await fetch('/api/admin/moves');
+      const data = await res.json();
+      moves = Array.isArray(data) ? data : [];
+      renderMoveSelect();
+    } catch (err) {
+      // 技マスタ取得失敗は静かに無視（手入力に影響させない）
+      moves = [];
+      renderMoveSelect();
+    }
+  }
+
+  function renderMoveSelect() {
+    const currentValue = moveSelect.value;
+    const options = moveSelect.options;
+    // 先頭オプション以外の選択肢をクリア
+    while (options.length > 1) options[1].remove();
+    for (const m of moves) {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      const label = m.nameEn ? `${m.name}（${m.nameEn}）` : m.name;
+      opt.textContent = label;
+      moveSelect.appendChild(opt);
+    }
+    moveSelect.value = currentValue && moves.some((m) => m.id === currentValue) ? currentValue : '';
+  }
+
+  // 登録済み技を選択 → 技名・英語名・タイプ・分類・威力をフォームへ反映
+  function applyMoveSelection() {
+    const m = moves.find((x) => x.id === moveSelect.value);
+    if (!m) return;
+    $('fieldMoveName').value = m.name || '';
+    $('fieldMoveNameEn').value = m.nameEn || '';
+    setSelectValue($('fieldMoveType'), m.moveType || '');
+    setSelectValue($('fieldMoveCategory'), m.moveCategory || '');
+    $('fieldMovePower').value = m.movePower != null ? String(m.movePower) : '';
+    setNotification('success', `「${m.name}」の技スペックをフォームへ反映しました。`);
   }
 
   function makeTypeBadge(type) {
@@ -730,6 +774,7 @@
   function init() {
     populateTypeSelects();
     reloadBtn.addEventListener('click', loadPokemons);
+    moveSelect.addEventListener('change', applyMoveSelection);
     pickImageInput.addEventListener('change', handleImageChange);
     analyzeBtn.addEventListener('click', handleAnalyze);
     lookupBtn.addEventListener('click', handleLookupMeta);
@@ -759,6 +804,7 @@
     });
 
     loadPokemons();
+    loadMoves();
   }
 
   document.addEventListener('DOMContentLoaded', init);

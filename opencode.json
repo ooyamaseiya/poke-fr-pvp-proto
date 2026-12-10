@@ -33,7 +33,7 @@
           "name": "Swift-1.5 27B GSQ RCO IQ3_XXS-MTP",
           "reasoning": true,
           "limit": {
-            "context": 143360
+            "context": 153600
           }
         },
         "gemma-4-26B-A4B-it-qat-q4_0-gguf-Q4_0": {

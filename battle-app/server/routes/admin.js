@@ -2,8 +2,11 @@
 import { Router } from 'express';
 import multer from 'multer';
 import {
+  deleteMove,
   deletePokemon,
+  getAllMoves,
   getAllPokemons,
+  upsertMove,
   upsertPokemon,
 } from '../db/pokemonDb.js';
 import {
@@ -63,6 +66,43 @@ router.delete('/pokemons/:id', (req, res) => {
   const deleted = deletePokemon(req.params.id);
   if (!deleted) {
     res.status(404).json({ error: '対象のポケモンが存在しません' });
+    return;
+  }
+  res.status(200).json({ deleted: true, id: req.params.id });
+});
+
+// ---- 技登録コンソール（moves） ----
+
+router.get('/moves', (req, res) => {
+  res.status(200).json(getAllMoves());
+});
+
+router.post('/moves', (req, res) => {
+  const body = req.body || {};
+  const { name, id } = body;
+
+  if (typeof name !== 'string' || name.trim() === '') {
+    res.status(400).json({ error: 'name（技名）は必須です（空文字不可）' });
+    return;
+  }
+
+  try {
+    const saved = upsertMove({
+      ...body,
+      name: name.trim(),
+      id: id != null ? id : null,
+    });
+    res.status(200).json(saved);
+  } catch (err) {
+    console.error('[admin/moves] upsert 失敗:', err);
+    res.status(400).json({ error: '技の登録に失敗しました' });
+  }
+});
+
+router.delete('/moves/:id', (req, res) => {
+  const deleted = deleteMove(req.params.id);
+  if (!deleted) {
+    res.status(404).json({ error: '対象の技が存在しません' });
     return;
   }
   res.status(200).json({ deleted: true, id: req.params.id });

@@ -11,6 +11,7 @@
     <header class="admin-header">
       <h1 class="admin-title">フレンダピック DB 管理者コンソール</h1>
       <div class="header-actions">
+        <a id="movesConsoleLink" class="btn btn-accent" href="/admin/moves">技登録コンソールへ</a>
         <span id="countBadge" class="count-badge">登録件数: 0 件</span>
         <button id="reloadBtn" class="btn" type="button">一覧を再読み込み</button>
       </div>
@@ -136,6 +137,13 @@
 
           <fieldset class="section-card">
             <legend>④ タイプ・技・ギミック</legend>
+            <div class="field-row">
+              <label for="fieldMoveSelect">登録済み技から入力補助</label>
+              <select id="fieldMoveSelect">
+                <option value="">（技を選択すると技スペックを反映）</option>
+              </select>
+              <div class="hint">技登録コンソール（/admin/moves）で登録済みの技を選択すると、技名・英語名・タイプ・分類・威力がフォームへ自動反映されます。従来の手入力もそのまま利用できます。</div>
+            </div>
             <div class="field-row">
               <button id="lookupBtn" class="btn btn-accent" type="button">英語名からタイプ・技を自動補完</button>
               <div class="hint">現在の「英語名」と「通常技英語名」を PokeAPI で照会し、タイプ・技スペックをフォームへ反映します。</div>
