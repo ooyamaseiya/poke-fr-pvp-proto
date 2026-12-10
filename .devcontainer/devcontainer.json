@@ -10,7 +10,7 @@
   "initializeCommand": "bash .devcontainer/initialize.sh",
 
   // --- プロジェクトの技術スタックに合わせて調整する箇所 ---
-  "forwardPorts": [], // 必要に応じて許可する
+  "forwardPorts": [],
   "customizations": {
     "vscode": {
       "extensions": [
