@@ -5,7 +5,7 @@
       "name": "Dev Inference Server",
       "npm": "@ai-sdk/openai-compatible",
       "options": {
-        "baseURL": "https://dev-infer.local/v1"
+        "baseURL": "https://dev-infer.lan/v1"
       },
       "models": {
         "Qwen3.8-27B-GGUF-UD-IQ4_XS": {

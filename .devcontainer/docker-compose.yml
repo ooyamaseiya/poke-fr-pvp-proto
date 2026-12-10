@@ -31,6 +31,7 @@ services:
       HTTP_PROXY: http://egress-proxy:3128
       HTTPS_PROXY: http://egress-proxy:3128
       NO_PROXY: localhost,127.0.0.1
+      no_proxy: localhost,127.0.0.1
     ports:
       - "${APP_PORT:-5173}:${APP_PORT:-5173}"
       - "${NOVNC_PORT:-6080}:${NOVNC_PORT:-6080}"
@@ -48,21 +49,26 @@ services:
       ai_isolated:
         ipv4_address: 172.30.10.2
       external_net:
+    dns:
+      - 172.30.10.3
+    depends_on:
+      - egress-dns
     volumes:
       - /etc/devcon-egress/squid.conf:/etc/squid/squid.conf:ro
       - /etc/devcon-egress/allowed_domains.txt:/etc/squid/allowed_domains.txt:ro
       - /etc/devcon-egress/allowed_ips.txt:/etc/squid/allowed_ips.txt:ro
 
   egress-dns:
-    image: coredns/coredns:latest
-    command: -conf /etc/coredns/Corefile
+    image: dockurr/dnsmasq:latest
     networks:
       ai_isolated:
         ipv4_address: 172.30.10.3
       external_net:
+    cap_add:
+      - NET_ADMIN
     volumes:
-      - /etc/devcon-egress/Corefile:/etc/coredns/Corefile:ro
-      - /etc/devcon-egress/hosts.infer:/etc/coredns/hosts.infer:ro
+      - /etc/devcon-egress/dnsmasq.conf:/etc/dnsmasq.conf:ro
+      - /etc/devcon-egress/hosts.lan:/etc/dnsmasq.d/hosts.lan:ro
 
 networks:
   ai_isolated:
