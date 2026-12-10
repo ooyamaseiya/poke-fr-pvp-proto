@@ -8,6 +8,7 @@
 *.webp
 *.sqlite
 battle-app/dist/**
+battle-app/e2e/**
 instructions/
 human_todos
 README.md

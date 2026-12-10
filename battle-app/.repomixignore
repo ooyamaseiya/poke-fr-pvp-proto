@@ -1,0 +1,14 @@
+*.png
+*.jpeg
+*.jpg
+*.wasm
+*.onnx
+*.mp3
+*.wav
+*.webp
+*.sqlite
+dist/**
+e2e/**
+instructions/
+human_todos
+README.md
