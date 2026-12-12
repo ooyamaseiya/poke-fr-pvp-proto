@@ -508,6 +508,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         topField={p2Field}
         bottomField={p1Field}
         animState={animState}
+        pendingPokemon={pendingPokemon}
+        opponentField={
+          turnPhase === PHASE_SELECT_P1 ? p2Field : p1Field
+        }
         getTopCardProps={(p, i) => {
           const selectable =
             turnPhase === PHASE_SELECT_P2 &&
@@ -560,9 +564,6 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         {pendingPokemon ? (
           <BattleConfirmBox
             pokemon={pendingPokemon}
-            opponentField={
-              turnPhase === PHASE_SELECT_P1 ? p2Field : p1Field
-            }
             onConfirm={confirmSelection}
             disabled={isAnimating}
           />

@@ -456,6 +456,8 @@ export default function OnlineBattleScreen({
         topField={displayOppField}
         bottomField={displayMyField}
         animState={animState}
+        pendingPokemon={pendingPokemon}
+        opponentField={displayOppField}
         getBottomCardProps={(p, i) => {
           const selectable =
             canSelectBase && !p.isFainted && p.fatigueTurns === 0;
@@ -478,7 +480,6 @@ export default function OnlineBattleScreen({
         {showConfirm && pendingPokemon ? (
           <BattleConfirmBox
             pokemon={pendingPokemon}
-            opponentField={displayOppField}
             onConfirm={handleConfirm}
             disabled={isSubmitting || isAnimating}
           />

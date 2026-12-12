@@ -1,5 +1,6 @@
 import { hpBarColor } from "../../utils/battleLogic.js";
 import AttackEffectOverlay from "../AttackEffectOverlay.jsx";
+import OpponentTargetOverlay from "./OpponentTargetOverlay.jsx";
 import SpecialCutInOverlay from "../SpecialCutInOverlay.jsx";
 import TypeBadge from "../TypeBadge.jsx";
 
@@ -248,12 +249,16 @@ function PokemonCard({
 }
 
 // バトルフィールド共通コンポーネント（BattleScreen / OnlineBattleScreen 共通）
+// 仮選択中（pendingPokemon が存在する間）のみ、相手フィールド上部に
+// 相手データ・攻撃相性のオーバーレイ（OpponentTargetOverlay）を表示する
 export default function BattleStage({
   topField,
   bottomField,
   animState,
   getTopCardProps,
   getBottomCardProps,
+  pendingPokemon,
+  opponentField,
 }) {
   const hitIntensity =
     animState.isSpecial || animState.effectiveness > 1
@@ -301,6 +306,12 @@ export default function BattleStage({
           );
         })}
       </div>
+
+      {/* 仮選択中のみ表示：相手フィールド上部に重なる相手データ・攻撃相性オーバーレイ */}
+      <OpponentTargetOverlay
+        attacker={pendingPokemon}
+        opponentField={opponentField}
+      />
 
       <div
         className="battle-effect-layer"
