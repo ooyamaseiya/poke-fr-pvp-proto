@@ -560,6 +560,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         {pendingPokemon ? (
           <BattleConfirmBox
             pokemon={pendingPokemon}
+            opponentField={
+              turnPhase === PHASE_SELECT_P1 ? p2Field : p1Field
+            }
             onConfirm={confirmSelection}
             disabled={isAnimating}
           />

@@ -478,6 +478,7 @@ export default function OnlineBattleScreen({
         {showConfirm && pendingPokemon ? (
           <BattleConfirmBox
             pokemon={pendingPokemon}
+            opponentField={displayOppField}
             onConfirm={handleConfirm}
             disabled={isSubmitting || isAnimating}
           />

@@ -172,3 +172,129 @@ export function hpBarColor(p) {
   if (ratio >= 0.21) return "#F8C028";
   return "#E83030";
 }
+
+// ===== 攻撃相性・評価ヘルパー（BattleConfirmBox の相手データ表示用）=====
+
+// 18タイプの相性表（攻撃タイプ → 防御タイプ → 倍率）
+// 未記載の組み合わせは 1倍（通常）。0 は「こうかがない」（無効）。
+export const TYPE_CHART = {
+  "ノーマル": { "いわ": 0.5, "はがね": 0.5, "ゴースト": 0 },
+  "ほのお": { "くさ": 2, "こおり": 2, "むし": 2, "はがね": 2, "みず": 0.5, "いわ": 0.5, "ドラゴン": 0.5, "ほのお": 0.5 },
+  "みず": { "ほのお": 2, "じめん": 2, "いわ": 2, "みず": 0.5, "くさ": 0.5, "でんき": 0.5, "ドラゴン": 0.5 },
+  "でんき": { "みず": 2, "ひこう": 2, "くさ": 0.5, "じめん": 0, "でんき": 0.5, "ドラゴン": 0.5 },
+  "くさ": { "みず": 2, "じめん": 2, "いわ": 2, "ほのお": 0.5, "みず": 0.5, "くさ": 0.5, "ドラゴン": 0.5, "どく": 0.5, "むし": 0.5, "はがね": 0.5, "ひこう": 0.5 },
+  "こおり": { "くさ": 2, "じめん": 2, "ひこう": 2, "ドラゴン": 2, "ほのお": 0.5, "みず": 0.5, "こおり": 0.5, "はがね": 0.5 },
+  "かくとう": { "ノーマル": 2, "こおり": 2, "いわ": 2, "あく": 2, "はがね": 2, "どく": 0.5, "ひこう": 0.5, "エスパー": 0.5, "むし": 0.5, "フェアリー": 0.5, "ゴースト": 0 },
+  "どく": { "くさ": 2, "どく": 2, "フェアリー": 2, "じめん": 0.5, "いわ": 0.5, "はがね": 0.5, "どく": 0.5, "ゴースト": 0 },
+  "じめん": { "ほのお": 2, "いわ": 2, "でんき": 2, "はがね": 2, "どく": 2, "くさ": 0.5, "むし": 0, "ひこう": 0, "じめん": 0.5 },
+  "ひこう": { "くさ": 2, "かくとう": 2, "むし": 2, "でんき": 0.5, "いわ": 0.5, "はがね": 0.5 },
+  "エスパー": { "どく": 2, "かくとう": 2, "はがね": 0.5, "エスパー": 0.5, "あく": 0 },
+  "むし": { "くさ": 2, "エスパー": 2, "あく": 2, "ほのお": 0.5, "かくとう": 0.5, "どく": 0.5, "ひこう": 0.5, "はがね": 0.5, "ゴースト": 0.5, "いわ": 0.5, "みず": 0.5 },
+  "いわ": { "ほのお": 2, "こおり": 2, "むし": 2, "ひこう": 2, "かくとう": 0.5, "じめん": 0.5, "はがね": 0.5 },
+  "ゴースト": { "エスパー": 2, "ゴースト": 2, "どく": 0.5, "あく": 0.5, "ノーマル": 0 },
+  "ドラゴン": { "ドラゴン": 2, "はがね": 0.5, "こおり": 0, "ドラゴン": 0.5 },
+  "あく": { "エスパー": 2, "ゴースト": 2, "かくとう": 0.5, "あく": 0.5, "フェアリー": 0 },
+  "はがね": { "こおり": 2, "いわ": 2, "はがね": 2, "フェアリー": 2, "ほのお": 0.5, "みず": 0.5, "でんき": 0.5, "はがね": 0.5, "いわ": 0.5 },
+  "フェアリー": { "かくとう": 2, "ドラゴン": 2, "あく": 2, "どく": 0.5, "はがね": 0.5, "フェアリー": 0.5 },
+};
+
+// 未設定のタイプのフォールバック
+export const DEFAULT_TYPE = "ノーマル";
+
+/**
+ * 攻撃技タイプ × 防御側タイプ1/タイプ2 の相性倍率を計算する。
+ * どちらかの防御タイプが未設定（空・null）の場合は残りの1タイプだけで算出。
+ * 攻撃タイプが未設定（空・null）の場合は「ノーマル」でフォールバック。
+ * 未知のタイプの組み合わせは 1倍（通常）を返す（クラッシュしない）。
+ * @param {string} moveType - 攻撃技のタイプ
+ * @param {string} targetType1 - 防御側のメインタイプ
+ * @param {string} targetType2 - 防御側のサブタイプ（任意）
+ * @returns {number} 相性倍率（0 / 0.5 / 1 / 2 / 4 など）
+ */
+export function getTypeEffectiveness(moveType, targetType1, targetType2) {
+  const attackType = moveType || DEFAULT_TYPE;
+  const chartRow = TYPE_CHART[attackType];
+  if (!chartRow) return 1;
+  const defenderTypes = [targetType1, targetType2].filter(Boolean);
+  let multiplier = 1;
+  for (const t of defenderTypes) {
+    const m = chartRow[t];
+    if (m !== undefined) multiplier *= m;
+  }
+  return multiplier;
+}
+
+/**
+ * 攻撃側ポケモン1体と相手ポケモン1体を受け取り、
+ * 相性ラベル・先攻目安・ダメージ目安を返す。
+ * データ欠損（空文字・null・undefined）はデフォルト値で安全に計算する。
+ * @param {object} attacker - 攻撃側ポケモン（moveType / atk / spd など）
+ * @param {object} defender - 相手ポケモン（type1 / type2 / def / spd / maxHp など）
+ * @returns {{
+ *   effectiveness: number,
+ *   label: string,
+ *   tier: string,
+ *   speedLabel: string,
+ *   speedTier: string,
+ *   damageHint: string,
+ * }}
+ */
+export function evaluateAttackTarget(attacker, defender) {
+  const atk = attacker || {};
+  const def = defender || {};
+
+  // タイプ相性（未設定は「ノーマル」でフォールバック）
+  const moveType = atk.moveType || DEFAULT_TYPE;
+  const targetType1 = def.type1 || def.type || DEFAULT_TYPE;
+  const targetType2 = def.type2 || null;
+  const effectiveness = getTypeEffectiveness(moveType, targetType1, targetType2);
+
+  const label =
+    effectiveness > 1
+      ? "ばつぐん！"
+      : effectiveness === 1
+        ? "ふつう"
+        : effectiveness > 0
+          ? "いまひとつ"
+          : "こうかなし";
+  const tier =
+    effectiveness > 1
+      ? "great"
+      : effectiveness === 1
+        ? "normal"
+        : effectiveness > 0
+          ? "weak"
+          : "none";
+
+  // 先攻・後攻の目安（すばやさ比較。未設定は 0 で扱い）
+  const atkSpd = Number(atk.spd) || 0;
+  const defSpd = Number(def.spd) || 0;
+  const speedLabel =
+    atkSpd > defSpd ? "せんこう有利" : atkSpd === defSpd ? "どうそく" : "こうこう";
+  const speedTier = atkSpd > defSpd ? "fast" : atkSpd === defSpd ? "tie" : "slow";
+
+  // ダメージ目安（calculateDamage のベース値 × 相性倍率。乱数なしの概算）
+  const atkStat = Number(atk.atk) || 100;
+  const defStat = Number(def.def) || 100;
+  const base = Math.floor(atkStat * 0.65 - defStat * 0.25);
+  const estDamage = Math.max(0, base) * effectiveness;
+  const maxHp = Number(def.maxHp) || 100;
+  const ratio = maxHp > 0 ? estDamage / maxHp : 0;
+  const damageHint =
+    estDamage <= 0
+      ? "なし"
+      : ratio >= 0.5
+        ? "大"
+        : ratio >= 0.2
+          ? "中"
+          : "小";
+
+  return {
+    effectiveness,
+    label,
+    tier,
+    speedLabel,
+    speedTier,
+    damageHint,
+  };
+}

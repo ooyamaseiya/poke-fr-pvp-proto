@@ -429,25 +429,26 @@
   word-break: break-word;
 }
 
-/* ---- 仮選択確認UI（Step UI-8：技名・タイプ・素早さ＋確認メッセージ＋OKボタン） ---- */
+/* ---- 仮選択確認UI（Step UI-8：技名・タイプ・素早さ＋相手データ＋OKボタン） ---- */
+/* 縦構成：上段=自分の技データ / 下段=相手3体のミニステータス / 右下=OKボタン */
 .battle-confirm-box {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   height: 100%;
 }
 
-.battle-confirm-info {
+.battle-confirm-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
 }
 
-.battle-confirm-meta {
+/* 上段：選択中の自分のポケモン・技データ */
+.battle-confirm-attacker {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -457,15 +458,24 @@
   line-height: 1.2;
 }
 
+.battle-confirm-name {
+  font-size: 12px;
+  font-weight: bold;
+  white-space: nowrap;
+  background: #ffe13b;
+  border: 2px solid var(--ink);
+  padding: 0 5px;
+}
+
 .battle-confirm-move {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 45%;
+  max-width: 40%;
 }
 
-/* タイプ：小さな枠付きタグ風 */
-.battle-confirm-type {
+/* 分類・威力：小さな枠付きタグ風 */
+.battle-confirm-tag {
   background: #f0f0f0;
   border: 1.5px solid var(--ink);
   padding: 0 4px;
@@ -474,23 +484,147 @@
   white-space: nowrap;
 }
 
-.battle-confirm-spd {
+.battle-confirm-stat {
   white-space: nowrap;
+  font-size: 11px;
 }
 
-.battle-confirm-prompt {
-  margin: 0;
-  font-size: 12px;
+/* 下段：相手フィールド（最大3体）のミニステータス（3列） */
+.battle-confirm-targets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.battle-confirm-target {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: #fff;
+  border: 2px solid var(--ink);
+  padding: 3px 2px;
+  min-width: 0;
+}
+
+/* ひんし：グレーアウト＋破線枠で「攻撃対象外」を視覚的に判別 */
+.battle-confirm-target.is-fainted {
+  opacity: 0.55;
+  filter: grayscale(60%);
+  border-style: dashed;
+}
+
+.battle-confirm-target-name {
+  font-size: 10px;
   font-weight: bold;
-  line-height: 1.2;
+  line-height: 1.1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 100%;
 }
 
-/* OKボタン：金銀風の押しやすいボタン */
+.battle-confirm-target-types {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+/* 残りHPバー（実数値は隠し・割合表示に留める） */
+.battle-confirm-target-hp {
+  width: 100%;
+  height: 6px;
+  border: 1.5px solid var(--ink);
+  background: #fff;
+  padding: 0.5px;
+}
+
+.battle-confirm-target-hpfill {
+  height: 100%;
+  transition: width 0.45s ease-out;
+}
+
+.battle-confirm-target-fatigue {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: #fff;
+  border: 1.5px solid var(--ink);
+  padding: 0 3px;
+}
+
+/* 相性ラベル（色で段階を表現） */
+.battle-confirm-target-eval {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  padding: 0 3px;
+  border: 1.5px solid var(--ink);
+  background: #fff;
+}
+
+.battle-confirm-target-eval.tier-great {
+  background: #ff5b5b;
+  color: #fff;
+}
+
+.battle-confirm-target-eval.tier-normal {
+  background: #fff;
+}
+
+.battle-confirm-target-eval.tier-weak {
+  background: #ffe13b;
+}
+
+.battle-confirm-target-eval.tier-none {
+  background: #c0c0c0;
+}
+
+/* 先攻・後攻の目安 */
+.battle-confirm-target-speed {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  padding: 0 3px;
+  border: 1.5px solid var(--ink);
+  background: #fff;
+}
+
+.battle-confirm-target-speed.speed-fast {
+  background: #ffe13b;
+}
+
+.battle-confirm-target-speed.speed-tie {
+  background: #fff;
+}
+
+.battle-confirm-target-speed.speed-slow {
+  background: #c0c0c0;
+}
+
+.battle-confirm-target-damage {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.battle-confirm-target-fainted {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: #8a8a8a;
+}
+
+/* OKボタン：金銀風の押しやすいボタン（縦構成の右下に固定） */
 .battle-confirm-ok {
   flex: 0 0 auto;
+  align-self: flex-end;
   font-family: inherit;
   font-size: 14px;
   font-weight: bold;
