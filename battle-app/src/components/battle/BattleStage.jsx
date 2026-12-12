@@ -206,9 +206,20 @@ function PokemonCard({
 }
 
 // HUDカード（ステータス枠：タイプ・名前・HPバー）
-// スプライト本体から分離し、画面上下端に3列グリッドで配置する。
-// pointer-events: none で後ろにいる味方ポケモンのタップ操作を邪魔しない。
-function HudCard({ pokemon, side, selected, pending }) {
+// スプライト本体から分離したステータス枠。
+// 敵：ステージ内左上の縦並びオーバーレイ（.hud-enemy）。
+// 味方：ステージ直下の専用エリア（.battle-player-hud-area）。
+// selectable な状態（味方カード）ではタップで同じポケモンを選択する。
+function HudCard({
+  pokemon,
+  side,
+  selected,
+  pending,
+  selectable,
+  ariaPressed,
+  onSelect,
+  index,
+}) {
   const isPlayerSide = side === "player";
   const selectedClass = selected
     ? `hud-card-selected ${isPlayerSide ? "hud-card-selected-p1" : "hud-card-selected-p2"}`
@@ -216,24 +227,47 @@ function HudCard({ pokemon, side, selected, pending }) {
   const pendingClass = pending
     ? `hud-card-pending ${isPlayerSide ? "hud-card-pending-p1" : "hud-card-pending-p2"}`
     : "";
+  const faintedClass = pokemon.isFainted ? "hud-card-fainted" : "";
+  const selectableClass = selectable ? "hud-card-selectable" : "";
+
+  const handleKeyDown = (e) => {
+    if (
+      selectable &&
+      (e.key === "Enter" || e.key === " " || e.key === "Spacebar")
+    ) {
+      e.preventDefault();
+      onSelect?.(index);
+    }
+  };
 
   return (
-    <div className={`hud-card ${selectedClass} ${pendingClass}`.trim()}>
-      {(pokemon.type1 || pokemon.type || pokemon.type2) && (
-        <div className="battle-types">
-          {(pokemon.type1 || pokemon.type) && (
-            <TypeBadge
-              type={pokemon.type1 || pokemon.type}
-              showLabel={false}
-              size="sm"
-            />
-          )}
-          {pokemon.type2 && (
-            <TypeBadge type={pokemon.type2} showLabel={false} size="sm" />
-          )}
-        </div>
-      )}
-      <span className="hud-name">{pokemon.name}</span>
+    <div
+      className={`hud-card ${faintedClass} ${selectedClass} ${pendingClass} ${selectableClass}`.trim()}
+      onClick={selectable ? () => onSelect?.(index) : undefined}
+      role={selectable ? "button" : undefined}
+      tabIndex={selectable ? 0 : undefined}
+      onKeyDown={selectable ? handleKeyDown : undefined}
+      aria-pressed={selectable ? ariaPressed : undefined}
+    >
+      {/* 1段目：タイプアイコン＋ポケモン名（横並び） */}
+      <div className="hud-card-top">
+        {(pokemon.type1 || pokemon.type || pokemon.type2) && (
+          <div className="battle-types">
+            {(pokemon.type1 || pokemon.type) && (
+              <TypeBadge
+                type={pokemon.type1 || pokemon.type}
+                showLabel={false}
+                size="sm"
+              />
+            )}
+            {pokemon.type2 && (
+              <TypeBadge type={pokemon.type2} showLabel={false} size="sm" />
+            )}
+          </div>
+        )}
+        <span className="hud-name">{pokemon.name}</span>
+      </div>
+      {/* 2段目：HPバー */}
       <div className="hp-bar">
         <div
           className="hp-fill"
@@ -243,10 +277,21 @@ function HudCard({ pokemon, side, selected, pending }) {
           }}
         />
       </div>
+      {/* 3段目（味方側のみ）：HP数値＋疲労中バッジ */}
       {isPlayerSide && (
-        <span className="battle-hp">
-          {pokemon.currentHp}/{pokemon.maxHp}
-        </span>
+        <div className="hud-card-bottom">
+          <span className="battle-hp">
+            {pokemon.currentHp}/{pokemon.maxHp}
+          </span>
+          {pokemon.fatigueTurns > 0 && !pokemon.isFainted && (
+            <span
+              className="hud-fatigue"
+              title={`疲労中（あと${pokemon.fatigueTurns}ターン）`}
+            >
+              💦{pokemon.fatigueTurns}
+            </span>
+          )}
+        </div>
       )}
     </div>
   );
@@ -272,6 +317,7 @@ export default function BattleStage({
         : "normal";
 
   return (
+    <>
     <section
       className="battle-field"
       data-battle-phase={animState.phase}
@@ -279,8 +325,8 @@ export default function BattleStage({
     >
       <StadiumBackdrop />
 
-      {/* Layer 6：HUD（敵：画面上端） */}
-      <div className="hud-row hud-enemy">
+      {/* Layer 6：HUD（敵：ステージ内・左上 縦3段） */}
+      <div className="hud-enemy">
         {topField.map((p, i) => {
           const cardProps = getTopCardProps ? getTopCardProps(p, i) : {};
           const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
@@ -329,24 +375,6 @@ export default function BattleStage({
         })}
       </div>
 
-      {/* Layer 6：HUD（味方：画面下端） */}
-      <div className="hud-row hud-player">
-        {bottomField.map((p, i) => {
-          const cardProps = getBottomCardProps ? getBottomCardProps(p, i) : {};
-          const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
-          const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
-          return (
-            <HudCard
-              key={`hud-player-${p.id ?? p.name}-${i}`}
-              pokemon={p}
-              side="player"
-              selected={isSelected}
-              pending={isPending}
-            />
-          );
-        })}
-      </div>
-
       {/* 仮選択中のみ表示：相手フィールド上部に重なる相手データ・攻撃相性オーバーレイ */}
       <OpponentTargetOverlay
         attacker={pendingPokemon}
@@ -364,5 +392,32 @@ export default function BattleStage({
         <SpecialCutInOverlay animState={animState} />
       </div>
     </section>
+
+    {/* 味方ステータス専用エリア：ステージの直下（メッセージウィンドウの上）。
+        オーバーレイではない独立エリアで、味方ポケモンの後ろ姿に被らない。
+        selectable なカードはタップで同じポケモンを選択できる。 */}
+    <div className="battle-player-hud-area">
+      <div className="hud-player">
+        {bottomField.map((p, i) => {
+          const cardProps = getBottomCardProps ? getBottomCardProps(p, i) : {};
+          const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
+          const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
+          return (
+            <HudCard
+              key={`hud-player-${p.id ?? p.name}-${i}`}
+              pokemon={p}
+              side="player"
+              index={i}
+              selected={isSelected}
+              pending={isPending}
+              selectable={cardProps.selectable}
+              ariaPressed={cardProps.ariaPressed}
+              onSelect={cardProps.onSelect}
+            />
+          );
+        })}
+      </div>
+    </div>
+    </>
   );
 }

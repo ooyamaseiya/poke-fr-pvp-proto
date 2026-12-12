@@ -500,36 +500,106 @@
   line-height: 1.1;
 }
 
-/* ===== Layer 6：HUDレイヤー（HPバー・名前・タイプ：画面上下端に3列グリッド） ===== */
-.hud-row {
+/* ===== Layer 6：HUD（敵：ステージ内左上の縦並び / 味方：ステージ直下の専用エリア） ===== */
+
+/* 敵ステータス：.battle-field 内の左上オーバーレイ（縦3段）。
+   敵ポケモン3体は右側（left: 42%〜82%）に立っているので、空いている左上を使う。
+   pointer-events: none で背後のステージタップ操作を妨げない。 */
+.hud-enemy {
   position: absolute;
+  top: 8px;
   left: 8px;
-  right: 8px;
   z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 48%;
+  max-width: 190px;
+  pointer-events: none;
+}
+
+/* 敵カードはコンテナ同様に非インタラクティブ */
+.hud-enemy .hud-card {
+  pointer-events: none;
+}
+
+/* 味方ステータス専用エリア：.battle-screen の縦 flex 内の独立エリア
+   （ステージの直下・メッセージウィンドウの上。オーバーレイではない）。 */
+.battle-player-hud-area {
+  flex: 0 0 auto;
+  background: var(--bg);
+  border-top: 3px solid var(--ink);
+  padding: 6px 8px;
+}
+
+/* 味方3体並び（横3列グリッド） */
+.hud-player {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
-  pointer-events: none;
 }
 
-.hud-enemy {
-  top: 8px;
-}
-
-.hud-player {
-  bottom: 8px;
-}
-
+/* ステータス枠（タイプ・名前・HPバー：上下2段のコンパクト構成） */
 .hud-card {
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 2px;
   background: #fff;
   border: 2px solid var(--ink);
-  padding: 3px 4px;
+  padding: 3px 6px;
   min-width: 0;
-  pointer-events: none;
+}
+
+/* 1段目：タイプアイコン＋ポケモン名（横並び） */
+.hud-card-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hud-card-top .battle-types {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+}
+
+.hud-card-top .hud-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 3段目（味方側のみ）：HP数値＋疲労中バッジ */
+.hud-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+/* 疲労中バッジ 💦（味方ステータス枠内） */
+.hud-fatigue {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: #fff;
+  border: 1.5px solid var(--ink);
+  padding: 0 3px;
+}
+
+/* 戦闘不能（isFainted）：半透明＋グレースケール（立ち絵と連動） */
+.hud-card-fainted {
+  opacity: 0.45;
+  filter: grayscale(100%);
+}
+
+/* タップ可能（味方ステータスカード）：cursor + 軽い押し込み表現 */
+.hud-card-selectable {
+  cursor: pointer;
+}
+
+.hud-card-selectable:active {
+  transform: scale(0.96);
 }
 
 /* HUDカードの選択中・仮選択中の枠線ハイライト（スプライトカードと連動） */
