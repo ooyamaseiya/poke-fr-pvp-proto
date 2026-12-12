@@ -119,8 +119,8 @@ async function startBattle(p1Cards, p2Cards) {
   check("BATTLE: スコア表示", (await page.getByText("P1 0 - 0 P2").count()) === 1);
   check("BATTLE: P2先発3体", (await page.locator(".battle-row-p2 .battle-card").count()) === 3);
   check("BATTLE: P1先発3体", (await page.locator(".battle-row-p1 .battle-card").count()) === 3);
-  const p1BattleNames = await page.locator(".battle-row-p1 .battle-name").allTextContents();
-  const p2BattleNames = await page.locator(".battle-row-p2 .battle-name").allTextContents();
+  const p1BattleNames = await page.locator(".hud-player .hud-name").allTextContents();
+  const p2BattleNames = await page.locator(".hud-enemy .hud-name").allTextContents();
   check(
     "BATTLE: P1先発がエントリー先発と一致",
     JSON.stringify(p1BattleNames) === JSON.stringify(p1Cards.slice(0, 3).map((i) => MASTER[i].name))

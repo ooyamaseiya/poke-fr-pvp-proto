@@ -509,8 +509,12 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         bottomField={p1Field}
         animState={animState}
         pendingPokemon={pendingPokemon}
-        opponentField={
-          turnPhase === PHASE_SELECT_P1 ? p2Field : p1Field
+        pendingSide={
+          pendingPokemon
+            ? turnPhase === PHASE_SELECT_P2
+              ? "enemy"
+              : "player"
+            : null
         }
         getTopCardProps={(p, i) => {
           const selectable =

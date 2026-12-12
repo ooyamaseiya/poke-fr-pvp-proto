@@ -174,7 +174,7 @@ await checkBackToSelectP1("S1");
 check("S1: P2ひかえが 2 になった", (await page.getByText("P2ひかえ: 2").count()) === 1);
 check(
   "S1: P2フィールドにT005が入れ替わり（T004枠に復帰）",
-  (await page.locator(".battle-row-p2 .battle-name").first().innerText()) === "テストポケモン5"
+  (await page.locator(".hud-enemy .hud-name").first().innerText()) === "テストポケモン5"
 );
 await page.screenshot({ path: "/tmp/opencode/shot_s1_select_p1.png" });
 
@@ -201,7 +201,7 @@ await page.locator(".bench-select-modal-row").nth(0).click();
 await page.waitForSelector(SELECT_P1.selector, { timeout: 5000 });
 await checkBackToSelectP1("S2-T1");
 check("S2-T1: P1ひかえが 2 になった", (await page.getByText("P1ひかえ: 2").count()) === 1);
-check("S2-T1: P1フィールドにT005が入った", (await page.locator(".battle-row-p1 .battle-name").first().innerText()) === "テストポケモン5");
+check("S2-T1: P1フィールドにT005が入った", (await page.locator(".hud-player .hud-name").first().innerText()) === "テストポケモン5");
 
 // ターン2（P2のT004は疲労2で選択不可、P1のT001も疲労2）
 // P1はT005(spd2)、P2はT001(spd2) → 同速 → P2先攻（確定ランダム0.95）
@@ -265,7 +265,7 @@ check(
 );
 check(
   "S3: P2フィールドのたおれ枠にT005が入った",
-  (await page.locator(".battle-row-p2 .battle-name").first().innerText()) === "テストポケモン5"
+  (await page.locator(".hud-enemy .hud-name").first().innerText()) === "テストポケモン5"
 );
 // 控え0体（T006）を選択 → たおれなし → SELECT_P1
 await page.locator(".bench-select-modal-row").nth(0).click();
@@ -274,7 +274,7 @@ await checkBackToSelectP1("S3");
 check("S3: P2ひかえが 1 になった", (await page.getByText("P2ひかえ: 1").count()) === 1);
 check(
   "S3: P2フィールドは [T005, T006, T003]",
-  JSON.stringify(await page.locator(".battle-row-p2 .battle-name").allTextContents()) ===
+  JSON.stringify(await page.locator(".hud-enemy .hud-name").allTextContents()) ===
     JSON.stringify(["テストポケモン5", "テストポケモン6", "テストポケモン3"])
 );
 await page.screenshot({ path: "/tmp/opencode/shot_s3_select_p1.png" });

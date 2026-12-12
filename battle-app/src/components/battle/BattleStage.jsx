@@ -1,6 +1,5 @@
-import { hpBarColor } from "../../utils/battleLogic.js";
+import { evaluateAttackTarget, hpBarColor } from "../../utils/battleLogic.js";
 import AttackEffectOverlay from "../AttackEffectOverlay.jsx";
-import OpponentTargetOverlay from "./OpponentTargetOverlay.jsx";
 import SpecialCutInOverlay from "../SpecialCutInOverlay.jsx";
 import TypeBadge from "../TypeBadge.jsx";
 
@@ -189,7 +188,6 @@ function PokemonCard({
           </span>
         )}
       </div>
-      <span className="battle-name">{pokemon.name}</span>
       {orderBadge && (
         <span
           className={`battle-order-badge ${
@@ -210,6 +208,8 @@ function PokemonCard({
 // 敵：ステージ内左上の縦並びオーバーレイ（.hud-enemy）。
 // 味方：ステージ直下の専用エリア（.battle-player-hud-area）。
 // selectable な状態（味方カード）ではタップで同じポケモンを選択する。
+// evaluation（選択中の技から受ける相性）が渡されると、
+// 相性バッジ＋言葉の連合表示行を追加する（仮選択中のみ）。
 function HudCard({
   pokemon,
   side,
@@ -219,6 +219,7 @@ function HudCard({
   ariaPressed,
   onSelect,
   index,
+  evaluation,
 }) {
   const isPlayerSide = side === "player";
   const selectedClass = selected
@@ -229,6 +230,19 @@ function HudCard({
     : "";
   const faintedClass = pokemon.isFainted ? "hud-card-fainted" : "";
   const selectableClass = selectable ? "hud-card-selectable" : "";
+
+  // 相性バッジ＋言葉（ひんしは攻撃対象外のため非表示：カード自体がグレーアウト）
+  const showEval = !!evaluation && !pokemon.isFainted;
+  const evalLabel =
+    showEval
+      ? evaluation.effectiveness > 1
+        ? "こうかばつぐん"
+        : evaluation.effectiveness === 1
+          ? "ふつう"
+          : evaluation.effectiveness > 0
+            ? "いまひとつ"
+            : "こうかなし"
+      : "";
 
   const handleKeyDown = (e) => {
     if (
@@ -277,7 +291,15 @@ function HudCard({
           }}
         />
       </div>
-      {/* 3段目（味方側のみ）：HP数値＋疲労中バッジ */}
+      {/* 3段目（仮選択中のみ）：選択中の技から受ける相性バッジ＋言葉 */}
+      {showEval && (
+        <div className="hud-eval">
+          <span className={`hud-eval-badge tier-${evaluation.tier}`}>
+            {evalLabel}
+          </span>
+        </div>
+      )}
+      {/* 4段目（味方側のみ）：HP数値＋疲労中バッジ */}
       {isPlayerSide && (
         <div className="hud-card-bottom">
           <span className="battle-hp">
@@ -298,8 +320,9 @@ function HudCard({
 }
 
 // バトルフィールド共通コンポーネント（BattleScreen / OnlineBattleScreen 共通）
-// 仮選択中（pendingPokemon が存在する間）のみ、相手フィールド上部に
-// 相手データ・攻撃相性のオーバーレイ（OpponentTargetOverlay）を表示する
+// 仮選択中（pendingPokemon が存在する間）のみ、仮選択ポケモン側の「相手」である
+// 各相手ポケモンの HUDカード（div.hud-card）内に相性バッジ＋言葉の
+// 連合表示を追加する（旧 OpponentTargetOverlay の統合）。
 export default function BattleStage({
   topField,
   bottomField,
@@ -307,7 +330,7 @@ export default function BattleStage({
   getTopCardProps,
   getBottomCardProps,
   pendingPokemon,
-  opponentField,
+  pendingSide,
 }) {
   const hitIntensity =
     animState.isSpecial || animState.effectiveness > 1
@@ -325,12 +348,17 @@ export default function BattleStage({
     >
       <StadiumBackdrop />
 
-      {/* Layer 6：HUD（敵：ステージ内・左上 縦3段） */}
+      {/* Layer 6：HUD（敵：ステージ内・左上 縦3段）
+          仮選択中（pendingSide="player"）には各カードに相性バッジ＋言葉を追加 */}
       <div className="hud-enemy">
         {topField.map((p, i) => {
           const cardProps = getTopCardProps ? getTopCardProps(p, i) : {};
           const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
           const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
+          const evaluation =
+            pendingPokemon && pendingSide === "player"
+              ? evaluateAttackTarget(pendingPokemon, p)
+              : null;
           return (
             <HudCard
               key={`hud-opp-${p.id ?? p.name}-${i}`}
@@ -338,6 +366,7 @@ export default function BattleStage({
               side="enemy"
               selected={isSelected}
               pending={isPending}
+              evaluation={evaluation}
             />
           );
         })}
@@ -375,12 +404,6 @@ export default function BattleStage({
         })}
       </div>
 
-      {/* 仮選択中のみ表示：相手フィールド上部に重なる相手データ・攻撃相性オーバーレイ */}
-      <OpponentTargetOverlay
-        attacker={pendingPokemon}
-        opponentField={opponentField}
-      />
-
       <div
         className="battle-effect-layer"
         data-phase={animState.phase}
@@ -402,6 +425,10 @@ export default function BattleStage({
           const cardProps = getBottomCardProps ? getBottomCardProps(p, i) : {};
           const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
           const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
+          const evaluation =
+            pendingPokemon && pendingSide === "enemy"
+              ? evaluateAttackTarget(pendingPokemon, p)
+              : null;
           return (
             <HudCard
               key={`hud-player-${p.id ?? p.name}-${i}`}
@@ -413,6 +440,7 @@ export default function BattleStage({
               selectable={cardProps.selectable}
               ariaPressed={cardProps.ariaPressed}
               onSelect={cardProps.onSelect}
+              evaluation={evaluation}
             />
           );
         })}

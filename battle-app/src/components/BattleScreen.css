@@ -452,22 +452,6 @@
   padding: 3px 4px;
 }
 
-/* スプライトカード内の名前ラベル（足元近くに表示：テスト互換性のため .battle-card 内に保持） */
-.battle-card .battle-name {
-  position: absolute;
-  bottom: 2px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.1;
-  white-space: nowrap;
-  background: rgba(255, 255, 255, 0.88);
-  padding: 0 3px;
-  border-radius: 2px;
-  z-index: 2;
-}
-
 /* HUD内の名前ラベル */
 .hud-name {
   font-size: 10px;
@@ -868,114 +852,19 @@
   box-shadow: 2px 2px 0 var(--ink);
 }
 
-/* ===== 仮選択中の相手データオーバーレイ（Step UI-10） ===== */
-/* .battle-field 内の相手フィールド上部（.battle-row-p2 と同じ領域）に重なる
-   専用オーバーレイ。仮選択中（pendingPokemon 存在時）のみに描画される。
-   z-index：ポケモン立ち絵（.battle-row z-5）より上、エフェクトレイヤー
-   （.battle-effect-layer z-15）より下。相対位置（top/left/right）で配置し、
-   画面サイズ・視点変化に追従しやすい構造にする。 */
-.opp-target-overlay {
-  position: absolute;
-  top: 18%;
-  left: 0;
-  right: 0;
-  height: 32%;
-  z-index: 8;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+/* ===== HUDカード内の相性バッジ＋言葉（仮選択中の連合表示） ===== */
+/* 選択中の技から受けるタイプ相性のバッジ＋言葉。
+   仮選択中（pendingSide が相手の HUDカード側）のみに表示される。
+   予想ダメージ数値は表示しない。ひんしはカード自体がグレーアウトし、
+   バッジは非表示（攻撃対象外）。 */
+.hud-eval {
+  display: flex;
+  align-items: center;
   gap: 4px;
-  padding: 6px 10px;
-  box-sizing: border-box;
 }
 
-/* 相手1体分の情報カード（白背景＋太め黒枠：金銀風） */
-.opp-target-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  min-height: 0;
-  background: #fff;
-  border: 2px solid var(--ink);
-  padding: 4px 2px;
-}
-
-/* ひんし：グレーアウト＋破線枠で「攻撃対象外」を視覚的に判別 */
-.opp-target-card.is-fainted {
-  opacity: 0.55;
-  filter: grayscale(60%);
-  border-style: dashed;
-}
-
-/* 前姿スプライト（誰のデータかを直感的に識別） */
-.opp-target-sprite {
-  width: 44px;
-  height: 44px;
-  image-rendering: pixelated;
-  image-rendering: -moz-crisp-edges;
-}
-
-/* ひんし時の前姿：グレースケール＋半透明 */
-.opp-target-sprite-fainted {
-  opacity: 0.35;
-  filter: grayscale(100%);
-}
-
-.opp-target-name {
-  font-size: 10px;
-  font-weight: bold;
-  line-height: 1.1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-.opp-target-types {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-}
-
-/* 残りHPバー（オンラインブラインド仕様に合わせ、実数値は出さずバーのみ） */
-.opp-target-hp {
-  width: 100%;
-  height: 7px;
-  border: 1.5px solid var(--ink);
-  background: #fff;
-  padding: 1px;
-  box-sizing: border-box;
-}
-
-.opp-target-hpfill {
-  height: 100%;
-  transition: width 0.45s ease-out;
-}
-
-/* 疲労中バッジ 💦（次のターン行動不能） */
-.opp-target-fatigue {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.2;
-  white-space: nowrap;
-  background: #fff;
-  border: 1.5px solid var(--ink);
-  padding: 0 3px;
-}
-
-/* 相性・先攻のバッジ行 */
-.opp-target-badges {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 2px;
-}
-
-/* 相性ラベル（色で段階を表現） */
-.opp-target-eval {
+/* 相性ラベル（色で段階を表現：ばつぐん=赤 / ふつう=白 / いまひとつ=黄 / こうかなし=灰） */
+.hud-eval-badge {
   font-size: 9px;
   font-weight: bold;
   line-height: 1.2;
@@ -985,61 +874,21 @@
   background: #fff;
 }
 
-.opp-target-eval.tier-great {
+.hud-eval-badge.tier-great {
   background: #ff5b5b;
   color: #fff;
 }
 
-.opp-target-eval.tier-normal {
+.hud-eval-badge.tier-normal {
   background: #fff;
 }
 
-.opp-target-eval.tier-weak {
+.hud-eval-badge.tier-weak {
   background: #ffe13b;
 }
 
-.opp-target-eval.tier-none {
+.hud-eval-badge.tier-none {
   background: #c0c0c0;
-}
-
-/* 先攻・後攻の目安 */
-.opp-target-speed {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.2;
-  white-space: nowrap;
-  padding: 0 3px;
-  border: 1.5px solid var(--ink);
-  background: #fff;
-}
-
-.opp-target-speed.speed-fast {
-  background: #ffe13b;
-}
-
-.opp-target-speed.speed-tie {
-  background: #fff;
-}
-
-.opp-target-speed.speed-slow {
-  background: #c0c0c0;
-}
-
-/* ダメージ目安（大 / 中 / 小） */
-.opp-target-damage {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-/* ひんしテキスト（対象外） */
-.opp-target-fainted {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.2;
-  white-space: nowrap;
-  color: #8a8a8a;
 }
 
 /* メッセージ＋リセットボタンの横並び行（Step UI-9：コマンドパネル廃止に伴い、
