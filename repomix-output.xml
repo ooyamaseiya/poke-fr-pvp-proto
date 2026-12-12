@@ -62,6 +62,8 @@ server/
     admin.css
     admin.html
     admin.js
+    moves.html
+    moves.js
   routes/
     admin.js
     rooms.js
@@ -113,6 +115,7 @@ src/
     battleLogic.js
     battleSfx.js
     battleTts.js
+    moveApi.js
     pickApi.js
     pickDetector.js
     roomApi.js
@@ -128,6 +131,8 @@ test-fatigue.mjs
 verify-fatigue.mjs
 verify-flow.mjs
 verify-p2-replace.mjs
+verify-step1-multi.mjs
+verify-step1-online-cpu.mjs
 verify-unit.mjs
 vite.config.js
 </directory_structure>
@@ -188,7 +193,7 @@ This section contains the contents of the repository's files.
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { INITIAL_POKEMONS } from './seedData.js';
+import { INITIAL_MOVES, INITIAL_POKEMONS } from './seedData.js';
 import {
   calcTextSimilarity,
   extractNumberCandidates,
@@ -274,7 +279,61 @@ export function initDb() {
     });
     seedAll(INITIAL_POKEMONS);
   }
+
+  initMovesTable();
   return db;
+}
+
+// 技登録コンソール用 moves テーブルの作成＋空テーブル時の初期シード
+function initMovesTable() {
+  const db = getDb();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS moves (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      name_en TEXT DEFAULT '',
+      move_type TEXT DEFAULT 'ノーマル',
+      move_category TEXT DEFAULT '特殊',
+      move_power INTEGER DEFAULT NULL,
+      fx_color_type TEXT DEFAULT '',
+      fx_layers TEXT DEFAULT '[]',
+      fx_duration_ms INTEGER DEFAULT 450,
+      sfx_attack_id TEXT DEFAULT '',
+      sfx_hit_id TEXT DEFAULT ''
+    );
+  `);
+
+  const { count } = db.prepare('SELECT COUNT(*) AS count FROM moves').get();
+  if (count === 0) {
+    const insert = db.prepare(`
+      INSERT INTO moves (
+        id, name, name_en, move_type, move_category, move_power,
+        fx_color_type, fx_layers, fx_duration_ms, sfx_attack_id, sfx_hit_id
+      )
+      VALUES (
+        @id, @name, @nameEn, @moveType, @moveCategory, @movePower,
+        @fxColorType, @fxLayers, @fxDurationMs, @sfxAttackId, @sfxHitId
+      );
+    `);
+    const seedAll = db.transaction((rows) => {
+      for (const row of rows) {
+        insert.run({
+          id: row.id,
+          name: row.name,
+          nameEn: row.nameEn ?? '',
+          moveType: row.moveType ?? 'ノーマル',
+          moveCategory: row.moveCategory ?? '特殊',
+          movePower: row.movePower ?? null,
+          fxColorType: row.fxColorType ?? '',
+          fxLayers: JSON.stringify(row.fxLayers ?? []),
+          fxDurationMs: row.fxDurationMs ?? 450,
+          sfxAttackId: row.sfxAttackId ?? '',
+          sfxHitId: row.sfxHitId ?? '',
+        });
+      }
+    });
+    seedAll(INITIAL_MOVES);
+  }
 }
 
 function toFrontend(row) {
@@ -407,6 +466,113 @@ export function upsertPokemon(data) {
 
 export function deletePokemon(id) {
   const result = getDb().prepare('DELETE FROM pokemons WHERE id = ?').run(id);
+  return result.changes > 0;
+}
+
+// ---- 技登録コンソール（moves テーブル）CRUD ----
+
+function toMoveFrontend(row) {
+  let layers = [];
+  try {
+    const parsed = JSON.parse(row.fx_layers || '[]');
+    if (Array.isArray(parsed)) {
+      layers = parsed
+        .filter((v) => typeof v === 'string' && v.trim() !== '')
+        .slice(0, 3);
+    }
+  } catch {
+    layers = [];
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    nameEn: row.name_en || '',
+    moveType: row.move_type || '',
+    moveCategory: row.move_category || '',
+    movePower: row.move_power ?? null,
+    fxColorType: row.fx_color_type || '',
+    fxLayers: layers,
+    fxDurationMs: row.fx_duration_ms ?? 450,
+    sfxAttackId: row.sfx_attack_id || '',
+    sfxHitId: row.sfx_hit_id || '',
+  };
+}
+
+export function getAllMoves() {
+  const rows = getDb().prepare('SELECT * FROM moves ORDER BY name').all();
+  return rows.map(toMoveFrontend);
+}
+
+export function upsertMove(data) {
+  const db = getDb();
+  const id =
+    data.id != null && String(data.id).trim() !== ''
+      ? String(data.id).trim()
+      : `move_${Date.now()}`;
+  const toStringSafe = (v) => (typeof v === 'string' ? v.trim() : '');
+  const toIntOrNull = (v) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : null;
+
+  let layers = [];
+  if (Array.isArray(data.fxLayers)) {
+    layers = data.fxLayers
+      .filter((v) => typeof v === 'string' && v.trim() !== '')
+      .slice(0, 3);
+  } else if (typeof data.fxLayers === 'string') {
+    try {
+      const parsed = JSON.parse(data.fxLayers);
+      if (Array.isArray(parsed)) {
+        layers = parsed
+          .filter((v) => typeof v === 'string' && v.trim() !== '')
+          .slice(0, 3);
+      }
+    } catch {
+      layers = [];
+    }
+  }
+
+  const params = {
+    id,
+    name: data.name != null ? String(data.name) : '',
+    nameEn: toStringSafe(data.nameEn),
+    moveType: toStringSafe(data.moveType) || 'ノーマル',
+    moveCategory: toStringSafe(data.moveCategory) || '特殊',
+    movePower: toIntOrNull(data.movePower),
+    fxColorType: toStringSafe(data.fxColorType),
+    fxLayers: JSON.stringify(layers),
+    fxDurationMs: toIntOrNull(data.fxDurationMs) ?? 450,
+    sfxAttackId: toStringSafe(data.sfxAttackId),
+    sfxHitId: toStringSafe(data.sfxHitId),
+  };
+
+  db.prepare(`
+    INSERT INTO moves (
+      id, name, name_en, move_type, move_category, move_power,
+      fx_color_type, fx_layers, fx_duration_ms, sfx_attack_id, sfx_hit_id
+    )
+    VALUES (
+      @id, @name, @nameEn, @moveType, @moveCategory, @movePower,
+      @fxColorType, @fxLayers, @fxDurationMs, @sfxAttackId, @sfxHitId
+    )
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      name_en = excluded.name_en,
+      move_type = excluded.move_type,
+      move_category = excluded.move_category,
+      move_power = excluded.move_power,
+      fx_color_type = excluded.fx_color_type,
+      fx_layers = excluded.fx_layers,
+      fx_duration_ms = excluded.fx_duration_ms,
+      sfx_attack_id = excluded.sfx_attack_id,
+      sfx_hit_id = excluded.sfx_hit_id;
+  `).run(params);
+
+  const row = db.prepare('SELECT * FROM moves WHERE id = ?').get(id);
+  return toMoveFrontend(row);
+}
+
+export function deleteMove(id) {
+  const result = getDb().prepare('DELETE FROM moves WHERE id = ?').run(id);
   return result.changes > 0;
 }
 
@@ -808,6 +974,90 @@ export const INITIAL_POKEMONS = [
     moveName: 'かまのつな',
     spriteFront: '/assets/0483_front.png',
     spriteBack: '/assets/0483_back.png',
+  },
+];
+
+// 技登録コンソール（moves テーブル）の初期シード技。
+// moves テーブルが空の初回起動時に一括登録される。
+// fxLayers: [発生層, 軌道・全体層, 着弾層] の最大3要素のパーツID配列。
+export const INITIAL_MOVES = [
+  {
+    id: 'blizzard',
+    name: 'ふぶき',
+    nameEn: 'Blizzard',
+    moveType: 'こおり',
+    moveCategory: '特殊',
+    movePower: 110,
+    fxColorType: 'こおり',
+    fxLayers: ['aura_rise', 'wind_storm', 'ice_crystals'],
+    fxDurationMs: 700,
+    sfxAttackId: 'blizzard_wind',
+    sfxHitId: 'ice_shatter',
+  },
+  {
+    id: 'judgment',
+    name: 'だんがいのつるぎ',
+    nameEn: 'Judgment',
+    moveType: 'かくとう',
+    moveCategory: '特殊',
+    movePower: 100,
+    fxColorType: '',
+    fxLayers: ['aura_rise', 'beam_ray', 'burst_ring'],
+    fxDurationMs: 450,
+    sfxAttackId: 'default',
+    sfxHitId: 'default',
+  },
+  {
+    id: 'iron-head',
+    name: 'アイアンヘッド',
+    nameEn: 'Iron Head',
+    moveType: 'はがね',
+    moveCategory: '物理',
+    movePower: 80,
+    fxColorType: '',
+    fxLayers: ['charge_orb', 'ground_wave', 'slash_cross'],
+    fxDurationMs: 400,
+    sfxAttackId: 'slash_sharp',
+    sfxHitId: 'impact_heavy',
+  },
+  {
+    id: 'ice-beam',
+    name: 'れいとうビーム',
+    nameEn: 'Ice Beam',
+    moveType: 'こおり',
+    moveCategory: '特殊',
+    movePower: 90,
+    fxColorType: '',
+    fxLayers: ['charge_orb', 'beam_ray', 'ice_crystals'],
+    fxDurationMs: 450,
+    sfxAttackId: 'beam_laser',
+    sfxHitId: 'ice_shatter',
+  },
+  {
+    id: 'thunderbolt',
+    name: 'らいでんほう',
+    nameEn: 'Thunderbolt',
+    moveType: 'でんき',
+    moveCategory: '特殊',
+    movePower: 90,
+    fxColorType: '',
+    fxLayers: ['charge_orb', 'beam_ray', 'bolt_strike'],
+    fxDurationMs: 450,
+    sfxAttackId: 'beam_laser',
+    sfxHitId: 'impact_heavy',
+  },
+  {
+    id: 'flare-blitz',
+    name: 'ぶれいざ',
+    nameEn: 'Flare Blitz',
+    moveType: 'ほのお',
+    moveCategory: '物理',
+    movePower: 120,
+    fxColorType: '',
+    fxLayers: ['aura_rise', 'ground_wave', 'burst_ring'],
+    fxDurationMs: 500,
+    sfxAttackId: 'fire_roar',
+    sfxHitId: 'explosion_boom',
   },
 ];
 </file>
@@ -1471,6 +1721,7 @@ input[type="file"] {
     <header class="admin-header">
       <h1 class="admin-title">フレンダピック DB 管理者コンソール</h1>
       <div class="header-actions">
+        <a id="movesConsoleLink" class="btn btn-accent" href="/admin/moves">技登録コンソールへ</a>
         <span id="countBadge" class="count-badge">登録件数: 0 件</span>
         <button id="reloadBtn" class="btn" type="button">一覧を再読み込み</button>
       </div>
@@ -1596,6 +1847,13 @@ input[type="file"] {
 
           <fieldset class="section-card">
             <legend>④ タイプ・技・ギミック</legend>
+            <div class="field-row">
+              <label for="fieldMoveSelect">登録済み技から入力補助</label>
+              <select id="fieldMoveSelect">
+                <option value="">（技を選択すると技スペックを反映）</option>
+              </select>
+              <div class="hint">技登録コンソール（/admin/moves）で登録済みの技を選択すると、技名・英語名・タイプ・分類・威力がフォームへ自動反映されます。従来の手入力もそのまま利用できます。</div>
+            </div>
             <div class="field-row">
               <button id="lookupBtn" class="btn btn-accent" type="button">英語名からタイプ・技を自動補完</button>
               <div class="hint">現在の「英語名」と「通常技英語名」を PokeAPI で照会し、タイプ・技スペックをフォームへ反映します。</div>
@@ -1830,6 +2088,7 @@ input[type="file"] {
   const backUploadBtn = $('backUploadBtn');
   const searchInput = $('searchInput');
   const pokemonList = $('pokemonList');
+  const moveSelect = $('fieldMoveSelect');
 
   // 状態
   let editingId = null;
@@ -1897,6 +2156,49 @@ input[type="file"] {
     } catch (err) {
       setNotification('error', `一覧の取得に失敗しました（${err.message}）`);
     }
+  }
+
+  // 技登録コンソール（/api/admin/moves）の技一覧を取得し、
+  // 「登録済み技から入力補助」プルダウンへ反映する。
+  let moves = [];
+  async function loadMoves() {
+    try {
+      const res = await fetch('/api/admin/moves');
+      const data = await res.json();
+      moves = Array.isArray(data) ? data : [];
+      renderMoveSelect();
+    } catch (err) {
+      // 技マスタ取得失敗は静かに無視（手入力に影響させない）
+      moves = [];
+      renderMoveSelect();
+    }
+  }
+
+  function renderMoveSelect() {
+    const currentValue = moveSelect.value;
+    const options = moveSelect.options;
+    // 先頭オプション以外の選択肢をクリア
+    while (options.length > 1) options[1].remove();
+    for (const m of moves) {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      const label = m.nameEn ? `${m.name}（${m.nameEn}）` : m.name;
+      opt.textContent = label;
+      moveSelect.appendChild(opt);
+    }
+    moveSelect.value = currentValue && moves.some((m) => m.id === currentValue) ? currentValue : '';
+  }
+
+  // 登録済み技を選択 → 技名・英語名・タイプ・分類・威力をフォームへ反映
+  function applyMoveSelection() {
+    const m = moves.find((x) => x.id === moveSelect.value);
+    if (!m) return;
+    $('fieldMoveName').value = m.name || '';
+    $('fieldMoveNameEn').value = m.nameEn || '';
+    setSelectValue($('fieldMoveType'), m.moveType || '');
+    setSelectValue($('fieldMoveCategory'), m.moveCategory || '');
+    $('fieldMovePower').value = m.movePower != null ? String(m.movePower) : '';
+    setNotification('success', `「${m.name}」の技スペックをフォームへ反映しました。`);
   }
 
   function makeTypeBadge(type) {
@@ -2460,6 +2762,7 @@ input[type="file"] {
   function init() {
     populateTypeSelects();
     reloadBtn.addEventListener('click', loadPokemons);
+    moveSelect.addEventListener('change', applyMoveSelection);
     pickImageInput.addEventListener('change', handleImageChange);
     analyzeBtn.addEventListener('click', handleAnalyze);
     lookupBtn.addEventListener('click', handleLookupMeta);
@@ -2489,6 +2792,1283 @@ input[type="file"] {
     });
 
     loadPokemons();
+    loadMoves();
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
+</file>
+
+<file path="server/public/moves.html">
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>技登録コンソール</title>
+  <link rel="stylesheet" href="/admin-assets/admin.css" />
+  <style>
+    /* ===== 技登録コンソール：ミニバトルステージ SVG プレビュー ===== */
+    .preview-stage-box {
+      border: 3px solid var(--ink);
+      border-radius: 3px;
+      background: linear-gradient(#eaf4ff 0 50%, #f3efe2 50% 100%);
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    #previewSvg {
+      display: block;
+      width: 100%;
+      height: 220px;
+    }
+
+    /* ステージの固定要素（スロット枠・ポケモン占め・地面） */
+    .pv-slot { fill: none; stroke: #94a3b8; stroke-width: 0.8; stroke-dasharray: 2 2; }
+    .pv-mon { fill: #cbd5e1; }
+    .pv-ground { stroke: #94a3b8; stroke-width: 1; }
+
+    /* 攻撃 SE / 被弾 SE の状態表示（プレビュー横のラベル） */
+    .sfx-label {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      background: #fff;
+      border: 2px solid var(--ink);
+      border-radius: 3px;
+      padding: 1px 6px;
+      margin-right: 6px;
+    }
+
+    /* ===== プレビュー用の fx パーツ（React 版 AttackEffectOverlay と同構造）=====
+       名前空間 pv-* で管理。配色は #previewSvg の CSS 変数で注入。
+       再生時間は fxDurationMs（300〜1200ms）に収まるよう設計。 */
+    .pv-aura-ring {
+      fill: none;
+      stroke: var(--fx-primary);
+      stroke-width: 1.6;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-aura-rise 250ms ease-out forwards;
+    }
+    .pv-aura-ring-b { stroke: var(--fx-secondary); }
+    .pv-aura-ring-c { stroke: var(--fx-glow); }
+    @keyframes pv-aura-rise {
+      0% { opacity: 0.85; transform: translateY(0) scale(0.7); }
+      70% { opacity: 0.4; }
+      100% { opacity: 0; transform: translateY(-26px) scale(1.5); }
+    }
+    .pv-aura-particle {
+      fill: var(--fx-glow);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-aura-particle-rise 250ms ease-out forwards;
+    }
+    @keyframes pv-aura-particle-rise {
+      0% { opacity: 0.9; transform: translateY(0); }
+      100% { opacity: 0; transform: translateY(-22px); }
+    }
+
+    .pv-charge-dot {
+      fill: var(--fx-glow);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-charge-in 220ms ease-out forwards;
+    }
+    @keyframes pv-charge-in {
+      0% { opacity: 0; transform: translate(0, 0) scale(1); }
+      60% { opacity: 1; }
+      100% { opacity: 0; transform: translate(var(--charge-dx, 0), var(--charge-dy, 0)) scale(0.2); }
+    }
+    .pv-charge-core {
+      fill: var(--fx-primary);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-charge-core 300ms ease-out forwards;
+    }
+    @keyframes pv-charge-core {
+      0% { opacity: 0; transform: scale(0); }
+      40% { opacity: 1; }
+      100% { opacity: 0; transform: scale(1.6); }
+    }
+
+    .pv-beam-outer {
+      stroke: var(--fx-primary);
+      stroke-width: 3;
+      stroke-linecap: round;
+      stroke-dasharray: 100;
+      stroke-dashoffset: 100;
+      opacity: 0;
+      animation: pv-beam-draw 420ms ease-out forwards;
+    }
+    .pv-beam-core {
+      stroke: var(--fx-glow);
+      stroke-width: 1.2;
+      stroke-linecap: round;
+      stroke-dasharray: 100;
+      stroke-dashoffset: 100;
+      opacity: 0;
+      animation: pv-beam-draw 420ms ease-out forwards;
+    }
+    @keyframes pv-beam-draw {
+      0% { stroke-dashoffset: 100; opacity: 1; }
+      30% { stroke-dashoffset: 0; opacity: 1; }
+      55% { opacity: 1; }
+      100% { stroke-dashoffset: 0; opacity: 0; }
+    }
+
+    .pv-wind-curtain {
+      fill: var(--fx-secondary);
+      opacity: 0;
+      animation: pv-wind-curtain-flash 400ms ease-out forwards;
+    }
+    @keyframes pv-wind-curtain-flash {
+      0% { opacity: 0; }
+      30% { opacity: 0.25; }
+      65% { opacity: 0.15; }
+      100% { opacity: 0; }
+    }
+    .pv-wind-streak {
+      stroke: var(--fx-primary);
+      stroke-linecap: round;
+      stroke-dasharray: 40 60;
+      stroke-dashoffset: 100;
+      opacity: 0;
+      animation: pv-wind-streak-rush 320ms linear forwards;
+    }
+    .pv-wind-streak-secondary { stroke: var(--fx-secondary); }
+    .pv-wind-streak-glow { stroke: var(--fx-glow); }
+    @keyframes pv-wind-streak-rush {
+      0% { opacity: 0; stroke-dashoffset: 100; }
+      30% { opacity: 0.9; }
+      70% { opacity: 0.8; }
+      100% { opacity: 0; stroke-dashoffset: -60; }
+    }
+
+    .pv-ground-wave {
+      fill: none;
+      stroke: var(--fx-primary);
+      stroke-width: 1.8;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-ground-wave 360ms ease-out forwards;
+    }
+    .pv-ground-wave-b { stroke: var(--fx-glow); }
+    @keyframes pv-ground-wave {
+      0% { opacity: 0; transform: scale(0.2, 0.3); }
+      40% { opacity: 0.9; }
+      100% { opacity: 0; transform: scale(1.6, 1); }
+    }
+    .pv-ground-line {
+      stroke: var(--fx-secondary);
+      stroke-width: 1.2;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-ground-line 380ms ease-out forwards;
+    }
+    @keyframes pv-ground-line {
+      0% { opacity: 0; transform: scaleX(0.1); }
+      40% { opacity: 0.9; }
+      100% { opacity: 0; transform: scaleX(1); }
+    }
+
+    .pv-slash {
+      stroke: var(--fx-primary);
+      stroke-width: 2.4;
+      stroke-linecap: round;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-slash-pop 380ms ease-out forwards;
+    }
+    .pv-slash-b { stroke: var(--fx-glow); animation-delay: 50ms; }
+    @keyframes pv-slash-pop {
+      0% { opacity: 0; transform: scale(0.2); }
+      35% { opacity: 1; }
+      60% { transform: scale(1.15); }
+      100% { opacity: 0; transform: scale(1); }
+    }
+    .pv-ring {
+      fill: none;
+      stroke: var(--fx-primary);
+      stroke-width: 2;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-ring-burst 360ms ease-out forwards;
+    }
+    .pv-ring-b { stroke: var(--fx-glow); animation-delay: 60ms; }
+    @keyframes pv-ring-burst {
+      0% { opacity: 0.95; transform: scale(0.2); }
+      70% { opacity: 0.6; }
+      100% { opacity: 0; transform: scale(2.2); }
+    }
+    .pv-dot {
+      fill: var(--fx-glow);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-dot-fly 280ms ease-out forwards;
+    }
+    @keyframes pv-dot-fly {
+      0% { opacity: 1; transform: translate(0, 0) scale(0.4); }
+      60% { opacity: 1; }
+      100% { opacity: 0; transform: translate(var(--fx-dx, 10px), var(--fx-dy, -10px)) scale(1); }
+    }
+
+    .pv-sparkle {
+      fill: var(--fx-glow);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-sparkle-pop 250ms ease-out forwards;
+    }
+    @keyframes pv-sparkle-pop {
+      0% { opacity: 0; transform: scale(0) rotate(0deg); }
+      40% { opacity: 1; }
+      70% { opacity: 0.8; transform: scale(1.2) rotate(60deg); }
+      100% { opacity: 0; transform: scale(0.4) rotate(90deg); }
+    }
+    .pv-spark-flash {
+      stroke: var(--fx-glow);
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-slash-pop 360ms ease-out forwards;
+    }
+
+    .pv-ice-crystal {
+      fill: var(--fx-glow);
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pv-ice-drift 300ms ease-out forwards;
+    }
+    @keyframes pv-ice-drift {
+      0% { opacity: 0; transform: translate(0, 0) scale(0.3) rotate(0deg); }
+      35% { opacity: 1; }
+      100% { opacity: 0; transform: translate(3px, 8px) scale(1.1) rotate(90deg); }
+    }
+
+    .pv-bolt {
+      fill: none;
+      stroke: var(--fx-glow);
+      stroke-width: 1.8;
+      stroke-linejoin: round;
+      opacity: 0;
+      animation: pv-bolt-flash 320ms linear forwards;
+    }
+    @keyframes pv-bolt-flash {
+      0% { opacity: 0; }
+      15% { opacity: 1; }
+      40% { opacity: 0.2; }
+      55% { opacity: 1; }
+      80% { opacity: 0.6; }
+      100% { opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="admin-shell">
+    <header class="admin-header">
+      <h1 class="admin-title">技登録コンソール</h1>
+      <div class="header-actions">
+        <a id="backToAdminLink" class="btn btn-accent" href="/admin">ポケモン管理コンソールへ戻る</a>
+        <span id="countBadge" class="count-badge">登録件数: 0 件</span>
+        <button id="reloadBtn" class="btn" type="button">一覧を再読み込み</button>
+      </div>
+    </header>
+
+    <div id="notificationBar" class="notification" role="alert" aria-live="polite"></div>
+
+    <div class="admin-layout">
+      <section class="panel" id="panelForm">
+        <h2 class="panel-title">1. 技登録・編集（全フィールド）</h2>
+
+        <div class="mode-badge-row">
+          <span id="modeBadge" class="mode-badge mode-new">新規登録モード</span>
+        </div>
+
+        <form id="moveForm" novalidate>
+          <fieldset class="section-card">
+            <legend>① 基本情報</legend>
+            <div class="grid-2">
+              <div class="field-row">
+                <label for="fieldId">ID（任意）</label>
+                <input type="text" id="fieldId" placeholder="空欄なら move_${Date.now()} で自動生成" />
+              </div>
+              <div class="field-row">
+                <label for="fieldName">技名 (name)（必須）</label>
+                <input type="text" id="fieldName" required placeholder="例: ふぶき" />
+              </div>
+              <div class="field-row">
+                <label for="fieldNameEn">英語名 (nameEn)（PokeAPI補完用）</label>
+                <input type="text" id="fieldNameEn" placeholder="例: Blizzard" />
+              </div>
+              <div class="field-row">
+                <button id="lookupBtn" class="btn btn-accent" type="button">英語名からタイプ・威力を自動補完</button>
+                <div class="hint">現在の「英語名」を PokeAPI で照会し、技タイプ・技分類・威力をフォームへ反映します。</div>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="section-card">
+            <legend>② 技スペック</legend>
+            <div class="grid-3">
+              <div class="field-row">
+                <label for="fieldMoveType">技タイプ (moveType)</label>
+                <select id="fieldMoveType"></select>
+              </div>
+              <div class="field-row">
+                <label for="fieldMoveCategory">技分類 (moveCategory)</label>
+                <select id="fieldMoveCategory">
+                  <option value="">（未設定）</option>
+                  <option value="物理">物理</option>
+                  <option value="特殊" selected>特殊</option>
+                  <option value="変化">変化</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label for="fieldMovePower">技威力 (movePower)</label>
+                <input type="number" id="fieldMovePower" min="0" placeholder="例: 80" />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="section-card">
+            <legend>③ 演出レシピ（最大3レイヤー）</legend>
+            <div class="grid-2">
+              <div class="field-row">
+                <label for="fieldFxColorType">エフェクト配色タイプ (fxColorType)</label>
+                <select id="fieldFxColorType">
+                  <option value="">（未指定：技タイプと同じ）</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label for="fieldFxDurationMs">再生時間 (fxDurationMs: ms)</label>
+                <input type="number" id="fieldFxDurationMs" min="300" max="1200" value="450" />
+                <div class="hint">300〜1200ms（デフォルト 450ms）</div>
+              </div>
+              <div class="field-row">
+                <label for="fieldLayer1">レイヤー1（発生・チャージ）</label>
+                <select id="fieldLayer1">
+                  <option value="">なし</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label for="fieldLayer2">レイヤー2（軌道・全体）</label>
+                <select id="fieldLayer2">
+                  <option value="">なし</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label for="fieldLayer3">レイヤー3（着弾・ヒット）</label>
+                <select id="fieldLayer3">
+                  <option value="">なし</option>
+                </select>
+              </div>
+            </div>
+            <div class="hint">レイヤーは 1 → 2 → 3 の順に重ねて描画されます。3レイヤーすべて「なし」の場合、バトル画面では従来の自動エフェクト（技名・タイプ・分類判定）がそのまま使用されます。</div>
+          </fieldset>
+
+          <fieldset class="section-card">
+            <legend>④ 効果音（Web Audio SE プリセット）</legend>
+            <div class="grid-2">
+              <div class="field-row">
+                <label for="fieldSfxAttack">攻撃発動 SE (sfxAttackId)</label>
+                <select id="fieldSfxAttack"></select>
+              </div>
+              <div class="field-row">
+                <label for="fieldSfxHit">被弾 SE (sfxHitId)</label>
+                <select id="fieldSfxHit"></select>
+              </div>
+            </div>
+            <div class="hint">「default」は従来の分類・相性自動ロジックにフォールバックします。</div>
+          </fieldset>
+
+          <fieldset class="section-card">
+            <legend>⑤ リアルタイムプレビュー</legend>
+            <div class="preview-stage-box">
+              <svg id="previewSvg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                <!-- 固定：ミニバトルステージ（敵側3スロット / 味方側3スロット / 地面） -->
+                <g>
+                  <line class="pv-ground" x1="0" y1="88" x2="100" y2="88" />
+                  <circle class="pv-slot" cx="24" cy="30" r="7" />
+                  <circle class="pv-slot" cx="50" cy="30" r="7" />
+                  <circle class="pv-slot" cx="76" cy="30" r="7" />
+                  <circle class="pv-slot" cx="20" cy="74" r="7" />
+                  <circle class="pv-slot" cx="50" cy="74" r="7" />
+                  <circle class="pv-slot" cx="80" cy="74" r="7" />
+                  <circle class="pv-mon" cx="50" cy="74" r="5" />
+                  <circle class="pv-mon" cx="50" cy="30" r="5" />
+                </g>
+                <!-- 動的：選択中のレイヤー fx（#previewFx へ書き換え） -->
+                <g id="previewFx"></g>
+              </svg>
+            </div>
+            <div class="form-actions">
+              <button id="testPlayBtn" class="btn btn-accent" type="button">▶ テスト再生（エフェクト＋SE）</button>
+            </div>
+            <div class="hint">DB保存前でも、選択中のレイヤー・配色・Web Audio API SE をその場で確認できます。ボタンを押すたびにエフェクトとSEが再生されます。</div>
+          </fieldset>
+
+          <div class="form-actions">
+            <button type="submit" id="submitBtn" class="btn btn-primary">DBに登録 / 更新</button>
+            <button type="button" id="clearBtn" class="btn">フォームをクリア（新規へ）</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" id="panelList">
+        <h2 class="panel-title">2. 登録済み技一覧</h2>
+        <input type="text" id="searchInput" class="search" placeholder="技名・英語名・タイプ・レイヤー・SEで絞り込み..." />
+        <div id="moveList" class="card-list"></div>
+      </section>
+    </div>
+  </div>
+
+  <script src="/admin-assets/moves.js" defer></script>
+</body>
+</html>
+</file>
+
+<file path="server/public/moves.js">
+// =======================================================================
+// 技登録コンソール（Vanilla JS・外部依存なし）
+// API: GET/POST /api/admin/moves、DELETE /api/admin/moves/:id、
+//      POST /api/admin/lookup-meta（PokeAPI 補完）
+// 演出プレビュー：ミニバトルステージ SVG（#previewSvg）＋ Web Audio API SE。
+// 配色・レイヤー・SE はバトル画面（src/components/AttackEffectOverlay.jsx /
+// src/utils/battleSfx.js）と同一のパーツID・プリセットIDを参照する。
+// =======================================================================
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+
+  // ---- 定数：18タイプ・レイヤー・SE プリセット ----
+
+  const TYPE_LIST = [
+    'ノーマル', 'ほのお', 'みず', 'でんき', 'くさ', 'こおり',
+    'かくとう', 'どく', 'じめん', 'ひこう', 'エスパー', 'むし',
+    'いわ', 'ゴースト', 'ドラゴン', 'あく', 'はがね', 'フェアリー',
+  ];
+
+  const TYPE_COLORS = {
+    'ノーマル': '#a8a77a',
+    'ほのお': '#ff8034',
+    'みず': '#3d8cf9',
+    'でんき': '#eed135',
+    'くさ': '#63bc50',
+    'こおり': '#90dcfb',
+    'かくとう': '#c03038',
+    'どく': '#a33e93',
+    'じめん': '#e0b060',
+    'ひこう': '#88c53e',
+    'エスパー': '#f85888',
+    'むし': '#96a832',
+    'いわ': '#b8a038',
+    'ゴースト': '#705898',
+    'ドラゴン': '#f09658',
+    'あく': '#707070',
+    'はがね': '#78909c',
+    'フェアリー': '#eeb0eb',
+  };
+
+  // タイプ配色テーマ（React 版 AttackEffectOverlay と同一）
+  const TYPE_THEME_MAP = {
+    'ノーマル': { primary: '#E2E8F0', secondary: '#94A3B8', glow: '#FFFFFF' },
+    'ほのお': { primary: '#F97316', secondary: '#EF4444', glow: '#FDE047' },
+    'みず': { primary: '#38BDF8', secondary: '#2563EB', glow: '#BAE6FD' },
+    'でんき': { primary: '#FACC15', secondary: '#F59E0B', glow: '#FEF9C3' },
+    'くさ': { primary: '#4ADE80', secondary: '#16A34A', glow: '#BBF7D0' },
+    'こおり': { primary: '#67E8F9', secondary: '#06B6D4', glow: '#ECFEFF' },
+    'かくとう': { primary: '#EA580C', secondary: '#B91C1C', glow: '#FDBA74' },
+    'どく': { primary: '#C084FC', secondary: '#7E22CE', glow: '#E9D5FF' },
+    'じめん': { primary: '#D97706', secondary: '#92400E', glow: '#FDE68A' },
+    'ひこう': { primary: '#93C5FD', secondary: '#3B82F6', glow: '#EFF6FF' },
+    'エスパー': { primary: '#F472B6', secondary: '#DB2777', glow: '#FCE7F3' },
+    'むし': { primary: '#A3E635', secondary: '#65A30D', glow: '#ECFCCB' },
+    'いわ': { primary: '#CA8A04', secondary: '#78716C', glow: '#FEF08A' },
+    'ゴースト': { primary: '#818CF8', secondary: '#4338CA', glow: '#C7D2FE' },
+    'ドラゴン': { primary: '#6366F1', secondary: '#4F46E5', glow: '#A5B4FC' },
+    'あく': { primary: '#64748B', secondary: '#1E293B', glow: '#CBD5E1' },
+    'はがね': { primary: '#CBD5E1', secondary: '#64748B', glow: '#F8FAFC' },
+    'フェアリー': { primary: '#F9A8D4', secondary: '#EC4899', glow: '#FDF2F8' },
+  };
+
+  const FALLBACK_THEME = TYPE_THEME_MAP['ノーマル'];
+
+  function resolveTheme(type) {
+    return TYPE_THEME_MAP[type] || FALLBACK_THEME;
+  }
+
+  // レイヤー別パーツ選択肢（[value, label]）
+  const LAYER1_OPTIONS = [
+    ['', 'なし'],
+    ['aura_rise', 'aura_rise（足元オーラ上昇）'],
+    ['charge_orb', 'charge_orb（光球収束）'],
+  ];
+  const LAYER2_OPTIONS = [
+    ['', 'なし'],
+    ['beam_ray', 'beam_ray（ビーム）'],
+    ['wind_storm', 'wind_storm（吹雪・疾風ストリーク）'],
+    ['ground_wave', 'ground_wave（地走り衝撃波）'],
+  ];
+  const LAYER3_OPTIONS = [
+    ['', 'なし'],
+    ['slash_cross', 'slash_cross（交差斬撃）'],
+    ['burst_ring', 'burst_ring（衝撃波リング）'],
+    ['sparkle_star', 'sparkle_star（十字星）'],
+    ['ice_crystals', 'ice_crystals（氷晶散乱）'],
+    ['bolt_strike', 'bolt_strike（稲妻）'],
+  ];
+  const LAYER_LABELS = {};
+  for (const [v, l] of LAYER1_OPTIONS.concat(LAYER2_OPTIONS, LAYER3_OPTIONS)) {
+    if (v !== '') LAYER_LABELS[v] = l.split('（')[0];
+  }
+
+  // SE プリセット選択肢（battleSfx.js と同一ID）
+  const ATTACK_SFX_OPTIONS = [
+    ['default', 'default（分類自動）'],
+    ['slash_sharp', 'slash_sharp（鋭い斬撃）'],
+    ['beam_laser', 'beam_laser（高音スイープ）'],
+    ['blizzard_wind', 'blizzard_wind（ホワイトノイズ吹雪）'],
+    ['fire_roar', 'fire_roar（低域ノイズ＋下降波）'],
+    ['thunder_zap', 'thunder_zap（高速矩形波アルペジオ）'],
+    ['aura_chime', 'aura_chime（上昇和音）'],
+  ];
+  const HIT_SFX_OPTIONS = [
+    ['default', 'default（相性自動）'],
+    ['impact_heavy', 'impact_heavy（重打撃）'],
+    ['ice_shatter', 'ice_shatter（高音ノイズ＋結晶音）'],
+    ['explosion_boom', 'explosion_boom（低音爆発ノイズ）'],
+  ];
+
+  // ---- ① Web Audio API SE ミニシンセ（battleSfx.js と同設計）----
+  // 外部音声ファイル不使用：矩形波・三角波・ホワイトノイズのみで生成。
+  // AudioContext は遅延生成（初回再生呼び出し時）+ suspended なら resume()。
+  // 非対応環境・例外時は静かに無視（絶対にアプリをクラッシュさせない）。
+
+  const MASTER_GAIN = 0.15;
+  let audioCtx = null;
+  let noiseBuffer = null;
+
+  function getAudioContext() {
+    try {
+      if (!audioCtx) {
+        const Ctor = window.AudioContext || window.webkitAudioContext;
+        if (!Ctor) return null;
+        audioCtx = new Ctor();
+      }
+      if (audioCtx.state === 'suspended') {
+        Promise.resolve(audioCtx.resume()).catch(() => {});
+      }
+      if (audioCtx.state === 'closed') return null;
+      return audioCtx;
+    } catch (e) {
+      audioCtx = null;
+      return null;
+    }
+  }
+
+  function getNoiseBuffer(ctx) {
+    if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) return noiseBuffer;
+    const length = Math.max(1, Math.floor(ctx.sampleRate * 0.3));
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+    noiseBuffer = buffer;
+    return buffer;
+  }
+
+  function playTone(ctx, { type, from, to, start, duration, gain = 1 }) {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    const t0 = ctx.currentTime + start;
+    const t1 = t0 + duration;
+    osc.frequency.setValueAtTime(Math.max(1, from), t0);
+    if (to !== from) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), t1);
+    }
+    g.gain.setValueAtTime(Math.max(0.0001, gain * MASTER_GAIN), t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t1);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t1);
+  }
+
+  function playNoise(ctx, { start = 0, duration, gain = 0.5, lowpass = null }) {
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+    const g = ctx.createGain();
+    const t0 = ctx.currentTime + start;
+    const t1 = t0 + duration;
+    g.gain.setValueAtTime(Math.max(0.0001, gain * MASTER_GAIN), t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t1);
+    let node = src;
+    if (lowpass) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = lowpass;
+      src.connect(filter);
+      node = filter;
+    }
+    node.connect(g).connect(ctx.destination);
+    src.start(t0);
+    src.stop(t1);
+  }
+
+  // 攻撃SE：プリセットIDが指定されていれば優先再生、未指定なら分類自動ロジック
+  function playAttackSfx(moveCategory, sfxAttackId) {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    try {
+      const preset = (sfxAttackId || '').trim();
+      if (preset !== '' && preset !== 'default') {
+        switch (preset) {
+          case 'slash_sharp':
+            playTone(ctx, { type: 'square', from: 1400, to: 200, start: 0, duration: 0.08, gain: 1 });
+            playNoise(ctx, { start: 0, duration: 0.06, gain: 0.4, lowpass: 4000 });
+            return;
+          case 'beam_laser':
+            playTone(ctx, { type: 'square', from: 300, to: 2400, start: 0, duration: 0.4, gain: 0.9 });
+            return;
+          case 'blizzard_wind':
+            playNoise(ctx, { start: 0, duration: 0.7, gain: 0.7, lowpass: 2200 });
+            playTone(ctx, { type: 'triangle', from: 330, to: 220, start: 0.1, duration: 0.5, gain: 0.3 });
+            return;
+          case 'fire_roar':
+            playNoise(ctx, { start: 0, duration: 0.5, gain: 0.8, lowpass: 400 });
+            playTone(ctx, { type: 'triangle', from: 220, to: 60, start: 0, duration: 0.5, gain: 0.9 });
+            return;
+          case 'thunder_zap':
+            [660, 990, 1320, 1760, 1980].forEach((freq, i) => {
+              playTone(ctx, { type: 'square', from: freq, to: freq, start: i * 0.045, duration: 0.05, gain: 0.8 });
+            });
+            playNoise(ctx, { start: 0, duration: 0.1, gain: 0.4, lowpass: 3000 });
+            return;
+          case 'aura_chime':
+            [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+              playTone(ctx, { type: 'triangle', from: freq, to: freq, start: i * 0.06, duration: 0.28, gain: 0.8 });
+            });
+            return;
+          default:
+            break;
+        }
+      }
+      if (moveCategory === '特殊') {
+        playTone(ctx, { type: 'square', from: 880, to: 320, start: 0, duration: 0.18, gain: 1 });
+      } else if (moveCategory === '変化') {
+        playTone(ctx, { type: 'triangle', from: 440, to: 660, start: 0, duration: 0.11, gain: 0.9 });
+        playTone(ctx, { type: 'triangle', from: 660, to: 880, start: 0.11, duration: 0.11, gain: 0.9 });
+      } else {
+        playNoise(ctx, { start: 0, duration: 0.1, gain: 0.6, lowpass: 1500 });
+        playTone(ctx, { type: 'square', from: 260, to: 110, start: 0, duration: 0.14, gain: 1 });
+      }
+    } catch (e) {
+      // 例外は無視（アプリをクラッシュさせない）
+    }
+  }
+
+  // 被弾SE：プリセットIDが指定されていれば優先再生、未指定なら相性自動ロジック
+  function playHitSfx(effectiveness, sfxHitId) {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    try {
+      const preset = (sfxHitId || '').trim();
+      if (preset !== '' && preset !== 'default') {
+        switch (preset) {
+          case 'impact_heavy':
+            playTone(ctx, { type: 'square', from: 120, to: 40, start: 0, duration: 0.2, gain: 1 });
+            playNoise(ctx, { start: 0, duration: 0.15, gain: 0.8, lowpass: 500 });
+            return;
+          case 'ice_shatter':
+            playNoise(ctx, { start: 0, duration: 0.1, gain: 0.6, lowpass: 6000 });
+            playTone(ctx, { type: 'square', from: 2200, to: 900, start: 0, duration: 0.15, gain: 0.8 });
+            playTone(ctx, { type: 'square', from: 1800, to: 1400, start: 0.12, duration: 0.12, gain: 0.7 });
+            return;
+          case 'explosion_boom':
+            playNoise(ctx, { start: 0, duration: 0.5, gain: 1, lowpass: 150 });
+            playTone(ctx, { type: 'square', from: 90, to: 40, start: 0, duration: 0.45, gain: 0.9 });
+            return;
+          default:
+            break;
+        }
+      }
+      if (effectiveness > 1) {
+        playNoise(ctx, { start: 0, duration: 0.12, gain: 0.8, lowpass: 2500 });
+        playTone(ctx, { type: 'square', from: 600, to: 300, start: 0, duration: 0.12, gain: 1 });
+        playTone(ctx, { type: 'square', from: 500, to: 250, start: 0.13, duration: 0.13, gain: 1 });
+      } else if (effectiveness < 1) {
+        playTone(ctx, { type: 'triangle', from: 180, to: 120, start: 0, duration: 0.13, gain: 0.8 });
+      } else {
+        playNoise(ctx, { start: 0, duration: 0.08, gain: 0.4, lowpass: 2000 });
+        playTone(ctx, { type: 'square', from: 330, to: 180, start: 0, duration: 0.14, gain: 0.9 });
+      }
+    } catch (e) {
+      // 例外は無視（アプリをクラッシュさせない）
+    }
+  }
+
+  // ---- ② ミニバトルステージ SVG プレビュー ----
+  // 攻撃起点：味方中央スロット (50,74) / 着弾点：敵中央スロット (50,30)
+  // 各パーツの SVG 文字列を返す関数マップ（pv-* クラスの CSS アニメーション）
+
+  const STAR_POINTS =
+    '0,-5 1.25,-1.25 5,0 1.25,1.25 0,5 -1.25,1.25 -5,0 -1.25,-1.25';
+  const SNOW_POINTS =
+    '4,0 0.9,0.5 2,3.5 0,1 -2,3.5 -0.9,0.5 -4,0 -0.9,-0.5 -2,-3.5 0,-1 2,-3.5 0.9,-0.5';
+
+  const BURST_DOTS = [
+    { dx: 14, dy: 0 },
+    { dx: 7, dy: 12 },
+    { dx: -7, dy: 12 },
+    { dx: -14, dy: 0 },
+    { dx: -7, dy: -12 },
+    { dx: 7, dy: -12 },
+    { dx: 0, dy: 14 },
+    { dx: 0, dy: -14 },
+  ];
+
+  const SPARKLE_OFFSETS = [
+    { x: -11, y: -9, delay: 0 },
+    { x: 11, y: -7, delay: 60 },
+    { x: -9, y: 9, delay: 120 },
+    { x: 10, y: 8, delay: 180 },
+  ];
+
+  const PREVIEW_PARTS = {
+    aura_rise: () => `<g>
+      <ellipse class="pv-aura-ring" cx="50" cy="74" rx="9" ry="3.2"/>
+      <ellipse class="pv-aura-ring pv-aura-ring-b" cx="50" cy="74" rx="7" ry="2.6" style="animation-delay:90ms"/>
+      <ellipse class="pv-aura-ring pv-aura-ring-c" cx="50" cy="74" rx="5" ry="2" style="animation-delay:180ms"/>
+      <circle class="pv-aura-particle" cx="44" cy="74" r="1.4"/>
+      <circle class="pv-aura-particle" cx="50" cy="76" r="1.4" style="animation-delay:90ms"/>
+      <circle class="pv-aura-particle" cx="56" cy="74" r="1.4" style="animation-delay:180ms"/>
+    </g>`,
+    charge_orb: () => `<g>
+      <circle class="pv-charge-dot" cx="36" cy="74" r="1.8" style="--charge-dx:14px;--charge-dy:0px"/>
+      <circle class="pv-charge-dot" cx="64" cy="74" r="1.8" style="--charge-dx:-14px;--charge-dy:0px"/>
+      <circle class="pv-charge-dot" cx="50" cy="60" r="1.8" style="--charge-dx:0px;--charge-dy:14px;animation-delay:40ms"/>
+      <circle class="pv-charge-dot" cx="50" cy="88" r="1.8" style="--charge-dx:0px;--charge-dy:-14px;animation-delay:40ms"/>
+      <circle class="pv-charge-core" cx="50" cy="74" r="4"/>
+    </g>`,
+    beam_ray: () => `<g>
+      <line class="pv-beam-outer" x1="50" y1="74" x2="50" y2="30" pathLength="100"/>
+      <line class="pv-beam-core" x1="50" y1="74" x2="50" y2="30" pathLength="100"/>
+      <circle class="pv-ring" cx="50" cy="30" r="6"/>
+      <circle class="pv-ring pv-ring-b" cx="50" cy="30" r="6"/>
+    </g>`,
+    wind_storm: () => `<g>
+      <rect class="pv-wind-curtain" x="0" y="14" width="100" height="34"/>
+      <line class="pv-wind-streak" x1="0" y1="16" x2="100" y2="22" pathLength="100" style="stroke-width:1.8"/>
+      <line class="pv-wind-streak pv-wind-streak-glow" x1="0" y1="26" x2="100" y2="30" pathLength="100" style="stroke-width:2.2;animation-delay:40ms"/>
+      <line class="pv-wind-streak" x1="0" y1="34" x2="100" y2="42" pathLength="100" style="stroke-width:1.5;animation-delay:20ms"/>
+      <line class="pv-wind-streak pv-wind-streak-glow" x1="0" y1="22" x2="100" y2="32" pathLength="100" style="stroke-width:1.2;animation-delay:60ms"/>
+      <line class="pv-wind-streak pv-wind-streak-secondary" x1="0" y1="40" x2="100" y2="45" pathLength="100" style="stroke-width:1.8;animation-delay:90ms"/>
+      <circle class="pv-ring" cx="50" cy="30" r="6"/>
+    </g>`,
+    ground_wave: () => `<g>
+      <ellipse class="pv-ground-wave" cx="50" cy="78" rx="14" ry="4"/>
+      <ellipse class="pv-ground-wave pv-ground-wave-b" cx="50" cy="78" rx="10" ry="3" style="animation-delay:60ms"/>
+      <line class="pv-ground-line" x1="30" y1="83" x2="70" y2="83"/>
+    </g>`,
+    slash_cross: () => `<g>
+      <line class="pv-slash" x1="34" y1="46" x2="66" y2="14"/>
+      <line class="pv-slash pv-slash-b" x1="34" y1="14" x2="66" y2="46"/>
+      <circle class="pv-ring" cx="50" cy="30" r="7"/>
+      ${BURST_DOTS.slice(0, 6).map((d, i) =>
+        `<circle class="pv-dot" cx="50" cy="30" r="1.6" style="--fx-dx:${d.dx}px;--fx-dy:${d.dy}px;animation-delay:${i * 30}ms"/>`
+      ).join('')}
+    </g>`,
+    burst_ring: () => `<g>
+      <circle class="pv-ring" cx="50" cy="30" r="7"/>
+      <circle class="pv-ring pv-ring-b" cx="50" cy="30" r="7"/>
+      ${BURST_DOTS.map((d, i) =>
+        `<circle class="pv-dot" cx="50" cy="30" r="1.7" style="--fx-dx:${d.dx}px;--fx-dy:${d.dy}px;animation-delay:${i * 20}ms"/>`
+      ).join('')}
+    </g>`,
+    sparkle_star: () => `<g>
+      ${SPARKLE_OFFSETS.map((o) =>
+        `<g transform="translate(${50 + o.x} ${30 + o.y})"><polygon class="pv-sparkle" points="${STAR_POINTS}" style="animation-delay:${o.delay}ms"/></g>`
+      ).join('')}
+      <line class="pv-spark-flash" x1="38" y1="42" x2="62" y2="18"/>
+    </g>`,
+    ice_crystals: () => {
+      const offsets = [
+        { x: -10, y: -8, scale: 1.0, delay: 0 },
+        { x: 10, y: -6, scale: 0.8, delay: 50 },
+        { x: -7, y: 8, scale: 0.9, delay: 20 },
+        { x: 8, y: 7, scale: 0.7, delay: 70 },
+        { x: 0, y: -11, scale: 0.6, delay: 40 },
+      ];
+      return `<g>
+      ${offsets.map((o) =>
+        `<g transform="translate(${50 + o.x} ${30 + o.y}) scale(${o.scale})"><polygon class="pv-ice-crystal" points="${SNOW_POINTS}" style="animation-delay:${o.delay}ms"/></g>`
+      ).join('')}
+      <circle class="pv-ring" cx="50" cy="30" r="6"/>
+    </g>`;
+    },
+    bolt_strike: () => `<g>
+      <polyline class="pv-bolt" points="56,6 46,16 53,24 48,30"/>
+      <circle class="pv-ring" cx="50" cy="30" r="5"/>
+    </g>`,
+  };
+
+  function getFormLayers() {
+    return [
+      $('fieldLayer1').value,
+      $('fieldLayer2').value,
+      $('fieldLayer3').value,
+    ].filter((v) => v !== '');
+  }
+
+  function getFormColorType() {
+    return $('fieldFxColorType').value || $('fieldMoveType').value;
+  }
+
+  function getFormDuration() {
+    const raw = Number($('fieldFxDurationMs').value);
+    if (!Number.isFinite(raw) || !Number.isInteger(raw)) return 450;
+    return Math.min(1200, Math.max(300, raw));
+  }
+
+  // フォームの現在値でプレビュー（配色・レイヤー）をリアルタイム更新
+  function renderPreview() {
+    const svg = $('previewSvg');
+    const theme = resolveTheme(getFormColorType());
+    svg.style.setProperty('--fx-primary', theme.primary);
+    svg.style.setProperty('--fx-secondary', theme.secondary);
+    svg.style.setProperty('--fx-glow', theme.glow);
+    const layers = getFormLayers();
+    $('previewFx').innerHTML = layers
+      .map((id) => (PREVIEW_PARTS[id] ? PREVIEW_PARTS[id]() : ''))
+      .join('');
+  }
+
+  // ▶ テスト再生：エフェクト（innerHTML 差し替えで再発火）＋ Web Audio SE
+  function testPlay() {
+    renderPreview();
+    const category = $('fieldMoveCategory').value;
+    const presetAttack = $('fieldSfxAttack').value;
+    const presetHit = $('fieldSfxHit').value;
+    const duration = getFormDuration();
+    playAttackSfx(category, presetAttack);
+    window.setTimeout(() => {
+      playHitSfx(1, presetHit);
+    }, duration);
+  }
+
+  // ---- ③ 技一覧 CRUD ----
+
+  const notificationBar = $('notificationBar');
+  const countBadge = $('countBadge');
+  const reloadBtn = $('reloadBtn');
+  const lookupBtn = $('lookupBtn');
+  const testPlayBtn = $('testPlayBtn');
+  const submitBtn = $('submitBtn');
+  const clearBtn = $('clearBtn');
+  const searchInput = $('searchInput');
+  const moveList = $('moveList');
+  const formEl = $('moveForm');
+  const modeBadge = $('modeBadge');
+
+  let editingId = null;
+  let moves = [];
+  let notifyTimer = null;
+
+  function setNotification(type, message) {
+    notificationBar.textContent = message;
+    notificationBar.className = 'notification show ' + type;
+    if (notifyTimer) clearTimeout(notifyTimer);
+    notifyTimer = setTimeout(() => {
+      notificationBar.className = 'notification';
+      notificationBar.textContent = '';
+    }, 8000);
+  }
+
+  function setSelectValue(select, value) {
+    value = value == null ? '' : String(value);
+    let has = false;
+    for (const o of select.options) {
+      if (o.value === value) {
+        has = true;
+        break;
+      }
+    }
+    if (!has && value !== '') {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = value;
+      select.appendChild(opt);
+    }
+    select.value = value;
+  }
+
+  function populateSelect(select, options, keepFirst) {
+    select.textContent = '';
+    for (const [value, label] of options) {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = label;
+      select.appendChild(opt);
+    }
+    if (keepFirst) select.selectedIndex = 0;
+  }
+
+  async function loadMoves() {
+    try {
+      const res = await fetch('/api/admin/moves');
+      const data = await res.json();
+      moves = Array.isArray(data) ? data : [];
+      countBadge.textContent = `登録件数: ${moves.length} 件`;
+      renderCards();
+    } catch (err) {
+      setNotification('error', `技一覧の取得に失敗しました（${err.message}）`);
+    }
+  }
+
+  function makeTypeBadge(type) {
+    const b = document.createElement('span');
+    b.className = 'type-badge';
+    b.textContent = type;
+    if (TYPE_COLORS[type]) b.style.background = TYPE_COLORS[type];
+    return b;
+  }
+
+  function makeCard(m) {
+    const card = document.createElement('div');
+    card.className = 'pokemon-card';
+    card.dataset.id = m.id;
+
+    const body = document.createElement('div');
+    body.className = 'card-body';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'card-title-row';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'card-name';
+    nameEl.textContent = m.name;
+    titleRow.appendChild(nameEl);
+    if (m.nameEn) {
+      const ne = document.createElement('span');
+      ne.className = 'card-name-en';
+      ne.textContent = m.nameEn;
+      titleRow.appendChild(ne);
+    }
+    body.appendChild(titleRow);
+
+    const badgeRow = document.createElement('div');
+    badgeRow.className = 'card-badges';
+    if (m.moveType) badgeRow.appendChild(makeTypeBadge(m.moveType));
+    if (m.moveCategory) {
+      const c = document.createElement('span');
+      c.className = 'rank-badge';
+      c.textContent = m.moveCategory;
+      badgeRow.appendChild(c);
+    }
+    if (m.movePower != null) {
+      const p = document.createElement('span');
+      p.className = 'tag-badge';
+      p.textContent = `威力 ${m.movePower}`;
+      badgeRow.appendChild(p);
+    }
+    body.appendChild(badgeRow);
+
+    const layers = Array.isArray(m.fxLayers) ? m.fxLayers : [];
+    const stats = document.createElement('div');
+    stats.className = 'card-stats';
+    stats.textContent =
+      `レイヤー: ${layers.length > 0 ? layers.join(' → ') : '（未指定：自動エフェクト）'} / ` +
+      `${m.fxDurationMs || 450}ms`;
+    body.appendChild(stats);
+
+    const sfx = document.createElement('div');
+    sfx.className = 'card-move';
+    sfx.innerHTML =
+      `<span class="sfx-label">攻撃SE: ${m.sfxAttackId || 'default'}</span>` +
+      `<span class="sfx-label">被弾SE: ${m.sfxHitId || 'default'}</span>`;
+    body.appendChild(sfx);
+
+    const actions = document.createElement('div');
+    actions.className = 'card-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn btn-mini btn-edit';
+    editBtn.textContent = '編集';
+    editBtn.addEventListener('click', () => startEdit(m));
+    actions.appendChild(editBtn);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-mini btn-delete';
+    delBtn.textContent = '削除';
+    delBtn.addEventListener('click', () => deleteMove(m));
+    actions.appendChild(delBtn);
+
+    body.appendChild(actions);
+    card.appendChild(body);
+    return card;
+  }
+
+  function renderCards() {
+    const q = (searchInput.value || '').trim().toLowerCase();
+    const rows = moves.filter((m) => {
+      if (!q) return true;
+      const layers = Array.isArray(m.fxLayers) ? m.fxLayers : [];
+      const haystack = [
+        m.name,
+        m.nameEn,
+        m.moveType,
+        m.moveCategory,
+        m.fxColorType,
+        layers.join(' '),
+        m.sfxAttackId,
+        m.sfxHitId,
+      ]
+        .map((v) => (v == null ? '' : String(v).toLowerCase()))
+        .join(' ');
+      return haystack.includes(q);
+    });
+
+    moveList.textContent = '';
+
+    if (rows.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-list';
+      empty.textContent = q ? '該当する技が見つかりません' : '登録済み技はまだありません';
+      moveList.appendChild(empty);
+      return;
+    }
+
+    for (const m of rows) {
+      moveList.appendChild(makeCard(m));
+    }
+  }
+
+  function setEditingMode(id) {
+    editingId = id;
+    if (id == null) {
+      modeBadge.textContent = '新規登録モード';
+      modeBadge.className = 'mode-badge mode-new';
+    } else {
+      modeBadge.textContent = `編集中（ID: ${id}）`;
+      modeBadge.className = 'mode-badge mode-edit';
+    }
+  }
+
+  function startEdit(m) {
+    setEditingMode(m.id);
+    $('fieldId').value = m.id || '';
+    $('fieldName').value = m.name || '';
+    $('fieldNameEn').value = m.nameEn || '';
+    setSelectValue($('fieldMoveType'), m.moveType || '');
+    setSelectValue($('fieldMoveCategory'), m.moveCategory || '');
+    $('fieldMovePower').value = m.movePower != null ? String(m.movePower) : '';
+    setSelectValue($('fieldFxColorType'), m.fxColorType || '');
+    const layers = Array.isArray(m.fxLayers) ? m.fxLayers : [];
+    $('fieldLayer1').value = layers[0] || '';
+    $('fieldLayer2').value = layers[1] || '';
+    $('fieldLayer3').value = layers[2] || '';
+    $('fieldFxDurationMs').value = String(m.fxDurationMs || 450);
+    setSelectValue($('fieldSfxAttack'), m.sfxAttackId || 'default');
+    setSelectValue($('fieldSfxHit'), m.sfxHitId || 'default');
+    renderPreview();
+    $('panelForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setNotification(
+      'success',
+      `「${m.name}」（${m.id}）を編集中にしました。値を変更して「DBに登録 / 更新」を押してください。`,
+    );
+  }
+
+  async function deleteMove(m) {
+    const ok = window.confirm(`${m.name}（${m.id}）を削除しますか？`);
+    if (!ok) return;
+    try {
+      const res = await fetch(
+        `/api/admin/moves/${encodeURIComponent(m.id)}`,
+        { method: 'DELETE' },
+      );
+      const data = await res.json();
+      if (res.ok) {
+        setNotification('success', `「${m.name}」を削除しました。`);
+        if (editingId === m.id) clearForm(true);
+        loadMoves();
+      } else {
+        setNotification('error', data.error || `削除に失敗しました（HTTP ${res.status}）`);
+      }
+    } catch (err) {
+      setNotification('error', `削除に失敗しました（${err.message}）`);
+    }
+  }
+
+  // PokeAPI による英語名からのタイプ・威力補完（既存 /api/admin/lookup-meta を利用）
+  async function handleLookupMeta() {
+    const nameEn = $('fieldNameEn').value.trim();
+    if (nameEn === '') {
+      setNotification('error', '先に英語名を入力してください');
+      return;
+    }
+    lookupBtn.disabled = true;
+    const oldLabel = lookupBtn.textContent;
+    lookupBtn.textContent = '補完中...';
+    try {
+      const res = await fetch('/api/admin/lookup-meta', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moveNameEn: nameEn }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const mm = data.moveMeta;
+        let applied = false;
+        if (mm?.moveType) { setSelectValue($('fieldMoveType'), mm.moveType); applied = true; }
+        if (mm?.moveCategory) { setSelectValue($('fieldMoveCategory'), mm.moveCategory); applied = true; }
+        if (mm?.movePower != null) {
+          $('fieldMovePower').value = String(mm.movePower);
+          applied = true;
+        }
+        renderPreview();
+        setNotification(
+          applied ? 'success' : 'error',
+          applied ? '技タイプ・分類・威力を補完しました' : '該当データが見つかりませんでした',
+        );
+      } else {
+        setNotification('error', data.error || `補完に失敗しました（HTTP ${res.status}）`);
+      }
+    } catch (err) {
+      setNotification('error', `補完に失敗しました（${err.message}）`);
+    } finally {
+      lookupBtn.disabled = false;
+      lookupBtn.textContent = oldLabel;
+    }
+  }
+
+  function handleFormSubmit(e) {
+    e.preventDefault();
+
+    const name = $('fieldName').value.trim();
+    if (name === '') {
+      setNotification('error', '技名は必須です');
+      return;
+    }
+
+    const rawPower = $('fieldMovePower').value.trim();
+    let movePower = null;
+    if (rawPower !== '') {
+      const n = Number(rawPower);
+      if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+        setNotification('error', '技威力は 0 以上の整数で入力してください');
+        return;
+      }
+      movePower = n;
+    }
+
+    const rawDuration = Number($('fieldFxDurationMs').value);
+    if (!Number.isFinite(rawDuration) || !Number.isInteger(rawDuration) || rawDuration < 300 || rawDuration > 1200) {
+      setNotification('error', '再生時間は 300〜1200 の整数（ms）で入力してください');
+      return;
+    }
+
+    const payload = {
+      name,
+      nameEn: $('fieldNameEn').value.trim(),
+      moveType: $('fieldMoveType').value,
+      moveCategory: $('fieldMoveCategory').value,
+      movePower,
+      fxColorType: $('fieldFxColorType').value,
+      fxLayers: getFormLayers(),
+      fxDurationMs: rawDuration,
+      sfxAttackId: $('fieldSfxAttack').value,
+      sfxHitId: $('fieldSfxHit').value,
+    };
+    const id = $('fieldId').value.trim();
+    if (id !== '') payload.id = id;
+
+    submitBtn.disabled = true;
+    fetch('/api/admin/moves', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+      .then((res) =>
+        res.json().then((data) => ({ ok: res.ok, data, status: res.status })),
+      )
+      .then(({ ok, data, status }) => {
+        if (ok) {
+          setNotification('success', `「${data.name}」を技マスタに登録しました。`);
+          clearForm(true);
+          loadMoves();
+        } else {
+          setNotification('error', data.error || `登録に失敗しました（HTTP ${status}）`);
+        }
+      })
+      .catch((err) => {
+        setNotification('error', `登録に失敗しました（${err.message}）`);
+      })
+      .finally(() => {
+        submitBtn.disabled = false;
+      });
+  }
+
+  function clearForm(silent) {
+    formEl.reset();
+    $('fieldId').value = '';
+    $('fieldMoveType').value = '';
+    $('fieldMoveCategory').value = '特殊';
+    $('fieldFxColorType').value = '';
+    $('fieldLayer1').value = '';
+    $('fieldLayer2').value = '';
+    $('fieldLayer3').value = '';
+    $('fieldFxDurationMs').value = '450';
+    $('fieldSfxAttack').value = 'default';
+    $('fieldSfxHit').value = 'default';
+    setEditingMode(null);
+    renderPreview();
+    if (!silent) setNotification('success', 'フォームをクリアしました。');
+  }
+
+  function init() {
+    populateSelect($('fieldMoveType'), [['', '（未設定）']].concat(TYPE_LIST.map((t) => [t, t])), true);
+    populateSelect($('fieldFxColorType'), [['', '（未指定：技タイプと同じ）']].concat(TYPE_LIST.map((t) => [t, t])), true);
+    populateSelect($('fieldLayer1'), LAYER1_OPTIONS, true);
+    populateSelect($('fieldLayer2'), LAYER2_OPTIONS, true);
+    populateSelect($('fieldLayer3'), LAYER3_OPTIONS, true);
+    populateSelect($('fieldSfxAttack'), ATTACK_SFX_OPTIONS, true);
+    populateSelect($('fieldSfxHit'), HIT_SFX_OPTIONS, true);
+
+    reloadBtn.addEventListener('click', loadMoves);
+    lookupBtn.addEventListener('click', handleLookupMeta);
+    testPlayBtn.addEventListener('click', testPlay);
+    formEl.addEventListener('submit', handleFormSubmit);
+    clearBtn.addEventListener('click', () => clearForm(false));
+    searchInput.addEventListener('input', renderCards);
+
+    // フォーム変更でプレビューをリアルタイム更新
+    const previewFields = [
+      'fieldMoveType',
+      'fieldFxColorType',
+      'fieldLayer1',
+      'fieldLayer2',
+      'fieldLayer3',
+      'fieldFxDurationMs',
+    ];
+    for (const id of previewFields) {
+      $(id).addEventListener('change', renderPreview);
+    }
+
+    loadMoves();
+    renderPreview();
   }
 
   document.addEventListener('DOMContentLoaded', init);
@@ -2500,8 +4080,11 @@ input[type="file"] {
 import { Router } from 'express';
 import multer from 'multer';
 import {
+  deleteMove,
   deletePokemon,
+  getAllMoves,
   getAllPokemons,
+  upsertMove,
   upsertPokemon,
 } from '../db/pokemonDb.js';
 import {
@@ -2561,6 +4144,43 @@ router.delete('/pokemons/:id', (req, res) => {
   const deleted = deletePokemon(req.params.id);
   if (!deleted) {
     res.status(404).json({ error: '対象のポケモンが存在しません' });
+    return;
+  }
+  res.status(200).json({ deleted: true, id: req.params.id });
+});
+
+// ---- 技登録コンソール（moves） ----
+
+router.get('/moves', (req, res) => {
+  res.status(200).json(getAllMoves());
+});
+
+router.post('/moves', (req, res) => {
+  const body = req.body || {};
+  const { name, id } = body;
+
+  if (typeof name !== 'string' || name.trim() === '') {
+    res.status(400).json({ error: 'name（技名）は必須です（空文字不可）' });
+    return;
+  }
+
+  try {
+    const saved = upsertMove({
+      ...body,
+      name: name.trim(),
+      id: id != null ? id : null,
+    });
+    res.status(200).json(saved);
+  } catch (err) {
+    console.error('[admin/moves] upsert 失敗:', err);
+    res.status(400).json({ error: '技の登録に失敗しました' });
+  }
+});
+
+router.delete('/moves/:id', (req, res) => {
+  const deleted = deleteMove(req.params.id);
+  if (!deleted) {
+    res.status(404).json({ error: '対象の技が存在しません' });
     return;
   }
   res.status(200).json({ deleted: true, id: req.params.id });
@@ -5035,6 +6655,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   estimatePokemonFromOcrTexts,
+  getAllMoves,
   getAllPokemons,
   getPokemonCount,
   initDb,
@@ -5072,6 +6693,11 @@ app.get('/api/health', (req, res) => {
 // GET /api/pokemons
 app.get('/api/pokemons', (req, res) => {
   res.status(200).json(getAllPokemons());
+});
+
+// GET /api/moves（バトル画面が参照する公開技マスタ一覧）
+app.get('/api/moves', (req, res) => {
+  res.status(200).json(getAllMoves());
 });
 
 // POST /api/recognize-pick
@@ -5134,6 +6760,11 @@ app.use('/api/rooms', roomsRouter);
 // 管理者コンソール GUI
 app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+// 技登録コンソール GUI
+app.get('/admin/moves', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'moves.html'));
 });
 
 app.listen(PORT, () => {
@@ -5642,8 +7273,15 @@ function PokemonCard({
 }) {
   const isAttacker =
     animState.attackerSide === side && animState.attackerIndex === index;
+  // 全体攻撃：targetIndices の対象スロット全員に被弾リアクションを付与
+  const targetList =
+    Array.isArray(animState.targetIndices) && animState.targetIndices.length > 0
+      ? animState.targetIndices
+      : animState.defenderIndex !== null && animState.defenderIndex !== undefined
+        ? [animState.defenderIndex]
+        : [];
   const isDefender =
-    animState.defenderSide === side && animState.defenderIndex === index;
+    animState.defenderSide === side && targetList.includes(index);
   const isPlayerSide = side === "player";
 
   const statusBlock = (
@@ -5832,6 +7470,17 @@ export default function BattleStage({
 /* インライン SVG + CSS @keyframes のみで完結する軽量エフェクト。
    配色はルート要素の CSS 変数（--fx-primary / --fx-secondary / --fx-glow）で注入。
    再生時間はすべて 440ms 以内（effect フェーズ 450ms に収まる）。 */
+/*
+   Step 1 追加：全体攻撃の多点ヒット対応。
+   JSX 側が 3スロット座標マップ（PLAYER_SLOTS / ENEMY_SLOTS）で
+   origin（攻撃起点 1点）・targets（着弾点 最大3点）を生成し、
+   SlashFX / BurstFX / SparkleFX / BeamFX / BlizzardFX が
+   targets 全座標に着弾エフェクトを描画する。
+   各ターゲットは同時描画（animationDelay は追加しない）のため、
+   各アニメーションの「delay 込み総再生時間 440ms 以内」の制約は維持される。
+   AuraFX のみ従来通り origin（1点）に描画。
+   prefers-reduced-motion 用の .fx-ring も targets 各座標に配置される。
+*/
 
 /* ルート：ステージ全体を覆う非操作オーバーレイ */
 .fx-overlay {
@@ -6100,6 +7749,255 @@ export default function BattleStage({
   }
 }
 
+/* ===== ⑥ blizzard（専用: ふぶき）===== */
+/* 相手陣地全体を吹き荒れる猛吹雪。
+   全アニメーションは animation-delay + animation-duration <= 440ms で完走する。 */
+
+/* 冷気フラッシュ幕：対象陣地エリアを覆う半透明の冷気フラッシュ */
+.fx-blizzard-curtain {
+  fill: var(--fx-secondary);
+  opacity: 0;
+  animation: fx-blizzard-curtain-flash 400ms ease-out forwards;
+}
+
+@keyframes fx-blizzard-curtain-flash {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.25;
+  }
+  65% {
+    opacity: 0.15;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 強風ストリーク線：dash が陣地横幅いっぱいに高速で吹き抜ける
+   （pathLength=100 で長さを正規化済み） */
+.fx-blizzard-streak {
+  stroke: var(--fx-primary);
+  stroke-linecap: round;
+  stroke-dasharray: 40 60;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  animation: fx-blizzard-streak-rush 320ms linear forwards;
+}
+
+/* 色バリエーション（配色は CSS 変数のみ） */
+.fx-blizzard-streak-secondary {
+  stroke: var(--fx-secondary);
+}
+
+.fx-blizzard-streak-glow {
+  stroke: var(--fx-glow);
+}
+
+@keyframes fx-blizzard-streak-rush {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 100;
+  }
+  30% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -60;
+  }
+}
+
+/* 氷晶・雪の結晶：回転＋拡大＋風向きへのスライドしながら消える
+   （スライド量は --fx-slip / --fx-drop で JSX 側から注入） */
+.fx-blizzard-crystal {
+  fill: var(--fx-glow);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-blizzard-crystal-drift 280ms ease-out forwards;
+}
+
+.fx-blizzard-crystal-primary {
+  fill: var(--fx-primary);
+}
+
+@keyframes fx-blizzard-crystal-drift {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--fx-slip, 14px), var(--fx-drop, -6px))
+      scale(1.25) rotate(120deg);
+  }
+}
+
+/* ===== ⑦ charge_orb（発生系：光球収束）===== */
+/* 光点：外側から中心へ収束しながらフェードアウト */
+.fx-charge-dot {
+  fill: var(--fx-glow);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-charge-in 220ms ease-out forwards;
+}
+
+@keyframes fx-charge-in {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(1);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--charge-dx, 0), var(--charge-dy, 0)) scale(0.2);
+  }
+}
+
+/* 中央の光球：収束に合わせて膨らんで消える */
+.fx-charge-core {
+  fill: var(--fx-primary);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-charge-core 300ms ease-out forwards;
+}
+
+@keyframes fx-charge-core {
+  0% {
+    opacity: 0;
+    transform: scale(0);
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
+/* ===== ⑨ ground_wave（軌道・全体系：地走り衝撃波）===== */
+/* 足元を水平方向へ広がる楕円リング（2重目：glow 色 + 時間差） */
+.fx-ground-wave {
+  fill: none;
+  stroke: var(--fx-primary);
+  stroke-width: 1.8;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-ground-wave 360ms ease-out forwards;
+}
+
+.fx-ground-wave-b {
+  stroke: var(--fx-glow);
+}
+
+@keyframes fx-ground-wave {
+  0% {
+    opacity: 0;
+    transform: scale(0.2, 0.3);
+  }
+  40% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6, 1);
+  }
+}
+
+/* 地面ライン：水平方向へ伸びてフェード */
+.fx-ground-line {
+  stroke: var(--fx-secondary);
+  stroke-width: 1.2;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-ground-line 380ms ease-out forwards;
+}
+
+@keyframes fx-ground-line {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.1);
+  }
+  40% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+/* ===== ⑩ ice_crystals（着弾系：氷晶散乱）===== */
+/* 雪の結晶：回転しながら下方向へスライドして消える */
+.fx-ice-crystal {
+  fill: var(--fx-glow);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-ice-drift 300ms ease-out forwards;
+}
+
+@keyframes fx-ice-drift {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(3px, 8px) scale(1.1) rotate(90deg);
+  }
+}
+
+/* ===== ⑪ bolt_strike（着弾系：稲妻）===== */
+/* 上方から落ちるジグザグ稲波：チカチカ点滅して消える */
+.fx-bolt-strike {
+  fill: none;
+  stroke: var(--fx-glow);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  opacity: 0;
+  animation: fx-bolt-strike-flash 320ms linear forwards;
+}
+
+@keyframes fx-bolt-strike-flash {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  40% {
+    opacity: 0.2;
+  }
+  55% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 /* ===== アクセシビリティ：動体過敏対策 ===== */
 /* 移動・回転・点滅を抑制し、被弾点のシンプルなフェードリングのみにする */
 @media (prefers-reduced-motion: reduce) {
@@ -6132,6 +8030,10 @@ import "./AttackEffectOverlay.css";
 // 演出状態 animState.phase === 'effect' のときだけ描画し、
 // 技タイプ（18タイプ）×技分類（物理・特殊・変化）に応じた 5 テンプレートを描画する。
 // 外部アセット・アニメーションライブラリ不使用：インライン SVG + CSS @keyframes のみ。
+//
+// Step 2 追加：技名（animState.moveName）を最優先で判定する専用エフェクト基盤。
+// MOVE_EFFECT_MAP に登録された技名は専用テンプレート（現状: ふぶき → blizzard）で
+// 描画し、未登録の技は従来の 5 テンプレート判定へフォールバックする。
 
 // ① 18タイプ配色マップ：moveType（日本語タイプ名）→ { primary, secondary, glow }
 // 未設定・未知のタイプは「ノーマル」へフォールバックする。
@@ -6163,14 +8065,32 @@ function resolveTheme(moveType) {
   return TYPE_THEME_MAP[moveType] || FALLBACK_THEME;
 }
 
+// ②-Step2 技名 → 専用エフェクトテンプレート名のマップ（最優先で判定される）
+const MOVE_EFFECT_MAP = {
+  ふぶき: "blizzard",
+};
+
+// 専用テンプレートのデフォルト配色：animState.moveType 未設定（空文字）または
+// 未知タイプの場合に、専用テンプレート側の配色へフォールバックする。
+// （例: テストポケモン T004「ふぶき」は moveType 未設定 → こおりで描画）
+const TEMPLATE_DEFAULT_TYPE = {
+  blizzard: "こおり",
+};
+
 // ② 動きのテンプレート（5種類）の自動選択ロジック
+//   技名が MOVE_EFFECT_MAP に一致 → 専用テンプレート（最優先）
 //   変化                          → 'aura'
 //   特殊: ほのお/でんき/どく/ゴースト/あく → 'burst'
 //         こおり/エスパー/フェアリー/はがね  → 'sparkle'
 //         その他（みず・くさ・ドラゴン等）  → 'beam'
 //   物理（または未指定）: はがね/こおり/フェアリー → 'sparkle'
 //                        その他（かくとう・ノーマル等） → 'slash'
-function resolveEffectTemplate(moveType, moveCategory) {
+function resolveEffectTemplate(moveType, moveCategory, moveName) {
+  // Step 2: 技名（前後空白トリム）による専用テンプレート判定を最優先
+  if (typeof moveName === "string") {
+    const specialized = MOVE_EFFECT_MAP[moveName.trim()];
+    if (specialized) return specialized;
+  }
   if (moveCategory === "変化") return "aura";
   if (moveCategory === "特殊") {
     if (["ほのお", "でんき", "どく", "ゴースト", "あく"].includes(moveType)) {
@@ -6186,11 +8106,29 @@ function resolveEffectTemplate(moveType, moveCategory) {
   return "slash";
 }
 
-// 攻撃方向のアンカー座標（viewBox 0 0 100 100）
-// 味方攻撃（player → enemy）: 起点 左下 / 被弾点 右上
-// 敵攻撃（enemy → player）: 起点 右上 / 被弾点 左下
-const PLAYER_ORIGIN = { x: 24, y: 74 };
-const ENEMY_ORIGIN = { x: 74, y: 30 };
+// 3スロット基準座標マップ（viewBox 0 0 100 100）
+// レイアウト .battle-row-p1（手前・味方側）/ .battle-row-p2（奥・敵側）の
+// 左・中・右スロット中心に合わせる。
+const PLAYER_SLOTS = [
+  { x: 20, y: 74 },
+  { x: 50, y: 74 },
+  { x: 80, y: 74 },
+];
+const ENEMY_SLOTS = [
+  { x: 24, y: 30 },
+  { x: 50, y: 30 },
+  { x: 76, y: 30 },
+];
+
+// スロット座標ルックアップ（index が 0〜2 の範囲外・非整数 → 中央スロット 1）
+function getSlot(side, index) {
+  const slots = side === "player" ? PLAYER_SLOTS : ENEMY_SLOTS;
+  const i =
+    Number.isInteger(index) && index >= 0 && index < slots.length
+      ? index
+      : 1;
+  return slots[i];
+}
 
 // 爆発・斬撃のドット火花（8個：60°間隔の放射方向、半径約14）
 const BURST_DOTS = [
@@ -6224,134 +8162,154 @@ const STAR_POINTS =
   "0,-5 1.25,-1.25 5,0 1.25,1.25 0,5 -1.25,1.25 -5,0 -1.25,-1.25";
 
 // ---- ① slash（斬撃・打撃系）----
-// 被弾点中心に斜め交差する 2 本の光線 + 衝撃リング + 6 個のドット火花
-function SlashFX({ target }) {
+// 各被弾点（targets 全座標）中心に斜め交差する 2 本の光線 + 衝撃リング
+// + 6 個のドット火花。多点は同時描画で全体攻撃のヒット感を出す。
+function SlashFX({ targets }) {
   return (
     <g>
-      <line
-        className="fx-slash"
-        x1={target.x - 16}
-        y1={target.y + 16}
-        x2={target.x + 16}
-        y2={target.y - 16}
-      />
-      <line
-        className="fx-slash fx-slash-b"
-        x1={target.x - 16}
-        y1={target.y - 16}
-        x2={target.x + 16}
-        y2={target.y + 16}
-      />
-      <circle className="fx-ring" cx={target.x} cy={target.y} r={7} />
-      {BURST_DOTS.slice(0, 6).map((d, i) => (
-        <circle
-          key={i}
-          className="fx-dot"
-          cx={target.x}
-          cy={target.y}
-          r={1.6}
-          style={{
-            "--fx-dx": `${d.dx}px`,
-            "--fx-dy": `${d.dy}px`,
-            animationDelay: `${i * 30}ms`,
-          }}
-        />
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          <line
+            className="fx-slash"
+            x1={target.x - 16}
+            y1={target.y + 16}
+            x2={target.x + 16}
+            y2={target.y - 16}
+          />
+          <line
+            className="fx-slash fx-slash-b"
+            x1={target.x - 16}
+            y1={target.y - 16}
+            x2={target.x + 16}
+            y2={target.y + 16}
+          />
+          <circle className="fx-ring" cx={target.x} cy={target.y} r={7} />
+          {BURST_DOTS.slice(0, 6).map((d, i) => (
+            <circle
+              key={i}
+              className="fx-dot"
+              cx={target.x}
+              cy={target.y}
+              r={1.6}
+              style={{
+                "--fx-dx": `${d.dx}px`,
+                "--fx-dy": `${d.dy}px`,
+                animationDelay: `${i * 30}ms`,
+              }}
+            />
+          ))}
+        </g>
       ))}
     </g>
   );
 }
 
 // ---- ② beam（飛翔・ビーム系）----
-// 起点 → 被弾点への太めのエネルギー線（外枠 primary + 芯 glow、dashoffset で伸びて消える）
-// + 被弾点での着弾フラッシュリング
-function BeamFX({ origin, target }) {
+// 起点（1点）→ 各被弾点（targets 最大3点）への太めのエネルギー線
+// （外枠 primary + 芯 glow、dashoffset で伸びて消える）+ 着弾フラッシュリング
+function BeamFX({ origin, targets }) {
   return (
     <g>
-      <line
-        className="fx-beam-outer"
-        x1={origin.x}
-        y1={origin.y}
-        x2={target.x}
-        y2={target.y}
-        pathLength={100}
-      />
-      <line
-        className="fx-beam-core"
-        x1={origin.x}
-        y1={origin.y}
-        x2={target.x}
-        y2={target.y}
-        pathLength={100}
-      />
-      <circle className="fx-ring" cx={target.x} cy={target.y} r={6} />
-      <circle
-        className="fx-ring fx-ring-b"
-        cx={target.x}
-        cy={target.y}
-        r={6}
-      />
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          <line
+            className="fx-beam-outer"
+            x1={origin.x}
+            y1={origin.y}
+            x2={target.x}
+            y2={target.y}
+            pathLength={100}
+          />
+          <line
+            className="fx-beam-core"
+            x1={origin.x}
+            y1={origin.y}
+            x2={target.x}
+            y2={target.y}
+            pathLength={100}
+          />
+          <circle className="fx-ring" cx={target.x} cy={target.y} r={6} />
+          <circle
+            className="fx-ring fx-ring-b"
+            cx={target.x}
+            cy={target.y}
+            r={6}
+          />
+        </g>
+      ))}
     </g>
   );
 }
 
 // ---- ③ burst（爆発・波動系）----
-// 被弾点中心から放射状に広がる二重の衝撃波リング + 8 個のドットパーティクル
-// （でんき の場合はジグザグ稲波パスを叠加する）
-function BurstFX({ target, showBolt }) {
+// 各被弾点（targets 全座標）中心から放射状に広がる二重の衝撃波リング
+// + 8 個のドットパーティクル（でんき の場合はジグザグ稲波パスを叠加する）
+function BurstFX({ targets, showBolt }) {
   return (
     <g>
-      <circle className="fx-ring" cx={target.x} cy={target.y} r={7} />
-      <circle className="fx-ring fx-ring-b" cx={target.x} cy={target.y} r={7} />
-      {BURST_DOTS.map((d, i) => (
-        <circle
-          key={i}
-          className="fx-dot"
-          cx={target.x}
-          cy={target.y}
-          r={1.7}
-          style={{
-            "--fx-dx": `${d.dx}px`,
-            "--fx-dy": `${d.dy}px`,
-            animationDelay: `${i * 20}ms`,
-          }}
-        />
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          <circle className="fx-ring" cx={target.x} cy={target.y} r={7} />
+          <circle className="fx-ring fx-ring-b" cx={target.x} cy={target.y} r={7} />
+          {BURST_DOTS.map((d, i) => (
+            <circle
+              key={i}
+              className="fx-dot"
+              cx={target.x}
+              cy={target.y}
+              r={1.7}
+              style={{
+                "--fx-dx": `${d.dx}px`,
+                "--fx-dy": `${d.dy}px`,
+                animationDelay: `${i * 20}ms`,
+              }}
+            />
+          ))}
+          {showBolt && (
+            <polyline
+              className="fx-bolt"
+              points={`${target.x - 14},${target.y + 2} ${target.x - 6},${
+                target.y - 5
+              } ${target.x + 1},${target.y + 3} ${target.x + 8},${
+                target.y - 5
+              } ${target.x + 15},${target.y + 1}`}
+            />
+          )}
+        </g>
       ))}
-      {showBolt && (
-        <polyline
-          className="fx-bolt"
-          points={`${target.x - 14},${target.y + 2} ${target.x - 6},${
-            target.y - 5
-          } ${target.x + 1},${target.y + 3} ${target.x + 8},${
-            target.y - 5
-          } ${target.x + 15},${target.y + 1}`}
-        />
-      )}
     </g>
   );
 }
 
 // ---- ④ sparkle（金属・光沢系）----
-// 被弾点周囲に 4 個の十字星（4芒星）が時間差でキラッと拡大・回転・発光
-// + 中央の鋭い斜めフラッシュ
-function SparkleFX({ target }) {
+// 各被弾点（targets 全座標）周囲に 4 個の十字星（4芒星）が時間差で
+// キラッと拡大・回転・発光 + 中央の鋭い斜めフラッシュ
+function SparkleFX({ targets }) {
   return (
     <g>
-      {SPARKLE_OFFSETS.map((o, i) => (
-        <g key={i} transform={`translate(${target.x + o.x} ${target.y + o.y})`}>
-          <polygon
-            className="fx-sparkle"
-            points={STAR_POINTS}
-            style={{ animationDelay: `${i * 60}ms` }}
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          {SPARKLE_OFFSETS.map((o, i) => (
+            <g
+              key={i}
+              transform={`translate(${target.x + o.x} ${target.y + o.y})`}
+            >
+              <polygon
+                className="fx-sparkle"
+                points={STAR_POINTS}
+                style={{ animationDelay: `${i * 60}ms` }}
+              />
+            </g>
+          ))}
+          <line
+            className="fx-spark-flash"
+            x1={target.x - 12}
+            y1={target.y + 12}
+            x2={target.x + 12}
+            y2={target.y - 12}
           />
         </g>
       ))}
-      <line
-        className="fx-spark-flash"
-        x1={target.x - 12}
-        y1={target.y + 12}
-        x2={target.x + 12}
-        y2={target.y - 12}
-      />
     </g>
   );
 }
@@ -6398,27 +8356,351 @@ function AuraFX({ origin }) {
   );
 }
 
-// 攻撃エフェクトオーバーレイ（Step UI-3）
+// ---- ⑥ blizzard（専用: ふぶき）----
+// 相手陣地全体を吹き荒れる猛吹雪：
+// 冷気フラッシュ幕 + 強風ストリーク線 + 氷晶 + 被弾リング。
+// isPlayerAttack: 味方攻撃 → 上半分（相手陣地）を 左→右 へ吹き抜ける
+//                  敵攻撃   → 下半分（味方陣地）を 右→左 へ吹き抜ける
+// 風向き方向ベクトル（ストリーク・氷晶のスライド方向）
+const BLIZZARD_DIR = {
+  player: { dirX: 1, drop: -6 }, // 左下→右上
+  enemy: { dirX: -1, drop: 6 }, // 右上→左下
+};
+
+// 強風ストリーク線（6本）：y = 陣地上端からのオフセット、slope = 横幅100に対する落差
+const BLIZZARD_STREAKS = [
+  { y: 2, slope: 6, width: 1.8, delay: 0, color: "primary" },
+  { y: 12, slope: 4, width: 2.4, delay: 40, color: "glow" },
+  { y: 20, slope: 8, width: 1.4, delay: 20, color: "primary" },
+  { y: 26, slope: 5, width: 2.0, delay: 70, color: "secondary" },
+  { y: 8, slope: 10, width: 1.2, delay: 30, color: "glow" },
+  { y: 16, slope: 7, width: 1.6, delay: 90, color: "primary" },
+];
+
+// 氷晶・雪の結晶（7個）：相手陣地の左(x≈18)・中(x≈50)・右(x≈82)に散らす
+const BLIZZARD_CRYSTALS = [
+  { x: 18, y: 6, scale: 0.9, delay: 0, color: "glow" },
+  { x: 38, y: 20, scale: 1.2, delay: 60, color: "primary" },
+  { x: 50, y: 4, scale: 1.0, delay: 30, color: "glow" },
+  { x: 62, y: 24, scale: 0.8, delay: 90, color: "primary" },
+  { x: 82, y: 8, scale: 1.1, delay: 50, color: "glow" },
+  { x: 30, y: 28, scale: 0.7, delay: 110, color: "primary" },
+  { x: 70, y: 16, scale: 0.9, delay: 130, color: "glow" },
+];
+
+// 6方向クロスの雪の結晶 polygon（中心原点、外径 4・内径 1、12頂点）
+const SNOW_POINTS =
+  "4,0 0.9,0.5 2,3.5 0,1 -2,3.5 -0.9,0.5 -4,0 -0.9,-0.5 -2,-3.5 0,-1 2,-3.5 0.9,-0.5";
+
+function BlizzardFX({ isPlayerAttack, targets }) {
+  // 吹き荒れる対象エリア：味方攻撃 → 相手陣地（上半分 y=14〜48）、敵攻撃 → 味方陣地（下半分 y=54〜88）
+  const area = isPlayerAttack ? { top: 14, height: 34 } : { top: 54, height: 34 };
+  const dir = isPlayerAttack ? BLIZZARD_DIR.player : BLIZZARD_DIR.enemy;
+  const xStart = dir.dirX > 0 ? 0 : 100; // 吹雪の出発端
+  const xEnd = dir.dirX > 0 ? 100 : 0; // 吹雪の到達端
+  const slip = 14 * dir.dirX; // 氷晶のスライド量（px = ユーザー単位）
+
+  return (
+    <g>
+      {/* 1. 冷気フラッシュ幕：対象陣地エリア全体を覆う半透明の幕 */}
+      <rect
+        className="fx-blizzard-curtain"
+        x={0}
+        y={area.top}
+        width={100}
+        height={area.height}
+      />
+      {/* 2. 強風ストリーク線：陣地横幅いっぱいに斜めに高速で吹き抜ける */}
+      {BLIZZARD_STREAKS.map((s, i) => (
+        <line
+          key={i}
+          className={`fx-blizzard-streak fx-blizzard-streak-${s.color}`}
+          x1={xStart}
+          y1={area.top + s.y}
+          x2={xEnd}
+          y2={area.top + s.y + s.slope}
+          pathLength={100}
+          style={{
+            strokeWidth: s.width,
+            animationDelay: `${s.delay}ms`,
+          }}
+        />
+      ))}
+      {/* 3. 氷晶・雪の結晶：回転＋拡大＋風向きへスライドしながら消える */}
+      {BLIZZARD_CRYSTALS.map((c, i) => (
+        <g key={i} transform={`translate(${c.x} ${area.top + c.y}) scale(${c.scale})`}>
+          <polygon
+            className={`fx-blizzard-crystal fx-blizzard-crystal-${c.color}`}
+            points={SNOW_POINTS}
+            style={{
+              "--fx-slip": `${slip}px`,
+              "--fx-drop": `${dir.drop}px`,
+              animationDelay: `${c.delay}ms`,
+            }}
+          />
+        </g>
+      ))}
+      {/* 4. 被弾リング：各ターゲットスロット（targets）に配置。
+          prefers-reduced-motion 環境下での代替フェード表示にも使用 */}
+      {targets.map((target, ti) => (
+        <circle key={ti} className="fx-ring" cx={target.x} cy={target.y} r={7} />
+      ))}
+    </g>
+  );
+}
+
+// ---- ⑦〜⑪ Step 3: レイヤー単位のパーツ（3レイヤー・最大3枚重ね）----
+// レイヤーIDごとに描画できるパーツをパーツマップ（renderLayerPart）で共通化。
+// 既存テンプレート（slash / beam / burst / sparkle / aura / blizzard）の
+// 描画関数を再利用し、新パーツを足す構成にする。
+
+// ---- ⑦ charge_orb（発生系：光球収束）----
+// 攻撃起点を中心に 4 個の光点が収束しながら中央の光球が膨らんで消える
+function ChargeOrbFX({ origin }) {
+  const dots = [
+    { dx: -14, dy: 0, delay: 0 },
+    { dx: 14, dy: 0, delay: 0 },
+    { dx: 0, dy: -14, delay: 40 },
+    { dx: 0, dy: 14, delay: 40 },
+  ];
+  return (
+    <g>
+      {dots.map((d, i) => (
+        <circle
+          key={i}
+          className="fx-charge-dot"
+          cx={origin.x + d.dx}
+          cy={origin.y + d.dy}
+          r={1.8}
+          style={{
+            "--charge-dx": `${-d.dx}px`,
+            "--charge-dy": `${-d.dy}px`,
+            animationDelay: `${d.delay}ms`,
+          }}
+        />
+      ))}
+      <circle className="fx-charge-core" cx={origin.x} cy={origin.y} r={4} />
+    </g>
+  );
+}
+
+// ---- ⑧ wind_storm（軌道・全体系：吹雪・疾風ストリーク）----
+// 被弾側の陣地エリアを高速ストリーク線が横切るとともに
+// 半透明の疾風フラッシュ幕が全体を覆う。blizzard と同構造の汎用版。
+function WindStormFX({ isPlayerAttack, targets }) {
+  const area = isPlayerAttack ? { top: 14, height: 34 } : { top: 54, height: 34 };
+  const dir = isPlayerAttack ? BLIZZARD_DIR.player : BLIZZARD_DIR.enemy;
+  const xStart = dir.dirX > 0 ? 0 : 100;
+  const xEnd = dir.dirX > 0 ? 100 : 0;
+  const streaks = [
+    { y: 2, slope: 6, width: 1.8, delay: 0, color: "primary" },
+    { y: 12, slope: 4, width: 2.2, delay: 40, color: "glow" },
+    { y: 20, slope: 8, width: 1.5, delay: 20, color: "primary" },
+    { y: 8, slope: 10, width: 1.2, delay: 60, color: "glow" },
+    { y: 26, slope: 5, width: 1.8, delay: 90, color: "secondary" },
+  ];
+  return (
+    <g>
+      <rect
+        className="fx-blizzard-curtain"
+        x={0}
+        y={area.top}
+        width={100}
+        height={area.height}
+      />
+      {streaks.map((s, i) => (
+        <line
+          key={i}
+          className={`fx-blizzard-streak fx-blizzard-streak-${s.color}`}
+          x1={xStart}
+          y1={area.top + s.y}
+          x2={xEnd}
+          y2={area.top + s.y + s.slope}
+          pathLength={100}
+          style={{
+            strokeWidth: s.width,
+            animationDelay: `${s.delay}ms`,
+          }}
+        />
+      ))}
+      {targets.map((target, ti) => (
+        <circle key={ti} className="fx-ring" cx={target.x} cy={target.y} r={6} />
+      ))}
+    </g>
+  );
+}
+
+// ---- ⑨ ground_wave（軌道・全体系：地走り衝撃波）----
+// 各被弾点の足元を水平方向へ地走りする楕円衝撃波 2 重 + 地面ライン
+function GroundWaveFX({ targets }) {
+  return (
+    <g>
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          <ellipse className="fx-ground-wave" cx={target.x} cy={target.y + 4} rx={14} ry={4} />
+          <ellipse
+            className="fx-ground-wave fx-ground-wave-b"
+            cx={target.x}
+            cy={target.y + 4}
+            rx={10}
+            ry={3}
+            style={{ animationDelay: "60ms" }}
+          />
+          <line
+            className="fx-ground-line"
+            x1={target.x - 20}
+            y1={target.y + 9}
+            x2={target.x + 20}
+            y2={target.y + 9}
+          />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+// ---- ⑩ ice_crystals（着弾系：氷晶散乱）----
+// 各被弾点の周囲に雪の結晶が散乱し、回転しながら下がって消える
+function IceCrystalsFX({ targets }) {
+  const offsets = [
+    { x: -10, y: -8, scale: 1.0, delay: 0 },
+    { x: 10, y: -6, scale: 0.8, delay: 50 },
+    { x: -7, y: 8, scale: 0.9, delay: 20 },
+    { x: 8, y: 7, scale: 0.7, delay: 70 },
+    { x: 0, y: -11, scale: 0.6, delay: 40 },
+  ];
+  return (
+    <g>
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          {offsets.map((o, i) => (
+            <g
+              key={i}
+              transform={`translate(${target.x + o.x} ${target.y + o.y}) scale(${o.scale})`}
+            >
+              <polygon
+                className="fx-ice-crystal"
+                points={SNOW_POINTS}
+                style={{ animationDelay: `${o.delay}ms` }}
+              />
+            </g>
+          ))}
+          <circle className="fx-ring" cx={target.x} cy={target.y} r={6} />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+// ---- ⑪ bolt_strike（着弾系：稲妻）----
+// 各被弾点の上方からジグザグの稲波が落ちる + 着弾リング
+function BoltStrikeFX({ targets }) {
+  return (
+    <g>
+      {targets.map((target, ti) => (
+        <g key={ti}>
+          <polyline
+            className="fx-bolt-strike"
+            points={`${target.x + 6},${target.y - 24} ${target.x - 4},${
+              target.y - 14
+            } ${target.x + 3},${target.y - 6} ${target.x - 2},${target.y}`}
+          />
+          <circle className="fx-ring" cx={target.x} cy={target.y} r={5} />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+// レイヤーパーツID → 描画関数のマップ（最大3レイヤー: [発生層, 軌道・全体層, 着弾層]）
+// 発生系   : aura_rise / charge_orb
+// 軌道・全体系 : beam_ray / wind_storm / ground_wave
+// 着弾系   : slash_cross / burst_ring / sparkle_star / ice_crystals / bolt_strike
+function renderLayerPart(partId, { origin, targets, isPlayerAttack }) {
+  switch (partId) {
+    case "aura_rise":
+      return <AuraFX origin={origin} />;
+    case "charge_orb":
+      return <ChargeOrbFX origin={origin} />;
+    case "beam_ray":
+      return <BeamFX origin={origin} targets={targets} />;
+    case "wind_storm":
+      return <WindStormFX isPlayerAttack={isPlayerAttack} targets={targets} />;
+    case "ground_wave":
+      return <GroundWaveFX targets={targets} />;
+    case "slash_cross":
+      return <SlashFX targets={targets} />;
+    case "burst_ring":
+      return <BurstFX targets={targets} showBolt={false} />;
+    case "sparkle_star":
+      return <SparkleFX targets={targets} />;
+    case "ice_crystals":
+      return <IceCrystalsFX targets={targets} />;
+    case "bolt_strike":
+      return <BoltStrikeFX targets={targets} />;
+    default:
+      return null;
+  }
+}
+
+// 攻撃エフェクトオーバーレイ（Step UI-3 + Step 3 レイヤー基盤）
 // Props: { animState }
 // - phase !== 'effect' のときは null を返す（DOM に残さず、次の攻撃時に
 //   CSS アニメーションを確実に再発火させるため）。
 // - 配色はルート要素の CSS 変数（--fx-primary / --fx-secondary / --fx-glow）
 //   で全テンプレートに注入される。
+// - Step 2: 技名（animState.moveName）が MOVE_EFFECT_MAP に一致すると
+//   専用テンプレート（blizzard）で描画する。
+// - Step 3: animState.fxLayers（空でない配列）が渡された場合は、
+//   指定されたパーツIDを順番に重ねて <g> 描画（最大3レイヤー）。
+//   animState.fxColorType が指定されていれば配色テーマ解決で moveType より優先。
+//   fxLayers が未指定または空の場合は、従来の MOVE_EFFECT_MAP →
+//   moveType × moveCategory の自動判定へ完全フォールバック。
 export default function AttackEffectOverlay({ animState }) {
   if (animState?.phase !== "effect") return null;
 
   const isPlayerAttack = animState.attackerSide === "player";
-  const theme = resolveTheme(animState.moveType);
-  const template = resolveEffectTemplate(
-    animState.moveType,
-    animState.moveCategory,
-  );
-  const showBolt =
-    template === "burst" && animState.moveType === "でんき";
 
-  // 攻撃方向に応じた起点・被弾点
-  const origin = isPlayerAttack ? PLAYER_ORIGIN : ENEMY_ORIGIN;
-  const target = isPlayerAttack ? ENEMY_ORIGIN : PLAYER_ORIGIN;
+  // Step 3: レイヤーID配列（空要素・無効値を除外、最大3要素）
+  const fxLayers = Array.isArray(animState.fxLayers)
+    ? animState.fxLayers
+        .filter((l) => typeof l === "string" && l.trim() !== "")
+        .slice(0, 3)
+    : [];
+  const isLayerMode = fxLayers.length > 0;
+
+  // テンプレート：レイヤーモードは "layers"、
+  // それ以外は従来の 技名 → moveType × moveCategory 自動判定。
+  const template = isLayerMode
+    ? "layers"
+    : resolveEffectTemplate(
+        animState.moveType,
+        animState.moveCategory,
+        animState.moveName,
+      );
+
+  // 配色：fxColorType > moveType（Step 3）。
+  // 両方未設定（空文字）または未知タイプのときは、
+  // 専用テンプレートのデフォルト配色（blizzard → こおり）または
+  // ノーマル配色へフォールバック。
+  const themeType = animState.fxColorType || animState.moveType;
+  const theme =
+    (themeType && TYPE_THEME_MAP[themeType]) ||
+    resolveTheme(TEMPLATE_DEFAULT_TYPE[template] ?? themeType);
+  // でんきのジグザグ稲波は従来テンプレート（burst）時のみ追加。
+  // レイヤーモードでは bolt_strike パーツで別途制御する。
+  const showBolt =
+    !isLayerMode && template === "burst" && animState.moveType === "でんき";
+
+  // 攻撃起点：攻撃者のスロット座標（index 範囲外・非整数 → 中央スロット 1）
+  const origin = getSlot(animState.attackerSide, animState.attackerIndex);
+  // 着弾座標リスト：targetIndices（空の場合は [defenderIndex ?? 1]）の
+  // 各インデックスを防御側のスロット座標へ変換
+  const targetList =
+    Array.isArray(animState.targetIndices) && animState.targetIndices.length > 0
+      ? animState.targetIndices
+      : [animState.defenderIndex ?? 1];
+  const targets = targetList.map((i) => getSlot(animState.defenderSide, i));
 
   return (
     <div
@@ -6432,11 +8714,26 @@ export default function AttackEffectOverlay({ animState }) {
       aria-hidden="true"
     >
       <svg className="fx-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-        {template === "slash" && <SlashFX target={target} />}
-        {template === "beam" && <BeamFX origin={origin} target={target} />}
-        {template === "burst" && <BurstFX target={target} showBolt={showBolt} />}
-        {template === "sparkle" && <SparkleFX target={target} />}
-        {template === "aura" && <AuraFX origin={origin} />}
+        {isLayerMode
+          ? fxLayers.map((partId, i) => (
+              <g key={`${partId}-${i}`}>
+                {renderLayerPart(partId, { origin, targets, isPlayerAttack })}
+              </g>
+            ))
+          : (
+            <>
+              {template === "slash" && <SlashFX targets={targets} />}
+              {template === "beam" && <BeamFX origin={origin} targets={targets} />}
+              {template === "burst" && (
+                <BurstFX targets={targets} showBolt={showBolt} />
+              )}
+              {template === "sparkle" && <SparkleFX targets={targets} />}
+              {template === "aura" && <AuraFX origin={origin} />}
+              {template === "blizzard" && (
+                <BlizzardFX isPlayerAttack={isPlayerAttack} targets={targets} />
+              )}
+            </>
+          )}
       </svg>
     </div>
   );
@@ -7344,6 +9641,7 @@ import {
   updateFatigue,
 } from "../utils/battleLogic.js";
 import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
@@ -7415,6 +9713,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     };
   }, []);
 
+  // Step 3: 技マスタ（演出レシピ）の取得・キャッシュ（オフライン時は静かに無視）
+  useEffect(() => {
+    loadMoveMaster();
+  }, []);
+
   const waitStep = (ms, seqId) =>
     new Promise((resolve) => {
       window.setTimeout(() => {
@@ -7461,11 +9764,19 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       attacker,
       defenderField,
     );
+    // 攻撃前の生存ポケモンのインデックス配列（全体攻撃の対象スロット）
+    const targetIndices = defenderField
+      .map((p, i) => (p.isFainted ? null : i))
+      .filter((i) => i !== null);
+    // Step 3: 技マスタ（/api/moves）から技名の演出レシピを解決。
+    // 未登録・オフライン（null）の場合は従来どおり自動エフェクト・SE で再生する。
+    const recipe = getMoveRecipe(attacker.moveName);
     const baseAnim = {
       attackerSide,
       defenderSide,
       attackerIndex,
       defenderIndex,
+      targetIndices,
       moveName: attacker.moveName || "",
       moveType: attacker.moveType || "",
       moveCategory: attacker.moveCategory || "",
@@ -7474,6 +9785,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       damage: totalDamage,
       gimmickType: attacker.gimmickType || "",
       attackerName: attacker.name || "",
+      fxColorType: recipe ? recipe.fxColorType : "",
+      fxLayers: recipe ? recipe.fxLayers : [],
+      fxDurationMs: recipe ? recipe.fxDurationMs : 450,
+      sfxAttackId: recipe ? recipe.sfxAttackId : "",
+      sfxHitId: recipe ? recipe.sfxHitId : "",
     };
     const faintedNames = nextField.filter((p) => p.isFainted).map((p) => p.name);
     const completed = await playAttackSequence({
@@ -9273,6 +11589,7 @@ import { playAttackSequence } from "../utils/battleAnimation.js";
 import { playBgm, stopBgm } from "../utils/battleBgm.js";
 import { INITIAL_ANIM_STATE } from "../utils/battleLogic.js";
 import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import {
   fetchRoomState,
   requestRematch,
@@ -9340,6 +11657,11 @@ export default function OnlineBattleScreen({
     };
   }, []);
 
+  // Step 3: 技マスタ（演出レシピ）の取得・キャッシュ（オフライン時は静かに無視）
+  useEffect(() => {
+    loadMoveMaster();
+  }, []);
+
   const waitStep = (ms, seqId) =>
     new Promise((resolve) => {
       window.setTimeout(() => {
@@ -9374,11 +11696,25 @@ export default function OnlineBattleScreen({
       for (const atk of turnResult.attacks) {
         const attackerSide = toVisualSide(atk.attackerPlayer);
         const defenderSide = toVisualSide(atk.defenderPlayer);
+        // perTargetDamages からダメージを受けた（dmg > 0）インデックスを抽出。
+        // 未定義・空の場合は [defenderIndex] にフォールバックする。
+        const targetIndices =
+          Array.isArray(atk.perTargetDamages) && atk.perTargetDamages.length > 0
+            ? atk.perTargetDamages
+                .map((d, i) => (d > 0 ? i : null))
+                .filter((i) => i !== null)
+            : [atk.defenderIndex];
+        // Step 3: 技マスタ（/api/moves）から技名の演出レシピを解決。
+        // 未登録・オフライン（null）の場合は従来どおり自動エフェクト・SE で再生する。
+        // P1/P2 双方の画面で同じ技名 → 同じレシピが解決され、
+        // 同一エフェクト・SE が再生される。
+        const recipe = getMoveRecipe(atk.moveName);
         const baseAnim = {
           attackerSide,
           defenderSide,
           attackerIndex: atk.attackerIndex,
           defenderIndex: atk.defenderIndex,
+          targetIndices,
           moveName: atk.moveName,
           moveType: atk.moveType,
           moveCategory: atk.moveCategory,
@@ -9387,6 +11723,11 @@ export default function OnlineBattleScreen({
           attackerName: atk.attackerName,
           effectiveness: atk.effectiveness,
           damage: atk.totalDamage,
+          fxColorType: recipe ? recipe.fxColorType : "",
+          fxLayers: recipe ? recipe.fxLayers : [],
+          fxDurationMs: recipe ? recipe.fxDurationMs : 450,
+          sfxAttackId: recipe ? recipe.sfxAttackId : "",
+          sfxHitId: recipe ? recipe.sfxHitId : "",
         };
         const faintedNames =
           atk.newlyFaintedIndices?.length > 0
@@ -11307,11 +13648,11 @@ export async function playAttackSequence({
   if (!(await waitStep(220))) return false;
 
   setAnimState({ ...baseAnim, phase: "effect" });
-  playAttackSfx(baseAnim.moveCategory);
-  if (!(await waitStep(450))) return false;
+  playAttackSfx(baseAnim.moveCategory, baseAnim.sfxAttackId);
+  if (!(await waitStep(baseAnim.fxDurationMs || 450))) return false;
 
   setAnimState({ ...baseAnim, phase: "hit" });
-  playHitSfx(baseAnim.effectiveness);
+  playHitSfx(baseAnim.effectiveness, baseAnim.sfxHitId);
   if (!(await waitStep(350))) return false;
 
   setAnimState({ ...baseAnim, phase: "hp_drop" });
@@ -11565,6 +13906,7 @@ export const INITIAL_ANIM_STATE = {
   defenderSide: null,
   attackerIndex: null,
   defenderIndex: null,
+  targetIndices: [],
   moveName: "",
   moveType: "",
   moveCategory: "",
@@ -11573,6 +13915,12 @@ export const INITIAL_ANIM_STATE = {
   damage: 0,
   gimmickType: "",
   attackerName: "",
+  // Step 3: 技登録コンソールの演出レシピ（/api/moves から解決）
+  fxColorType: "",
+  fxLayers: [],
+  fxDurationMs: 450,
+  sfxAttackId: "",
+  sfxHitId: "",
 };
 
 // props を受けて先発3体の配列に正規化（未定義・空配列はフォールバック）
@@ -11690,13 +14038,13 @@ export function judgeBattleResult(
     winner = "P1";
     reason =
       p2Alive === 0
-        ? "あいてを ぜんめつさせて しょうり！"
+        ? `${p1Ko}たい ぜんめつで しょうり！`
         : "たおした かずで しょうり！";
   } else if (p2Ko > p1Ko) {
     winner = "P2";
     reason =
       p1Alive === 0
-        ? "あいてを ぜんめつさせて しょうり！"
+        ? `${p2Ko}たい ぜんめつで しょうり！`
         : "たおした かずで しょうり！";
   } else if (p1RemainingHp > p2RemainingHp) {
     winner = "P1";
@@ -11878,12 +14226,68 @@ export function playCutInSfx() {
   });
 }
 
-// 2) playAttackSfx(moveCategory)（攻撃発動・effect フェーズ開始時）
-// 特殊：矩形波の周波数スイープ（880→320Hz、180ms）ビーム・波動感
-// 物理（その他）：短いホワイトノイズ＋低め矩形波（260→110Hz、140ms）打撃・斬撃感
-// 変化：三角波の上昇音（440→660→880Hz、220ms）
-export function playAttackSfx(moveCategory) {
+// 2) playAttackSfx(moveCategory, sfxAttackId)（攻撃発動・effect フェーズ開始時）
+// 技登録コンソール（Step 3）の SE プリセットID が指定されていれば優先再生し、
+// 未指定（空文字・"default"）なら従来の分類自動ロジックにフォールバックする。
+//
+// プリセット辞書（sfxAttackId）：
+//   default      分類自動（特殊：矩形波スイープ 880→320Hz / 物理：ノイズ+矩形波 260→110Hz / 変化：三角波上昇）
+//   slash_sharp  鋭い斬撃（高域矩形波の急降下 + 短ノイズ）
+//   beam_laser   高音スイープ（矩形波 300→2400Hz の上昇ビーム）
+//   blizzard_wind ホワイトノイズ吹雪（低域フィルタの長いノイズ風切り音）
+//   fire_roar    低域ノイズ＋下降波（低域フィルタノイズ + 三角波 220→60Hz）
+//   thunder_zap  高速矩形波アルペジオ（660/990/1320/1760/1980Hz の速い連打）
+//   aura_chime   上昇和音（三角波 C5/E5/G5/C6 の弦進行）
+export function playAttackSfx(moveCategory, sfxAttackId = "") {
   withCtx((ctx) => {
+    const preset =
+      typeof sfxAttackId === "string" ? sfxAttackId.trim() : "";
+    if (preset !== "" && preset !== "default") {
+      switch (preset) {
+        case "slash_sharp": {
+          // 鋭い斬撃：高域矩形波の一閃 + 短ノイズ
+          playTone(ctx, { type: "square", from: 1400, to: 200, start: 0, duration: 0.08, gain: 1 });
+          playNoise(ctx, { start: 0, duration: 0.06, gain: 0.4, lowpass: 4000 });
+          return;
+        }
+        case "beam_laser": {
+          // 高音スイープ：矩形波の上昇ビーム
+          playTone(ctx, { type: "square", from: 300, to: 2400, start: 0, duration: 0.4, gain: 0.9 });
+          return;
+        }
+        case "blizzard_wind": {
+          // ホワイトノイズ吹雪：長い低域フィルタノイズ風切り音
+          playNoise(ctx, { start: 0, duration: 0.7, gain: 0.7, lowpass: 2200 });
+          playTone(ctx, { type: "triangle", from: 330, to: 220, start: 0.1, duration: 0.5, gain: 0.3 });
+          return;
+        }
+        case "fire_roar": {
+          // 低域ノイズ＋下降波：低域ノイズの唸り + 低域三角波の下降
+          playNoise(ctx, { start: 0, duration: 0.5, gain: 0.8, lowpass: 400 });
+          playTone(ctx, { type: "triangle", from: 220, to: 60, start: 0, duration: 0.5, gain: 0.9 });
+          return;
+        }
+        case "thunder_zap": {
+          // 高速矩形波アルペジオ：速い高音の連打 + ノイズフラッシュ
+          const notes = [660, 990, 1320, 1760, 1980];
+          notes.forEach((freq, i) => {
+            playTone(ctx, { type: "square", from: freq, to: freq, start: i * 0.045, duration: 0.05, gain: 0.8 });
+          });
+          playNoise(ctx, { start: 0, duration: 0.1, gain: 0.4, lowpass: 3000 });
+          return;
+        }
+        case "aura_chime": {
+          // 上昇和音：三角波の C5→E5→G5→C6 弦進行
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((freq, i) => {
+            playTone(ctx, { type: "triangle", from: freq, to: freq, start: i * 0.06, duration: 0.28, gain: 0.8 });
+          });
+          return;
+        }
+        default:
+          break;
+      }
+    }
     if (moveCategory === "特殊") {
       playTone(ctx, {
         type: "square",
@@ -11925,12 +14329,44 @@ export function playAttackSfx(moveCategory) {
   });
 }
 
-// 3) playHitSfx(effectiveness)（被弾・hit フェーズ開始時）
-// こうかばつぐん（>1）：強めのノイズ＋矩形波の鋭い2連ヒット音（260ms）
-// 通常（===1）：短いノイズ＋中音矩形波の「バシッ！」音（140ms）
-// いまひとつ（<1）：鈍く低い三角波（180→120Hz、130ms）
-export function playHitSfx(effectiveness) {
+// 3) playHitSfx(effectiveness, sfxHitId)（被弾・hit フェーズ開始時）
+// 技登録コンソール（Step 3）の SE プリセットID が指定されていれば優先再生し、
+// 未指定（空文字・"default"）なら従来の相性自動ロジックにフォールバックする。
+//
+// プリセット辞書（sfxHitId）：
+//   default       相性自動（こうかばつぐん：強ノイズ+2連ヒット / 通常：「バシッ！」/ いまひとつ：低域三角波）
+//   impact_heavy  重打撃（低域矩形波 120→40Hz + 低域ノイズ）
+//   ice_shatter   高音ノイズ＋結晶音（高域ノイズ + 高音矩形波の連続）
+//   explosion_boom 低音爆発ノイズ（低域フィルタノイズ + 超低域矩形波）
+export function playHitSfx(effectiveness, sfxHitId = "") {
   withCtx((ctx) => {
+    const preset =
+      typeof sfxHitId === "string" ? sfxHitId.trim() : "";
+    if (preset !== "" && preset !== "default") {
+      switch (preset) {
+        case "impact_heavy": {
+          // 重打撃：低域矩形波の強い一撃 + 低域ノイズ
+          playTone(ctx, { type: "square", from: 120, to: 40, start: 0, duration: 0.2, gain: 1 });
+          playNoise(ctx, { start: 0, duration: 0.15, gain: 0.8, lowpass: 500 });
+          return;
+        }
+        case "ice_shatter": {
+          // 高音ノイズ＋結晶音：高域ノイズの割れ + 高音矩形波の連打
+          playNoise(ctx, { start: 0, duration: 0.1, gain: 0.6, lowpass: 6000 });
+          playTone(ctx, { type: "square", from: 2200, to: 900, start: 0, duration: 0.15, gain: 0.8 });
+          playTone(ctx, { type: "square", from: 1800, to: 1400, start: 0.12, duration: 0.12, gain: 0.7 });
+          return;
+        }
+        case "explosion_boom": {
+          // 低音爆発ノイズ：低域フィルタの爆発 + 超低域矩形波
+          playNoise(ctx, { start: 0, duration: 0.5, gain: 1, lowpass: 150 });
+          playTone(ctx, { type: "square", from: 90, to: 40, start: 0, duration: 0.45, gain: 0.9 });
+          return;
+        }
+        default:
+          break;
+      }
+    }
     if (effectiveness > 1) {
       playNoise(ctx, { start: 0, duration: 0.12, gain: 0.8, lowpass: 2500 });
       playTone(ctx, {
@@ -12175,6 +14611,76 @@ export function unlockTts() {
   } catch (e) {
     // 例外は無視
   }
+}
+</file>
+
+<file path="src/utils/moveApi.js">
+// ===== Step 3: 技マスタ（演出レシピ）取得・キャッシュモジュール =====
+// GET /api/moves から技マスタを一度だけ取得してキャッシュし、
+// 技名（moveName）から演出レシピ（fxLayers / fxColorType / fxDurationMs /
+// sfxAttackId / sfxHitId）を同期的に参照できる。
+//
+// 後方互換性：
+//   - サーバー未起動・オフライン（fetch 失敗）の場合も例外を投げず、
+//     空キャッシュにして getMoveRecipe は null を返す。
+//   - 未登録の技名も null を返す（従来の自動エフェクト・SE へフォールバック）。
+
+let cache = null;
+let inFlight = null;
+
+/**
+ * 技マスタを GET /api/moves から取得・キャッシュする。
+ * 初回呼び出し時のみ fetch を発行し、以降はキャッシュを返す。
+ * 失敗（オフライン・サーバー未起動）時は空配列をキャッシュして静かに無視する。
+ * @returns {Promise<Array>} キャッシュされた技マスタ配列（失敗時は []）
+ */
+export async function loadMoveMaster() {
+  if (inFlight) return inFlight;
+  inFlight = (async () => {
+    try {
+      const res = await fetch("/api/moves");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      cache = Array.isArray(data) ? data : [];
+    } catch (e) {
+      // オフライン・サーバー未起動・APIエラー：例外を投げず空キャッシュ
+      cache = [];
+    } finally {
+      inFlight = null;
+    }
+    return cache;
+  })();
+  return inFlight;
+}
+
+/**
+ * 技名から演出レシピを同期的に参照する。
+ * 技マスタ未登録・未接続（キャッシュ未生成）の場合は null を返し、
+ * 呼び出し側は従来の自動エフェクト・SE へフォールバックする。
+ * @param {string} [moveName] 技名（例: ふぶき）
+ * @returns {null | { fxColorType, fxLayers, fxDurationMs, sfxAttackId, sfxHitId }}
+ */
+export function getMoveRecipe(moveName) {
+  if (!Array.isArray(cache) || typeof moveName !== "string") return null;
+  const name = moveName.trim();
+  if (name === "") return null;
+  const hit = cache.find((m) => m && m.name === name);
+  if (!hit) return null;
+  return {
+    fxColorType: typeof hit.fxColorType === "string" ? hit.fxColorType : "",
+    fxLayers:
+      Array.isArray(hit.fxLayers)
+        ? hit.fxLayers
+            .filter((l) => typeof l === "string" && l.trim() !== "")
+            .slice(0, 3)
+        : [],
+    fxDurationMs:
+      typeof hit.fxDurationMs === "number" && Number.isFinite(hit.fxDurationMs)
+        ? hit.fxDurationMs
+        : 450,
+    sfxAttackId: typeof hit.sfxAttackId === "string" ? hit.sfxAttackId : "",
+    sfxHitId: typeof hit.sfxHitId === "string" ? hit.sfxHitId : "",
+  };
 }
 </file>
 
@@ -14043,6 +16549,358 @@ server.kill();
 await sleep(300);
 
 console.log(`\n=== RESULT: ${pass} passed, ${fail} failed ===`);
+process.exit(fail === 0 ? 0 : 1);
+</file>
+
+<file path="verify-step1-multi.mjs">
+// Step 1 機能不能検証：全体攻撃の多点ヒット演出 ＆ 3スロット座標対応
+// オフライン対戦で実際に攻撃を発生させ、
+// ① effect フェーズ中の多点着弾エフェクト（targets 3点）
+// ② hit フェーズ中の生存相手3体同時の被弾リアクション（data-anim-role="defender"）
+// を検証する。
+import { chromium } from "playwright";
+
+const PORT = 4173;
+const BASE = `http://127.0.0.1:${PORT}`;
+
+const browser = await chromium.launch({
+  executablePath: "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
+  args: ["--no-sandbox", "--disable-dev-shm-usage"],
+});
+const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+const errors = [];
+page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+
+let pass = 0;
+let fail = 0;
+const check = (name, cond) => {
+  if (cond) {
+    pass++;
+    console.log(`PASS: ${name}`);
+  } else {
+    fail++;
+    console.log(`FAIL: ${name}`);
+  }
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- 1. タイトル → オフライン ----
+await page.goto(BASE, { waitUntil: "networkidle" });
+await page.getByText("1だいで たいせん（オフライン）").click();
+
+// ---- 2. P1 エントリー（ランダム6体） ----
+await page.getByText("ランダムで6たい えらぶ").click();
+await page.getByText("これで けつい！").click();
+
+// ---- 3. 手渡し（2.5秒で自動遷移）→ P2 エントリー ----
+// 注: EntryScreen のタイトルは既存のテンプレートリテラル不変換バグのため
+// 「プレイヤー{player} の選び方」のまま表示される（本タスク範囲外）。
+await page.waitForSelector("text=手渡し");
+await page.waitForTimeout(3200); // 手渡しの自動遷移（2.5s）+ 余裕
+
+// ---- 4. P2 エントリー（ランダム6体） ----
+await page.getByText("ランダムで6たい えらぶ").click();
+await page.getByText("これで けつい！").click();
+
+// ---- 5. バトル画面 ----
+await page.waitForSelector("text=TURN 1/6");
+check("BATTLE: 画面表示", true);
+
+// ---- 6. P1 選択（左スロット先発） → 確認 OK ----
+await page.locator(".battle-row-p1 .battle-card").nth(0).click();
+await page.locator(".battle-confirm-ok").click();
+
+// ---- 7. 手渡しウィンドウ → P2 じゅんび OK ----
+await page.locator(".battle-handover-btn").click();
+await page.waitForSelector("text=P2の ターン！");
+
+// ---- 8. P2 選択（左スロット先発） → 確認 OK → 攻撃開始 ----
+await page.locator(".battle-row-p2 .battle-card").nth(0).click();
+await page.locator(".battle-confirm-ok").click();
+
+// ---- 9. 攻撃シーケンス中の状態をポーリング ----
+// effect フェーズ（450ms）: 多点着弾エフェクト
+// hit フェーズ（350ms）: 生存相手3体の被弾リアクション
+// 注: 先攻はランダム（すばやさ同速の場合）なので、防御側 row は動的に判定する。
+let effectSnapshot = null;
+let hitSnapshot = null;
+const deadline = Date.now() + 15000;
+while (Date.now() < deadline) {
+  const phase = await page.getAttribute(".battle-field", "data-battle-phase");
+  if (phase === "effect" && !effectSnapshot) {
+    effectSnapshot = await page.evaluate(() => {
+      const svg = document.querySelector(".fx-svg");
+      const overlay = document.querySelector(".fx-overlay");
+      const rootGroups = svg ? Array.from(svg.children) : [];
+      return {
+        hasOverlay: !!overlay,
+        template: overlay?.dataset.fxTemplate ?? null,
+        rootGroups: rootGroups.length,
+        innerTargetGroups: rootGroups.reduce(
+          (n, g) => n + g.querySelectorAll(":scope > g").length,
+          0,
+        ),
+        rings: document.querySelectorAll(".fx-ring").length,
+        defenderCards: document.querySelectorAll(
+          '.battle-card[data-anim-role="defender"]',
+        ).length,
+        attackerCards: document.querySelectorAll(
+          '.battle-card[data-anim-role="attacker"]',
+        ).length,
+      };
+    });
+  } else if (phase === "hit" && !hitSnapshot) {
+    hitSnapshot = await page.evaluate(() => {
+      const defenders = Array.from(
+        document.querySelectorAll(
+          '.battle-card[data-anim-role="defender"][data-anim-phase="hit"]',
+        ),
+      );
+      // 被弾リアクションは .battle-sprite-wrap（カードの子要素）に適用される
+      const anims = defenders.map((c) => {
+        const wrap = c.querySelector(".battle-sprite-wrap");
+        return wrap ? getComputedStyle(wrap).animationName : "";
+      });
+      const field = document.querySelector(".battle-field");
+      return {
+        defenderHitCards: defenders.length,
+        totalDefenderRole: document.querySelectorAll(
+          '.battle-card[data-anim-role="defender"]',
+        ).length,
+        animationNames: anims,
+        fieldPhase: field?.dataset.battlePhase ?? "",
+        fieldHitIntensity: field?.dataset.hitIntensity ?? "",
+      };
+    });
+  }
+  if (effectSnapshot && hitSnapshot) break;
+  await sleep(40);
+}
+
+// ---- 10. 判定 ----
+check("EFFECT: オーバーレイ表示", effectSnapshot?.hasOverlay === true);
+check(
+  "EFFECT: slash/beam/burst/sparkle は targets 3点（内側 g 3グループ）",
+  (["slash", "beam", "burst", "sparkle"].includes(effectSnapshot?.template) &&
+    effectSnapshot?.rootGroups === 1 &&
+    effectSnapshot?.innerTargetGroups === 3) ||
+    effectSnapshot?.template === "aura" ||
+    effectSnapshot?.template === "blizzard",
+);
+check(
+  "EFFECT: 被弾リングが 3点以上に配置（slash/beam/burst/blizzard）",
+  ["sparkle", "aura"].includes(effectSnapshot?.template) ||
+    effectSnapshot?.rings >= 3,
+);
+check(
+  "EFFECT: 攻撃者1体だけ attacker ロール",
+  effectSnapshot?.attackerCards === 1,
+);
+check(
+  "HIT: 生存相手3体すべてに defender ロール付与（同時）",
+  hitSnapshot?.totalDefenderRole === 3 && hitSnapshot?.defenderHitCards === 3,
+);
+check(
+  "HIT: 被弾リアクション（点滅・シェイク）アニメーション適用（生存3体すべて）",
+  (hitSnapshot?.animationNames ?? []).every(
+    (a) => a !== "" && a !== "none",
+  ),
+);
+check(
+  "HIT: 画面シェイク（data-hit-intensity 付与）",
+  ["strong", "normal"].includes(hitSnapshot?.fieldHitIntensity),
+);
+check("PAGE: コンソールエラーなし", errors.length === 0);
+
+console.log(`\neffect: ${JSON.stringify(effectSnapshot)}`);
+console.log(`hit: ${JSON.stringify(hitSnapshot)}`);
+console.log(`errors: ${JSON.stringify(errors)}`);
+console.log(`\n=== STEP1 FUNCTIONAL: ${pass} passed, ${fail} failed ===`);
+await browser.close();
+process.exit(fail === 0 ? 0 : 1);
+</file>
+
+<file path="verify-step1-online-cpu.mjs">
+// Step 1 機能不能検証（オンライン/CPU）：全体攻撃の多点ヒット演出 ＆ 3スロット座標対応
+// ============================================================
+// モックサーバー（e2e/mocks）経由で CPU 対戦を実行し、
+// ① effect フェーズ中の多点着弾エフェクト（targets 3点）
+// ② hit フェーズ中の生存相手3体同時の被弾リアクション（data-anim-role="defender"）
+// を OnlineBattleScreen（playTurnResultSequence 経由）で検証する。
+// 実サーバー（battle-app/server/**）は起動しない。
+import { chromium } from "playwright";
+import { spawn } from "node:child_process";
+import { startMockBattleServer } from "./e2e/mocks/mockBattleServer.js";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BATTLE_APP_DIR = __dirname;
+
+const VITE_PORT = 4176;
+const VITE_BASE = `http://127.0.0.1:${VITE_PORT}`;
+const BATTLE_PORT = 13003;
+const BATTLE_BASE = `http://127.0.0.1:${BATTLE_PORT}`;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const mock = await startMockBattleServer({ port: BATTLE_PORT, host: "127.0.0.1" });
+
+const viteBin = path.join(BATTLE_APP_DIR, "node_modules", "vite", "bin", "vite.js");
+const viteServer = spawn("node", [viteBin, "preview", "--port", String(VITE_PORT), "--strictPort", "--host", "127.0.0.1"], {
+  cwd: BATTLE_APP_DIR,
+  stdio: "ignore",
+  env: { ...process.env, CI: "1", API_PROXY_TARGET: BATTLE_BASE },
+});
+
+let browser = null;
+let fail = 0;
+try {
+  // Vite サーバー起動待ち
+  let viteUp = false;
+  for (let i = 0; i < 30; i++) {
+    try {
+      const res = await fetch(VITE_BASE);
+      if (res.ok) { viteUp = true; break; }
+    } catch {}
+    await sleep(500);
+  }
+  if (!viteUp) throw new Error("Vite preview did not start.");
+
+  browser = await chromium.launch({
+    executablePath: "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+  });
+  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+
+  let pass = 0;
+  const check = (name, cond) => {
+    if (cond) { pass++; console.log(`PASS: ${name}`); }
+    else { fail++; console.log(`FAIL: ${name}`); }
+  };
+
+  // ---- 1. タイトル → オンライン ----
+  await page.goto(VITE_BASE, { waitUntil: "networkidle" });
+  await page.getByText("2だいで つうしんたいせん（オンライン）").click();
+
+  // ---- 2. ロビー → CPUと たいせん ----
+  await page.getByRole("button", { name: "CPUと たいせん" }).click();
+
+  // ---- 3. ロビー待機（myTeam 未登録）→ パーティを とうろくする ----
+  await page.getByRole("button", { name: "パーティを とうろくする" }).click();
+
+  // ---- 4. P1 エントリー（ランダム6体） → 送信 ----
+  await page.getByText("ランダムで6たい えらぶ").click();
+  await page.getByText("これで けつい！").click();
+
+  // ---- 5. バトル画面（CPUモードは即 SELECT） ----
+  await page.waitForSelector("text=TURN 1/6");
+  check("BATTLE: 画面表示", true);
+
+  // ---- 6. P1 選択（左スロット先発） → 確認 OK → サーバーがターン解決 ----
+  await page.locator(".battle-row-p1 .battle-card").nth(0).click();
+  await page.locator(".battle-confirm-ok").click();
+
+  // ---- 7. 攻撃シーケンス中の状態をポーリング ----
+  let effectSnapshot = null;
+  let hitSnapshot = null;
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    const phase = await page.getAttribute(".battle-field", "data-battle-phase");
+    if (phase === "effect" && !effectSnapshot) {
+      effectSnapshot = await page.evaluate(() => {
+        const svg = document.querySelector(".fx-svg");
+        const overlay = document.querySelector(".fx-overlay");
+        const rootGroups = svg ? Array.from(svg.children) : [];
+        return {
+          hasOverlay: !!overlay,
+          template: overlay?.dataset.fxTemplate ?? null,
+          rootGroups: rootGroups.length,
+          innerTargetGroups: rootGroups.reduce(
+            (n, g) => n + g.querySelectorAll(":scope > g").length,
+            0,
+          ),
+          rings: document.querySelectorAll(".fx-ring").length,
+          defenderCards: document.querySelectorAll(
+            '.battle-card[data-anim-role="defender"]',
+          ).length,
+          attackerCards: document.querySelectorAll(
+            '.battle-card[data-anim-role="attacker"]',
+          ).length,
+        };
+      });
+    } else if (phase === "hit" && !hitSnapshot) {
+      hitSnapshot = await page.evaluate(() => {
+        const defenders = Array.from(
+          document.querySelectorAll(
+            '.battle-card[data-anim-role="defender"][data-anim-phase="hit"]',
+          ),
+        );
+        const anims = defenders.map((c) => {
+          const wrap = c.querySelector(".battle-sprite-wrap");
+          return wrap ? getComputedStyle(wrap).animationName : "";
+        });
+        const field = document.querySelector(".battle-field");
+        return {
+          defenderHitCards: defenders.length,
+          totalDefenderRole: document.querySelectorAll(
+            '.battle-card[data-anim-role="defender"]',
+          ).length,
+          animationNames: anims,
+          fieldHitIntensity: field?.dataset.hitIntensity ?? "",
+        };
+      });
+    }
+    if (effectSnapshot && hitSnapshot) break;
+    await sleep(40);
+  }
+
+  // ---- 8. 判定 ----
+  check("EFFECT: オーバーレイ表示", effectSnapshot?.hasOverlay === true);
+  check(
+    "EFFECT: slash/beam/burst/sparkle は targets 3点（内側 g 3グループ）",
+    (["slash", "beam", "burst", "sparkle"].includes(effectSnapshot?.template) &&
+      effectSnapshot?.rootGroups === 1 &&
+      effectSnapshot?.innerTargetGroups === 3) ||
+      effectSnapshot?.template === "aura" ||
+      effectSnapshot?.template === "blizzard",
+  );
+  check(
+    "EFFECT: 被弾リングが 3点以上に配置（slash/beam/burst/blizzard）",
+    ["sparkle", "aura"].includes(effectSnapshot?.template) ||
+      effectSnapshot?.rings >= 3,
+  );
+  check(
+    "EFFECT: 攻撃者1体だけ attacker ロール",
+    effectSnapshot?.attackerCards === 1,
+  );
+  check(
+    "HIT: 生存相手3体すべてに defender ロール付与（同時）",
+    hitSnapshot?.totalDefenderRole === 3 && hitSnapshot?.defenderHitCards === 3,
+  );
+  check(
+    "HIT: 被弾リアクション（点滅・シェイク）アニメーション適用（生存3体すべて）",
+    (hitSnapshot?.animationNames ?? []).every((a) => a !== "" && a !== "none"),
+  );
+  check(
+    "HIT: 画面シェイク（data-hit-intensity 付与）",
+    ["strong", "normal"].includes(hitSnapshot?.fieldHitIntensity),
+  );
+  check("PAGE: コンソールエラーなし", errors.length === 0);
+
+  console.log(`\neffect: ${JSON.stringify(effectSnapshot)}`);
+  console.log(`hit: ${JSON.stringify(hitSnapshot)}`);
+  console.log(`errors: ${JSON.stringify(errors)}`);
+  console.log(`\n=== STEP1 ONLINE-CPU FUNCTIONAL: ${pass} passed, ${fail} failed ===`);
+} finally {
+  if (browser) await browser.close();
+  viteServer.kill();
+  await mock.close();
+}
+
 process.exit(fail === 0 ? 0 : 1);
 </file>
 
