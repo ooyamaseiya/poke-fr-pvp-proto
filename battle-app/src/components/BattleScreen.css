@@ -101,21 +101,25 @@
   position: relative;
   /* Step UI-2: 突進・画面揺れで一時的にスクロールバーがガタつかないようにする */
   overflow: hidden;
+  /* 2D斜め対峙トレーナー視点のレイアウトトークン */
+  --horizon: 63%;
+  --enemy-size: 106px;
+  --player-size: 182px;
   /* 空のベースグラデーション（Layer 1 .battle-sky がこの上を覆う） */
   background: linear-gradient(180deg, #87cefa 0%, #d8f0ff 100%);
 }
 
-/* ---- Layer 1：空とスタジアム遠景（上部 24%：地平線を少し上げて芝生を広く取る） ---- */
+/* ---- Layer 1：空とスタジアム遠景（地平線 var(--horizon) まで） ---- */
 .battle-sky {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: 24%;
+  height: var(--horizon);
   z-index: 1;
   overflow: hidden;
   pointer-events: none;
-  background: linear-gradient(180deg, #4fa3e3 0%, #87cefa 58%, #d8f0ff 100%);
+  background: linear-gradient(180deg, #4b9ce2 0%, #9ad5ff 50%, #e5f5ff 100%);
 }
 
 .battle-sky-stadium {
@@ -141,10 +145,10 @@
   pointer-events: none;
 }
 
-/* ---- Layer 2：2D パース芝生フィールド（地平線 24% 〜 画面下端） ---- */
+/* ---- Layer 2：2D パース芝生フィールド（地平線 var(--horizon) 〜 画面下端） ---- */
 .battle-ground-2d {
   position: absolute;
-  top: 24%;
+  top: var(--horizon);
   left: 0;
   right: 0;
   bottom: 0;
@@ -159,35 +163,108 @@
   height: 100%;
 }
 
-/* ---- Layer 3：ポケモン配置レイヤー ---- */
+/* 敵側台座（楕円）：敵ポケモンの足元 */
+.battle-base-enemy {
+  position: absolute;
+  top: 6%;
+  left: 63%;
+  width: 72%;
+  height: 22%;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  pointer-events: none;
+}
+
+/* 味方側台座（楕円）：味方ポケモンの足元（下端見切れOK） */
+.battle-base-player {
+  position: absolute;
+  bottom: -20%;
+  left: 33%;
+  width: 115%;
+  height: 42%;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  pointer-events: none;
+}
+
+/* ---- Layer 3・4：ポケモン配置レイヤー（2D斜め対峙：各カードを絶対定位） ---- */
 .battle-row {
   position: absolute;
-  left: 0;
-  right: 0;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  padding: 0 10px;
-  z-index: 5;
+  inset: 0;
+  pointer-events: none;
 }
 
-/* 奥（敵・前姿）：足元がしっかり芝生（24%より下）に乗る位置＋横幅をやや中央寄せで遠近感 */
+/* 奥（敵・前姿）：各 .battle-card を :nth-child で足元基準配置 */
 .battle-row-p2 {
-  top: 20%;
-  padding: 0 28px;
+  /* 敵3体：右寄せ・奥・前姿 */
 }
 
-/* 手前（味方・後ろ姿）：手前の芝生上に広く構える */
+/* 手前（味方・後ろ姿）：各 .battle-card を :nth-child で足元基準配置 */
 .battle-row-p1 {
-  bottom: 3%;
-  padding: 0 8px;
+  /* 味方3体：左寄せ・手前・後ろ姿・下端見切れ */
 }
 
+/* ポケモンカード（スプライト本体）：足元基準の絶対定位 */
 .battle-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: auto;
+}
+
+.battle-card[data-side="enemy"] {
+  width: var(--enemy-size);
+  height: var(--enemy-size);
+}
+
+.battle-card[data-side="player"] {
+  width: var(--player-size);
+  height: var(--player-size);
+}
+
+/* 敵ポケモン3体（奥・右寄せ）の足元基準配置 */
+.battle-row-p2 .battle-card:nth-child(1) {
+  left: 42%;
+  top: 71%;
+  z-index: 12;
+}
+.battle-row-p2 .battle-card:nth-child(2) {
+  left: 62%;
+  top: 69%;
+  z-index: 10;
+  transform: translate(-50%, -100%) scale(0.92);
+}
+.battle-row-p2 .battle-card:nth-child(3) {
+  left: 82%;
+  top: 71%;
+  z-index: 12;
+}
+
+/* 味方ポケモン3体（手前・左寄せ・下端見切れ）の足元基準配置 */
+.battle-row-p1 .battle-card:nth-child(1) {
+  left: 15%;
+  top: 106%;
+  z-index: 22;
+}
+.battle-row-p1 .battle-card:nth-child(2) {
+  left: 38%;
+  top: 100%;
+  z-index: 20;
+  transform: translate(-50%, -100%) scale(0.92);
+}
+.battle-row-p1 .battle-card:nth-child(3) {
+  left: 60%;
+  top: 106%;
+  z-index: 22;
 }
 
 /* 選択中のポケモンの強調枠（すばやさ判定結果フェーズ） */
@@ -217,7 +294,7 @@
   cursor: pointer;
 }
 
-.battle-card-selectable:active {
+.battle-card-selectable:active .battle-sprite-wrap {
   transform: scale(0.96);
 }
 
@@ -258,7 +335,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 15;
+  z-index: 30;
 }
 
 /* 立ち絵（ドット絵：ピクセル描画）*/
@@ -267,16 +344,16 @@
   image-rendering: -moz-crisp-edges;
 }
 
-/* Step UI-7: 遠近サイズ調整 — 奥（敵・前姿）はやや小さめ（基準 88px の約 0.84 倍） */
+/* 敵（奥・前姿）：カードサイズに収まる */
 .battle-sprite-front {
-  width: 74px;
-  height: 74px;
+  width: 100%;
+  height: 100%;
 }
 
-/* 手前（味方・後ろ姿）はやや大きめ（基準 100px の約 1.14 倍：後ろ姿が頼もしく見える） */
+/* 味方（手前・後ろ姿）：カードサイズに収まる */
 .battle-sprite-back {
-  width: 114px;
-  height: 114px;
+  width: 100%;
+  height: 100%;
 }
 
 /* 戦闘不能（isFainted）の立ち絵：グレースケール＋半透明（Step 2-3b） */
@@ -290,9 +367,11 @@
   filter: brightness(0.85);
 }
 
-/* 立ち絵コンテナ：疲労💦マークの絶対定位の基準にする（Step 2-3c） */
+/* 立ち絵コンテナ：カード全体を覆う（疲労💦マークの絶対定位の基準） */
 .battle-sprite-wrap {
   position: relative;
+  width: 100%;
+  height: 100%;
 }
 
 /* Step UI-5: ポケモンの足元の薄い暗緑〜黒半透明の楕円影。
@@ -373,7 +452,24 @@
   padding: 3px 4px;
 }
 
-.battle-name {
+/* スプライトカード内の名前ラベル（足元近くに表示：テスト互換性のため .battle-card 内に保持） */
+.battle-card .battle-name {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.1;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.88);
+  padding: 0 3px;
+  border-radius: 2px;
+  z-index: 2;
+}
+
+/* HUD内の名前ラベル */
+.hud-name {
   font-size: 10px;
   font-weight: bold;
   line-height: 1.1;
@@ -402,6 +498,57 @@
   font-size: 10px;
   font-weight: bold;
   line-height: 1.1;
+}
+
+/* ===== Layer 6：HUDレイヤー（HPバー・名前・タイプ：画面上下端に3列グリッド） ===== */
+.hud-row {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  pointer-events: none;
+}
+
+.hud-enemy {
+  top: 8px;
+}
+
+.hud-player {
+  bottom: 8px;
+}
+
+.hud-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: #fff;
+  border: 2px solid var(--ink);
+  padding: 3px 4px;
+  min-width: 0;
+  pointer-events: none;
+}
+
+/* HUDカードの選択中・仮選択中の枠線ハイライト（スプライトカードと連動） */
+.hud-card-selected {
+  outline: 3px solid var(--p1);
+  outline-offset: 2px;
+}
+
+.hud-card-selected-p2 {
+  outline-color: var(--p2);
+}
+
+.hud-card-pending {
+  outline: 3px dashed var(--p1);
+  outline-offset: 2px;
+}
+
+.hud-card-pending-p2 {
+  outline-color: var(--p2);
 }
 
 /* ===== ③ メッセージウィンドウ ===== */
@@ -872,7 +1019,7 @@
 .battle-handover {
   position: absolute;
   inset: 0;
-  z-index: 10;
+  z-index: 50;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -937,7 +1084,7 @@
     transform: translate(0, 0);
   }
   45% {
-    transform: translate(6px, -18px) scale(0.93);
+    transform: translate(18px, -16px) scale(0.92);
   }
   100% {
     transform: translate(0, 0);
@@ -949,7 +1096,7 @@
     transform: translate(0, 0);
   }
   45% {
-    transform: translate(-6px, 18px) scale(1.08);
+    transform: translate(-18px, 16px) scale(1.08);
   }
   100% {
     transform: translate(0, 0);

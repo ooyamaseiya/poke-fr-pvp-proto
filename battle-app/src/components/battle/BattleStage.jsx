@@ -66,9 +66,9 @@ function StadiumBackdrop() {
         >
           <defs>
             <linearGradient id="grass-base" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#5cb862" />
-              <stop offset="45%" stopColor="#419449" />
-              <stop offset="100%" stopColor="#2e7336" />
+              <stop offset="0%" stopColor="#6ec468" />
+              <stop offset="50%" stopColor="#449647" />
+              <stop offset="100%" stopColor="#2a6b31" />
             </linearGradient>
           </defs>
           <rect x="0" y="0" width="420" height="360" fill="url(#grass-base)" />
@@ -108,6 +108,10 @@ function StadiumBackdrop() {
             strokeWidth="3.5"
           />
         </svg>
+        {/* 敵側台座（楕円） */}
+        <div className="battle-base-enemy" />
+        {/* 味方側台座（楕円） */}
+        <div className="battle-base-player" />
       </div>
     </>
   );
@@ -137,66 +141,6 @@ function PokemonCard({
     animState.defenderSide === side && targetList.includes(index);
   const isPlayerSide = side === "player";
 
-  const statusBlock = (
-    <div className="battle-status">
-      {(pokemon.type1 || pokemon.type || pokemon.type2) && (
-        <div className="battle-types">
-          {(pokemon.type1 || pokemon.type) && (
-            <TypeBadge
-              type={pokemon.type1 || pokemon.type}
-              showLabel={false}
-              size="sm"
-            />
-          )}
-          {pokemon.type2 && (
-            <TypeBadge type={pokemon.type2} showLabel={false} size="sm" />
-          )}
-        </div>
-      )}
-      <span className="battle-name">{pokemon.name}</span>
-      <div className="hp-bar">
-        <div
-          className="hp-fill"
-          style={{
-            width: `${Math.round((pokemon.currentHp / pokemon.maxHp) * 100)}%`,
-            background: hpBarColor(pokemon),
-          }}
-        />
-      </div>
-      {isPlayerSide && (
-        <span className="battle-hp">
-          {pokemon.currentHp}/{pokemon.maxHp}
-        </span>
-      )}
-    </div>
-  );
-
-  const spriteBlock = (
-    <div className="battle-sprite-wrap">
-      <img
-        className={`pixel-img battle-sprite ${
-          isPlayerSide ? "battle-sprite-back" : "battle-sprite-front"
-        } ${
-          pokemon.isFainted
-            ? "battle-sprite-fainted"
-            : pokemon.fatigueTurns > 0
-              ? "battle-sprite-fatigued"
-              : ""
-        }`}
-        src={isPlayerSide ? pokemon.sprites?.back : pokemon.sprites?.front}
-        alt={pokemon.name}
-      />
-      {pokemon.fatigueTurns > 0 && !pokemon.isFainted && (
-        <span
-          className="battle-fatigue-badge"
-          title={`疲労中（あと${pokemon.fatigueTurns}ターン）`}
-        >
-          💦{pokemon.fatigueTurns}
-        </span>
-      )}
-    </div>
-  );
-
   const handleKeyDown = (e) => {
     if (
       selectable &&
@@ -222,17 +166,30 @@ function PokemonCard({
       data-anim-phase={isAttacker || isDefender ? animState.phase : "idle"}
       data-move-category={animState.moveCategory || "物理"}
     >
-      {isPlayerSide ? (
-        <>
-          {spriteBlock}
-          {statusBlock}
-        </>
-      ) : (
-        <>
-          {statusBlock}
-          {spriteBlock}
-        </>
-      )}
+      <div className="battle-sprite-wrap">
+        <img
+          className={`pixel-img battle-sprite ${
+            isPlayerSide ? "battle-sprite-back" : "battle-sprite-front"
+          } ${
+            pokemon.isFainted
+              ? "battle-sprite-fainted"
+              : pokemon.fatigueTurns > 0
+                ? "battle-sprite-fatigued"
+                : ""
+          }`}
+          src={isPlayerSide ? pokemon.sprites?.back : pokemon.sprites?.front}
+          alt={pokemon.name}
+        />
+        {pokemon.fatigueTurns > 0 && !pokemon.isFainted && (
+          <span
+            className="battle-fatigue-badge"
+            title={`疲労中（あと${pokemon.fatigueTurns}ターン）`}
+          >
+            💦{pokemon.fatigueTurns}
+          </span>
+        )}
+      </div>
+      <span className="battle-name">{pokemon.name}</span>
       {orderBadge && (
         <span
           className={`battle-order-badge ${
@@ -242,6 +199,53 @@ function PokemonCard({
           }`}
         >
           {orderBadge.isFirst ? "1st せんこう" : "2nd こうこう"}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// HUDカード（ステータス枠：タイプ・名前・HPバー）
+// スプライト本体から分離し、画面上下端に3列グリッドで配置する。
+// pointer-events: none で後ろにいる味方ポケモンのタップ操作を邪魔しない。
+function HudCard({ pokemon, side, selected, pending }) {
+  const isPlayerSide = side === "player";
+  const selectedClass = selected
+    ? `hud-card-selected ${isPlayerSide ? "hud-card-selected-p1" : "hud-card-selected-p2"}`
+    : "";
+  const pendingClass = pending
+    ? `hud-card-pending ${isPlayerSide ? "hud-card-pending-p1" : "hud-card-pending-p2"}`
+    : "";
+
+  return (
+    <div className={`hud-card ${selectedClass} ${pendingClass}`.trim()}>
+      {(pokemon.type1 || pokemon.type || pokemon.type2) && (
+        <div className="battle-types">
+          {(pokemon.type1 || pokemon.type) && (
+            <TypeBadge
+              type={pokemon.type1 || pokemon.type}
+              showLabel={false}
+              size="sm"
+            />
+          )}
+          {pokemon.type2 && (
+            <TypeBadge type={pokemon.type2} showLabel={false} size="sm" />
+          )}
+        </div>
+      )}
+      <span className="hud-name">{pokemon.name}</span>
+      <div className="hp-bar">
+        <div
+          className="hp-fill"
+          style={{
+            width: `${Math.round((pokemon.currentHp / pokemon.maxHp) * 100)}%`,
+            background: hpBarColor(pokemon),
+          }}
+        />
+      </div>
+      {isPlayerSide && (
+        <span className="battle-hp">
+          {pokemon.currentHp}/{pokemon.maxHp}
         </span>
       )}
     </div>
@@ -275,6 +279,24 @@ export default function BattleStage({
     >
       <StadiumBackdrop />
 
+      {/* Layer 6：HUD（敵：画面上端） */}
+      <div className="hud-row hud-enemy">
+        {topField.map((p, i) => {
+          const cardProps = getTopCardProps ? getTopCardProps(p, i) : {};
+          const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
+          const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
+          return (
+            <HudCard
+              key={`hud-opp-${p.id ?? p.name}-${i}`}
+              pokemon={p}
+              side="enemy"
+              selected={isSelected}
+              pending={isPending}
+            />
+          );
+        })}
+      </div>
+
       <div className="battle-row battle-row-p2">
         {topField.map((p, i) => {
           const cardProps = getTopCardProps ? getTopCardProps(p, i) : {};
@@ -302,6 +324,24 @@ export default function BattleStage({
               side="player"
               animState={animState}
               {...cardProps}
+            />
+          );
+        })}
+      </div>
+
+      {/* Layer 6：HUD（味方：画面下端） */}
+      <div className="hud-row hud-player">
+        {bottomField.map((p, i) => {
+          const cardProps = getBottomCardProps ? getBottomCardProps(p, i) : {};
+          const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
+          const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
+          return (
+            <HudCard
+              key={`hud-player-${p.id ?? p.name}-${i}`}
+              pokemon={p}
+              side="player"
+              selected={isSelected}
+              pending={isPending}
             />
           );
         })}

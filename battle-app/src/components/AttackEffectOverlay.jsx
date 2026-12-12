@@ -81,17 +81,18 @@ function resolveEffectTemplate(moveType, moveCategory, moveName) {
 }
 
 // 3スロット基準座標マップ（viewBox 0 0 100 100）
-// レイアウト .battle-row-p1（手前・味方側）/ .battle-row-p2（奥・敵側）の
-// 左・中・右スロット中心に合わせる。
+// 2D斜め対峙トレーナー視点：足元基準配置の胴体中心付近に合わせる。
+// 敵（奥・右寄せ）：足元 top 71% / 69% / 71% → 胴体中心 y ≈ 56〜58
+// 味方（手前・左寄せ）：足元 top 106% / 100% / 106% → 胴体中心 y ≈ 80〜84
 const PLAYER_SLOTS = [
-  { x: 20, y: 74 },
-  { x: 50, y: 74 },
-  { x: 80, y: 74 },
+  { x: 15, y: 84 },
+  { x: 38, y: 80 },
+  { x: 60, y: 84 },
 ];
 const ENEMY_SLOTS = [
-  { x: 24, y: 30 },
-  { x: 50, y: 30 },
-  { x: 76, y: 30 },
+  { x: 42, y: 58 },
+  { x: 62, y: 56 },
+  { x: 82, y: 58 },
 ];
 
 // スロット座標ルックアップ（index が 0〜2 の範囲外・非整数 → 中央スロット 1）
@@ -367,8 +368,10 @@ const SNOW_POINTS =
   "4,0 0.9,0.5 2,3.5 0,1 -2,3.5 -0.9,0.5 -4,0 -0.9,-0.5 -2,-3.5 0,-1 2,-3.5 0.9,-0.5";
 
 function BlizzardFX({ isPlayerAttack, targets }) {
-  // 吹き荒れる対象エリア：味方攻撃 → 相手陣地（上半分 y=14〜48）、敵攻撃 → 味方陣地（下半分 y=54〜88）
-  const area = isPlayerAttack ? { top: 14, height: 34 } : { top: 54, height: 34 };
+  // 吹き荒れる対象エリア：
+  //   味方攻撃 → 相手陣地（敵：右上 y=44〜72）
+  //   敵攻撃   → 味方陣地（味方：左下 y=66〜100）
+  const area = isPlayerAttack ? { top: 44, height: 28 } : { top: 66, height: 34 };
   const dir = isPlayerAttack ? BLIZZARD_DIR.player : BLIZZARD_DIR.enemy;
   const xStart = dir.dirX > 0 ? 0 : 100; // 吹雪の出発端
   const xEnd = dir.dirX > 0 ? 100 : 0; // 吹雪の到達端
@@ -462,7 +465,10 @@ function ChargeOrbFX({ origin }) {
 // 被弾側の陣地エリアを高速ストリーク線が横切るとともに
 // 半透明の疾風フラッシュ幕が全体を覆う。blizzard と同構造の汎用版。
 function WindStormFX({ isPlayerAttack, targets }) {
-  const area = isPlayerAttack ? { top: 14, height: 34 } : { top: 54, height: 34 };
+  // 吹き荒れる対象エリア：
+  //   味方攻撃 → 相手陣地（敵：右上 y=44〜72）
+  //   敵攻撃   → 味方陣地（味方：左下 y=66〜100）
+  const area = isPlayerAttack ? { top: 44, height: 28 } : { top: 66, height: 34 };
   const dir = isPlayerAttack ? BLIZZARD_DIR.player : BLIZZARD_DIR.enemy;
   const xStart = dir.dirX > 0 ? 0 : 100;
   const xEnd = dir.dirX > 0 ? 100 : 0;
