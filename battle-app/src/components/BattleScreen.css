@@ -552,6 +552,21 @@
   min-width: 0;
 }
 
+/* 小さな前向き立ち絵（敵HUDカード内：28x28 のドット絵・常時表示） */
+.hud-sprite {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+/* 戦闘不能：半透明＋グレースケール（ステージ本体と連動） */
+.hud-sprite-fainted {
+  opacity: 0.35;
+  filter: grayscale(100%);
+}
+
 /* 3段目（味方側のみ）：HP数値＋疲労中バッジ */
 .hud-card-bottom {
   display: flex;
@@ -861,6 +876,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
 }
 
 /* 相性ラベル（色で段階を表現：ばつぐん=赤 / ふつう=白 / いまひとつ=黄 / こうかなし=灰） */
@@ -888,6 +904,32 @@
 }
 
 .hud-eval-badge.tier-none {
+  background: #c0c0c0;
+}
+
+/* すばやさによる先攻・後攻バッジ（仮選択中のみに相性バッジと連合表示） */
+.hud-speed-badge {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  padding: 0 3px;
+  border: 1.5px solid var(--ink);
+  background: #fff;
+}
+
+/* 先攻：黄（金）の強調色 */
+.hud-speed-badge.speed-fast {
+  background: #ffe13b;
+}
+
+/* 同速：ニュートラルな白 */
+.hud-speed-badge.speed-tie {
+  background: #fff;
+}
+
+/* 後攻：控えめなグレー */
+.hud-speed-badge.speed-slow {
   background: #c0c0c0;
 }
 

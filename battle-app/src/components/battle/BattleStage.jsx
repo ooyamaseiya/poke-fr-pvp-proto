@@ -244,6 +244,15 @@ function HudCard({
             : "こうかなし"
       : "";
 
+  // すばやさによる先攻・後攻バッジ（determineTurnOrder と同一基準）
+  const speedLabel = showEval
+    ? evaluation.speedTier === "fast"
+      ? "⚡せんこう"
+      : evaluation.speedTier === "tie"
+        ? "どうそく"
+        : "こうこう"
+    : "";
+
   const handleKeyDown = (e) => {
     if (
       selectable &&
@@ -263,8 +272,17 @@ function HudCard({
       onKeyDown={selectable ? handleKeyDown : undefined}
       aria-pressed={selectable ? ariaPressed : undefined}
     >
-      {/* 1段目：タイプアイコン＋ポケモン名（横並び） */}
+      {/* 1段目：小さな前向き立ち絵＋タイプアイコン＋ポケモン名（横並び） */}
       <div className="hud-card-top">
+        {!isPlayerSide && pokemon.sprites?.front && (
+          <img
+            className={`pixel-img hud-sprite ${
+              pokemon.isFainted ? "hud-sprite-fainted" : ""
+            }`}
+            src={pokemon.sprites.front}
+            alt={pokemon.name}
+          />
+        )}
         {(pokemon.type1 || pokemon.type || pokemon.type2) && (
           <div className="battle-types">
             {(pokemon.type1 || pokemon.type) && (
@@ -291,9 +309,14 @@ function HudCard({
           }}
         />
       </div>
-      {/* 3段目（仮選択中のみ）：選択中の技から受ける相性バッジ＋言葉 */}
+      {/* 3段目（仮選択中のみ）：すばやさの先攻・後攻＋相性バッジ＋言葉 */}
       {showEval && (
         <div className="hud-eval">
+          <span
+            className={`hud-speed-badge speed-${evaluation.speedTier}`}
+          >
+            {speedLabel}
+          </span>
           <span className={`hud-eval-badge tier-${evaluation.tier}`}>
             {evalLabel}
           </span>
