@@ -1,9 +1,7 @@
 import "./ResultModal.css";
 
-// リザルト画面モーダル（Step 2-4b-1：独立UIコンポーネント）
-// 見たみのみ：受け取った勝敗とスコアを金銀風に表示し、
-// ボタン押下で onRematch / onReturnTitle を呼ぶだけ。
-// 勝敗判定・KO数・残りHPの集計・バトル状態更新は親コンポーネントの責任。
+// リザルト画面モーダル：見たみのみ、受け取った勝敗とスコアを金銀風に表示し、
+// ボタン押下で onRematch / onReturnTitle を呼ぶだけ
 export default function ResultModal({
   isOpen,
   winner,

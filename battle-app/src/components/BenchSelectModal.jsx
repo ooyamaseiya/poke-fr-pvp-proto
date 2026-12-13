@@ -1,9 +1,7 @@
 import "./BenchSelectModal.css";
 
-// 控え選択モーダル（Step 2-4a-1：独立UIコンポーネント）
-// 見たみのみ：受け取った benchPokemons を金銀風に表示し、
-// タップされた控えポケモンの配列インデックスを onSelect に通知するだけ。
-// 状態更新・戦闘不能判定・目隠し画面との連携は親コンポーネントの責任。
+// 控え選択モーダル：見たみのみ、受け取った benchPokemons を金銀風に表示し、
+// タップされた控えポケモンの配列インデックスを onSelect に通知するだけ
 export default function BenchSelectModal({
   isOpen,
   playerLabel,
@@ -12,7 +10,6 @@ export default function BenchSelectModal({
 }) {
   if (!isOpen) return null;
 
-  // 控えは最大3体表示
   const bench = Array.isArray(benchPokemons)
     ? benchPokemons.slice(0, 3)
     : [];

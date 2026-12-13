@@ -102,9 +102,7 @@ function StadiumBackdrop() {
             strokeWidth="3.5"
           />
         </svg>
-        {/* 敵側台座（楕円） */}
         <div className="battle-base-enemy" />
-        {/* 味方側台座（楕円） */}
         <div className="battle-base-player" />
       </div>
     </>

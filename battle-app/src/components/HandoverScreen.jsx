@@ -1,7 +1,5 @@
 import { useEffect } from "react";
 
-// P1とP2のスマホ手渡しの中継画面。
-// 数秒後に自動でP2のエントリー画面へ遷移する。
 export default function HandoverScreen({ onContinue }) {
   const delayMs = 2500;
 

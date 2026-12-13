@@ -1,7 +1,5 @@
-/* ===== オンラインロビー画面（Step Net-2） ===== */
 /* 金銀風：DotGothic16・白背景＋太黒枠・max-width 420px（app-shell 準拠） */
 
-/* 操作ボタン列 */
 .lobby-actions {
   display: flex;
   flex-direction: column;
@@ -9,7 +7,6 @@
   margin-bottom: 12px;
 }
 
-/* ステップ①：合言葉参加フォーム */
 .lobby-join {
   border: 3px solid var(--ink);
   box-shadow: 3px 3px 0 var(--ink);
@@ -28,7 +25,6 @@
   margin: 0;
 }
 
-/* 4桁ルームコード入力：大きめの文字で入力しやすく */
 .lobby-code-input {
   font-family: inherit;
   font-size: 32px;
@@ -49,11 +45,10 @@
   color: #b5b5b5;
 }
 
-/* ステップ①：CPUとたいせん（1人テスト）セクション（区切り線付き） */
 .lobby-cpu {
   border: 3px solid var(--ink);
   box-shadow: 3px 3px 0 var(--ink);
-  border-top: 4px dashed #b5b5b5; /* 上と（P1/P2 セクション）を区切る */
+  border-top: 4px dashed #b5b5b5;
   padding: 10px;
   margin-bottom: 12px;
   display: flex;
@@ -69,7 +64,6 @@
   margin: 0;
 }
 
-/* AIレベル選択（ラジオ） */
 .lobby-ai-toggle {
   display: flex;
   gap: 12px;
@@ -88,7 +82,6 @@
   margin: 0;
 }
 
-/* エラーメッセージ（404／409 等） */
 .lobby-error {
   font-size: 12px;
   font-weight: bold;
@@ -101,7 +94,6 @@
   margin: 0 0 12px;
 }
 
-/* ステップ②：上部ルーム情報バー */
 .lobby-info-bar {
   border: 3px solid var(--ink);
   background: #efefef;
@@ -119,14 +111,12 @@
   gap: 8px;
 }
 
-/* ルームコード：大きく見やすく */
 .lobby-room-code {
   font-size: 22px;
   font-weight: bold;
   letter-spacing: 3px;
 }
 
-/* 自分 P1 / P2 バッジ */
 .lobby-badge {
   font-size: 12px;
   font-weight: bold;
@@ -140,7 +130,6 @@
   font-weight: bold;
 }
 
-/* 登録済みパーティ一覧 */
 .lobby-my-team {
   border: 3px solid var(--ink);
   box-shadow: 3px 3px 0 var(--ink);
@@ -181,7 +170,6 @@
   height: 28px;
 }
 
-/* 待機メッセージ */
 .lobby-wait-msg {
   font-size: 12px;
   font-weight: bold;

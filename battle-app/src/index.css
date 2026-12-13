@@ -26,7 +26,6 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* ドット絵：ピクセル描画（全画像に適用） */
 img {
   image-rendering: pixelated;
   image-rendering: -moz-crisp-edges;
@@ -37,7 +36,6 @@ img {
   image-rendering: -moz-crisp-edges;
 }
 
-/* スマホ縦画面（最大幅420px）を基準に中央配置 */
 .app-shell {
   max-width: 420px;
   margin: 0 auto;
@@ -58,7 +56,6 @@ img {
   overflow: hidden;
 }
 
-/* レトロウィンドウ：白背景＋太め黒枠 */
 .window {
   background: #fff;
   border: 4px solid var(--ink);
@@ -83,7 +80,6 @@ img {
   margin: 0 0 12px;
 }
 
-/* ボタン */
 .btn {
   background: #fff;
   border: 3px solid var(--ink);
@@ -113,9 +109,6 @@ img {
   color: #fff;
 }
 
-/* ===== 6体エントリー画面 ===== */
-
-/* 選出スロット（6枠：先発3 / 控え3） */
 .slot-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -171,7 +164,6 @@ img {
   margin-top: auto;
 }
 
-/* ポケモン一覧グリッド */
 .pokemon-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -221,14 +213,12 @@ img {
   color: var(--ink);
 }
 
-/* 下部フッターボタン */
 .entry-footer {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-/* カメラでスキャンボタン（Step B-3） */
 .scan-bar {
   display: flex;
   justify-content: center;
@@ -239,7 +229,6 @@ img {
   background: #ffd93b;
 }
 
-/* スキャン登録通知（Step B-3） */
 .entry-notice {
   font-size: 12px;
   font-weight: bold;
@@ -252,7 +241,6 @@ img {
   margin: 0 0 12px;
 }
 
-/* ===== 中継画面 ===== */
 .handover-message {
   font-size: 20px;
   font-weight: bold;

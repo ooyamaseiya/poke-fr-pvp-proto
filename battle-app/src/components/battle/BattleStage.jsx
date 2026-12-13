@@ -17,7 +17,6 @@ function PokemonCard({
 }) {
   const isAttacker =
     animState.attackerSide === side && animState.attackerIndex === index;
-  // 全体攻撃：targetIndices の対象スロット全員に被弾リアクションを付与
   const targetList =
     Array.isArray(animState.targetIndices) && animState.targetIndices.length > 0
       ? animState.targetIndices
@@ -91,13 +90,6 @@ function PokemonCard({
   );
 }
 
-// HUDカード（ステータス枠：タイプ・名前・HPバー）
-// スプライト本体から分離したステータス枠。
-// 敵：ステージ内左上の縦並びオーバーレイ（.hud-enemy）。
-// 味方：ステージ直下の専用エリア（.battle-player-hud-area）。
-// selectable な状態（味方カード）ではタップで同じポケモンを選択する。
-// evaluation（選択中の技から受ける相性）が渡されると、
-// 相性バッジ＋言葉の連合表示行を追加する（仮選択中のみ）。
 function HudCard({
   pokemon,
   side,
@@ -132,7 +124,6 @@ function HudCard({
             : "こうかなし"
       : "";
 
-  // すばやさによる先攻・後攻バッジ（determineTurnOrder と同一基準）
   const speedLabel = showEval
     ? evaluation.speedTier === "fast"
       ? "⚡せんこう"
@@ -160,7 +151,6 @@ function HudCard({
       onKeyDown={selectable ? handleKeyDown : undefined}
       aria-pressed={selectable ? ariaPressed : undefined}
     >
-      {/* 1段目：小さな前向き立ち絵＋タイプアイコン＋ポケモン名（横並び） */}
       <div className="hud-card-top">
         {!isPlayerSide && pokemon.sprites?.front && (
           <img
@@ -187,7 +177,6 @@ function HudCard({
         )}
         <span className="hud-name">{pokemon.name}</span>
       </div>
-      {/* 2段目：HPバー */}
       <div className="hp-bar">
         <div
           className="hp-fill"
@@ -197,7 +186,6 @@ function HudCard({
           }}
         />
       </div>
-      {/* 3段目（仮選択中のみ）：すばやさの先攻・後攻＋相性バッジ＋言葉 */}
       {showEval && (
         <div className="hud-eval">
           <span
@@ -210,7 +198,6 @@ function HudCard({
           </span>
         </div>
       )}
-      {/* 4段目（味方側のみ）：HP数値＋疲労中バッジ */}
       {isPlayerSide && (
         <div className="hud-card-bottom">
           <span className="battle-hp">
@@ -230,10 +217,6 @@ function HudCard({
   );
 }
 
-// バトルフィールド共通コンポーネント（BattleScreen / OnlineBattleScreen 共通）
-// 仮選択中（pendingPokemon が存在する間）のみ、仮選択ポケモン側の「相手」である
-// 各相手ポケモンの HUDカード（div.hud-card）内に相性バッジ＋言葉の
-// 連合表示を追加する（旧 OpponentTargetOverlay の統合）。
 export default function BattleStage({
   topField,
   bottomField,
@@ -259,8 +242,6 @@ export default function BattleStage({
     >
       <StadiumBackdrop />
 
-      {/* Layer 6：HUD（敵：ステージ内・左上 縦3段）
-          仮選択中（pendingSide="player"）には各カードに相性バッジ＋言葉を追加 */}
       <div className="hud-enemy">
         {topField.map((p, i) => {
           const cardProps = getTopCardProps ? getTopCardProps(p, i) : {};
@@ -327,9 +308,6 @@ export default function BattleStage({
       </div>
     </section>
 
-    {/* 味方ステータス専用エリア：ステージの直下（メッセージウィンドウの上）。
-        オーバーレイではない独立エリアで、味方ポケモンの後ろ姿に被らない。
-        selectable なカードはタップで同じポケモンを選択できる。 */}
     <div className="battle-player-hud-area">
       <div className="hud-player">
         {bottomField.map((p, i) => {

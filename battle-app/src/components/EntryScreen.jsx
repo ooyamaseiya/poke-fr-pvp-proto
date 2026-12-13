@@ -5,10 +5,7 @@ import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js"
 import { recognizePickImage } from "../utils/pickApi.js";
 import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
 
-// 6体エントリー画面（P1 / P2 共用）
-// 将来、ステップB（カメラOCR読み取り）に差し替えやすいよう独立コンポーネント。
-// Step Net-2：オプショナルな 1プレイヤー専用モード（singlePlayerLabel 指定時）。
-// 未指定時は従来通り、オフライン 2人登録モードで動作する。
+// 6体エントリー画面（P1 / P2 共用）：singlePlayerLabel 指定時は 1プレイヤー専用モード
 export default function EntryScreen({
   player,
   playerColor,
@@ -21,7 +18,6 @@ export default function EntryScreen({
   const [team, setTeam] = useState(selected ?? []);
   const isSingleMode = singlePlayerLabel !== undefined && singlePlayerLabel !== null;
 
-  // カメラスキャン関連State（Step B-3）
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [scanStatusMessage, setScanStatusMessage] = useState("");
@@ -30,14 +26,11 @@ export default function EntryScreen({
 
   const isComplete = team.length === TEAM_SIZE;
 
-  // ===== 音声ガイド（Step TTS-1）=====
   // 最後に読み上げたモードのキー（重複読み上げ防止）
   const lastSpokenKeyRef = useRef("");
   // 6体達成を 1 回だけ読み上げるためのフラグ
   const wasCompleteRef = useRef(false);
 
-  // 画面表示時（初回マウント時）の案内：
-  // 1 プレイヤーモード（オンライン）／オフライン 2 人モード
   useEffect(() => {
     stopSpeaking(); // 直前の画面（ロビー等）の残響を止めてから案内
     const key = isSingleMode ? "entry:single" : `entry:${player}`;
@@ -50,11 +43,10 @@ export default function EntryScreen({
       );
     }
     return () => {
-      stopSpeaking(); // アンマウント時クリーンアップ
+      stopSpeaking();
     };
   }, [isSingleMode, player]);
 
-  // 6体揃った瞬間（未達成 → 達成に変わった 1 回のみ）
   useEffect(() => {
     if (isComplete && !wasCompleteRef.current) {
       wasCompleteRef.current = true;
@@ -77,10 +69,6 @@ export default function EntryScreen({
     setTeam(shuffled.slice(0, TEAM_SIZE));
   };
 
-  // ===== 「🎲 おまかせ6たい」（1プレイヤー専用モードのみ） =====
-  // POKEMON_MASTER（SQLite一覧のフォールバック）からランダムに6体を選び、
-  // 先発3＋控え3の6枠を一括で埋める。候補が6体未満のときは
-  // 重複を許可して6枠を埋める。
   const randomSix = () => {
     unlockTts();
     if (POKEMON_MASTER.length >= TEAM_SIZE) {
@@ -97,9 +85,6 @@ export default function EntryScreen({
     }
   };
 
-  // ===== カメラスキャン関連（Step B-3） =====
-
-  // 「📷 ピックを スキャン」ボタン押下：モーダルを開き、ONNXモデルを読み込む
   const handleOpenCamera = async () => {
     unlockTts();
     setScanStatusMessage("モデルを じゅんびちゅう...");
@@ -115,10 +100,8 @@ export default function EntryScreen({
     }
   };
 
-  // 定期フレームでのONNX自動検出（canvas224：224×224に描画済み）
-  // useCallback でメモ化：EntryScreen の毎レンダでの再生成を防ぎ、
-  // CameraScanModal 側の自動推論ループ useEffect が不要に再実行されないようにする。
-  // 戻り値は { isDetected, score } オブジェクトそのもの（score を保持するため）。
+  // useCallback でメモ化：EntryScreen の毎レンダでの再生成による
+  // CameraScanModal 側 useEffect の不要な再実行を防ぐ
   const handleCameraFrame = useCallback(async (canvas224) => {
     try {
       return await detectPickBack(canvas224);
@@ -128,7 +111,6 @@ export default function EntryScreen({
     }
   }, []);
 
-  // 手動・自動キャプチャ時のサーバー送信 → チーム登録
   const handleCameraCapture = async (highResDataUrl) => {
     if (isSubmitting) return; // 多重送信防止
     setIsSubmitting(true);
@@ -138,7 +120,6 @@ export default function EntryScreen({
       const result = await recognizePickImage(highResDataUrl);
       console.debug("[EntryScreen] recognize-pick result:", result);
 
-      // アプリ内マスターデータとの照合（id → name の優先順）
       const matchedPokemon =
         POKEMON_MASTER.find(
           (p) => String(result.pokemonId) === String(p.id)
@@ -177,7 +158,6 @@ export default function EntryScreen({
         return;
       }
 
-      // 登録成功：手動選択と同じロジックでチーム配列に追加
       setTeam((t) => (t.length < TEAM_SIZE ? [...t, resolvedPokemon] : t));
       setEntryNotice(`${resolvedPokemon.name} を スキャンで とうろくした！`);
       // 1体登録ごとにモーダルを閉じ、プレイヤーが枠を確認して次へ進む安全設計
@@ -190,7 +170,6 @@ export default function EntryScreen({
     }
   };
 
-  // モダルを閉じる
   const handleCloseCamera = () => {
     setIsCameraOpen(false);
     setIsSubmitting(false);
@@ -210,7 +189,6 @@ export default function EntryScreen({
 
       {entryNotice && <p className="entry-notice">{entryNotice}</p>}
 
-      {/* 上部：カメラスキャンボタン（6体未満のみ有効） */}
       <div className="scan-bar">
         <button
           className="btn btn-scan"
@@ -223,7 +201,6 @@ export default function EntryScreen({
         </button>
       </div>
 
-      {/* 上部：選出スロット（6枠） */}
       <div className="slot-grid">
         {Array.from({ length: TEAM_SIZE }).map((_, i) => {
           const slotPokemon = team[i];
@@ -253,7 +230,6 @@ export default function EntryScreen({
         })}
       </div>
 
-      {/* 中部：テスト用ポケモン一覧（タップで追加） */}
       <div className="pokemon-grid">
         {POKEMON_MASTER.map((p) => (
           <button
@@ -279,7 +255,6 @@ export default function EntryScreen({
         ))}
       </div>
 
-      {/* 下部：決定ボタン */}
       <div className="entry-footer">
         {isSingleMode && onCancel && (
           <button className="btn" data-sfx="cancel" onClick={onCancel}>
@@ -317,7 +292,6 @@ export default function EntryScreen({
         </button>
       </div>
 
-      {/* カメラスキャンモーダル（Step B-3） */}
       <CameraScanModal
         isOpen={isCameraOpen}
         isSubmitting={isSubmitting}

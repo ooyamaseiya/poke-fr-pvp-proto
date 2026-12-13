@@ -72,7 +72,6 @@ export default function OnlineBattleScreen({
     };
   }, []);
 
-  // Step 3: 技マスタ（演出レシピ）の取得・キャッシュ（オフライン時は静かに無視）
   useEffect(() => {
     loadMoveMaster();
   }, []);
@@ -111,18 +110,14 @@ export default function OnlineBattleScreen({
       for (const atk of turnResult.attacks) {
         const attackerSide = toVisualSide(atk.attackerPlayer);
         const defenderSide = toVisualSide(atk.defenderPlayer);
-        // perTargetDamages からダメージを受けた（dmg > 0）インデックスを抽出。
-        // 未定義・空の場合は [defenderIndex] にフォールバックする。
         const targetIndices =
           Array.isArray(atk.perTargetDamages) && atk.perTargetDamages.length > 0
             ? atk.perTargetDamages
                 .map((d, i) => (d > 0 ? i : null))
                 .filter((i) => i !== null)
             : [atk.defenderIndex];
-        // Step 3: 技マスタ（/api/moves）から技名の演出レシピを解決。
-        // 未登録・オフライン（null）の場合は従来どおり自動エフェクト・SE で再生する。
-        // P1/P2 双方の画面で同じ技名 → 同じレシピが解決され、
-        // 同一エフェクト・SE が再生される。
+        // 技マスタから演出レシピを解決：未登録・オフライン（null）なら従来どおり自動エフェクト・SE。
+        // P1/P2 双方で同じ技名→同じレシピが解決され、同一エフェクト・SE が再生される。
         const recipe = getMoveRecipe(atk.moveName);
         const baseAnim = {
           attackerSide,

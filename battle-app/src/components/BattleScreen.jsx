@@ -49,7 +49,6 @@ const PHASE_REPLACE_P2 = "REPLACE_P2";
 const PHASE_TEST_END = "TEST_END";
 const PHASE_RESULT = "RESULT";
 
-// バトル画面（オフライン2人対戦）
 export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const p1 = normalizeTeam(p1Team);
   const p2 = normalizeTeam(p2Team);
@@ -89,7 +88,6 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     };
   }, []);
 
-  // Step 3: 技マスタ（演出レシピ）の取得・キャッシュ（オフライン時は静かに無視）
   useEffect(() => {
     loadMoveMaster();
   }, []);
@@ -140,12 +138,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       attacker,
       defenderField,
     );
-    // 攻撃前の生存ポケモンのインデックス配列（全体攻撃の対象スロット）
     const targetIndices = defenderField
       .map((p, i) => (p.isFainted ? null : i))
       .filter((i) => i !== null);
-    // Step 3: 技マスタ（/api/moves）から技名の演出レシピを解決。
-    // 未登録・オフライン（null）の場合は従来どおり自動エフェクト・SE で再生する。
     const recipe = getMoveRecipe(attacker.moveName);
     const baseAnim = {
       attackerSide,

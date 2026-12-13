@@ -20,7 +20,6 @@ import {
 } from "@tabler/icons-react";
 import "./TypeBadge.css";
 
-// 18タイプ定義マップ（アイコン・背景色・文字/アイコン色）
 const TYPE_MAP = {
   "ノーマル": { icon: IconCircleDot, bg: "#A8A77A", fg: "#FFFFFF" },
   "ほのお": { icon: IconFlame, bg: "#F97316", fg: "#FFFFFF" },
@@ -42,12 +41,6 @@ const TYPE_MAP = {
   "フェアリー": { icon: IconSparkles, bg: "#F472B6", fg: "#FFFFFF" },
 };
 
-/**
- * タイプアイコンバッジ（金銀風・太枠UIに馴染ませる）
- * @param {string} type - 日本語のタイプ名（例: "ほのお", "はがね"）
- * @param {boolean} showLabel - true のときはアイコンの横にタイプ名テキストも表示
- * @param {'sm'|'md'} size - 'sm' はアイコン12px、'md' はアイコン14px
- */
 export default function TypeBadge({ type, showLabel = false, size = "sm" }) {
   if (!type || typeof type !== "string") return null;
   const def = TYPE_MAP[type];

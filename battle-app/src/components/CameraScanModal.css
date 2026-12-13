@@ -1,7 +1,5 @@
-/* ===== カメラ撮影モーダル（Step B-1）===== */
 /* 金銀風：DotGothic16 / #F8F8F8背景＋太め黒枠＋二重枠 / スマホ縦画面 */
 
-/* オーレイ（背景）：画面全体を覆う */
 .camera-scan-modal {
   position: fixed;
   inset: 0;
@@ -12,7 +10,6 @@
   background: rgba(0, 0, 0, 0.75);
 }
 
-/* モーダル本体（金銀風ウィンドウ） */
 .camera-scan-modal-window {
   width: 92%;
   max-width: 380px;
@@ -20,13 +17,11 @@
   color: #181818;
   font-family: "DotGothic16", "Dot Gothic 16", monospace, sans-serif;
   border: 4px solid #181818;
-  /* 金銀風二重枠：外側4px黒 → 白2px → 内側黒2px */
   box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #181818;
   padding: 16px;
   user-select: none;
 }
 
-/* ヘッダー */
 .camera-scan-modal-header {
   background: #fff;
   border-bottom: 3px solid #181818;
@@ -50,7 +45,6 @@
   line-height: 1.3;
 }
 
-/* カメラビューファインダーエリア */
 .camera-scan-modal-viewfinder {
   position: relative;
   overflow: hidden;
@@ -60,14 +54,13 @@
   border: 3px solid #181818;
 }
 
-/* 映像（iOS Safari 対策：autoPlay / playsInline / muted を JSX 側で付与） */
+/* iOS Safari 対策：autoPlay / playsInline / muted を JSX 側で付与 */
 .camera-scan-modal-video {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-/* ピック裏面合わせ用ガイド枠（中央：縦長） */
 .camera-scan-modal-guide {
   position: absolute;
   top: 50%;
@@ -78,22 +71,18 @@
   pointer-events: none;
 }
 
-/* 探索中：黄色の点線 */
 .camera-scan-modal-guide-scanning {
   border: 3px dashed #F8C028;
 }
 
-/* 検出中：緑の実線 */
 .camera-scan-modal-guide-detected {
   border: 4px solid #30B830;
 }
 
-/* 送信中：青の実線 */
 .camera-scan-modal-guide-submitting {
   border: 4px solid #2860D8;
 }
 
-/* 送信中の半透明オーバーレイ（処理中であることを示す） */
 .camera-scan-modal-submit-overlay {
   position: absolute;
   inset: 0;
@@ -101,7 +90,6 @@
   pointer-events: none;
 }
 
-/* デバッグ：ON/OFF トグルボタン（ビューファインダー右上） */
 .camera-scan-modal-debug-toggle {
   position: absolute;
   top: 4px;
@@ -119,12 +107,10 @@
   cursor: pointer;
 }
 
-/* デバッグ：ON/OFF トグルボタン（押下時の押し込み感） */
 .camera-scan-modal-debug-toggle:active {
   transform: translate(1px, 1px);
 }
 
-/* デバッグパネル（確率スコア＆224×224クロップ可視化：左下） */
 .camera-scan-modal-debug-panel {
   position: absolute;
   bottom: 80px;
@@ -140,7 +126,6 @@
   pointer-events: none; /* 誤タップ防止 */
 }
 
-/* カメラエラー時のメッセージ */
 .camera-scan-modal-error {
   position: absolute;
   inset: 0;
@@ -155,12 +140,10 @@
   color: #fff;
 }
 
-/* 撮影用（非表示）キャンバス */
 .camera-scan-modal-canvas {
   display: none;
 }
 
-/* アクションボタンエリア（下部：縦並び） */
 .camera-scan-modal-actions {
   display: flex;
   flex-direction: column;
@@ -185,14 +168,12 @@
   background: #e8e8e8;
 }
 
-/* アクティブ：枠色・背景の変化＋金銀風押し込み */
 .camera-scan-modal-button:active {
   transform: translate(2px, 2px);
   box-shadow: 0 0 0 #181818;
   background: #ffe13b;
 }
 
-/* メインボタン：青 */
 .camera-scan-modal-button-main {
   background: #2860D8;
   color: #fff;
@@ -202,13 +183,11 @@
   background: #1e4cc0;
 }
 
-/* サブボタン */
 .camera-scan-modal-button-sub {
   background: #fff;
   color: #181818;
 }
 
-/* 無効時（カメラ未準備 / 送信中） */
 .camera-scan-modal-button:disabled {
   opacity: 0.5;
   cursor: not-allowed;

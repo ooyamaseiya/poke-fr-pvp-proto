@@ -7,7 +7,6 @@ import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
 import { playBgm, stopBgm } from "./utils/battleBgm.js";
 import { playUiSfx } from "./utils/battleSfx.js";
 
-// モード選択画面（Step Net-2）：オフライン／オンラインの導線
 function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
   return (
     <div className="window">
@@ -37,9 +36,6 @@ function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
   );
 }
 
-// ゲームフェーズ（画面遷移）の管理
-// MODE -> ENTRY_P1 -> HANDOVER_TO_P2 -> ENTRY_P2 -> BATTLE
-//      -> ONLINE_LOBBY -> ONLINE_BATTLE（Step Net-3：通信対戦）
 export default function App() {
   const [phase, setPhase] = useState("MODE");
   const [p1Team, setP1Team] = useState([]);
@@ -52,9 +48,8 @@ export default function App() {
     setPhase("ENTRY_P1");
   }, []);
 
-  // BGM（Step BGM-1）：タイトル・ロビー・エントリー画面の間、'title' をループ再生
-  // バトル画面（BATTLE / ONLINE_BATTLE）へ遷移したときは stopBgm() で終了し、
-  // バトル画面側の制御に委ねる。
+  // BGM：タイトル・ロビー・エントリー画面の間は 'title' をループ再生。
+  // バトル画面へ遷移したときは stopBgm() で終了し、バトル画面側の制御に委ねる
   useEffect(() => {
     if (phase === "BATTLE" || phase === "ONLINE_BATTLE") {
       stopBgm();
@@ -86,9 +81,8 @@ export default function App() {
     setPhase("MODE");
   }, []);
 
-  // UI操作SE（Step UI-SFX）：グローバルクリック委譲（Event Delegation）。
-  // document レベルで click を捕捉し、操作可能なUI要素なら音色を判定して
-  // playUiSfx() を再生する。個別コンポーネントの onClick を触らない。
+  // UI操作SE：グローバルクリック委譲（Event Delegation）。
+  // document レベルで click を捕捉して音色を判定し playUiSfx() を再生（個別コンポーネントの onClick を触らない）
   useEffect(() => {
     const UI_SFX_TYPES = new Set(["confirm", "cancel", "select", "click"]);
     const handleGlobalClick = (event) => {
@@ -118,7 +112,6 @@ export default function App() {
       document.removeEventListener("click", handleGlobalClick, { capture: true });
   }, []);
 
-  // オンライン：両者の準備完了通知（OnlineLobbyScreen のポーリング検知）
   const handleBattleReady = useCallback((payload) => {
     setOnlineReady(payload);
     setPhase("ONLINE_BATTLE");

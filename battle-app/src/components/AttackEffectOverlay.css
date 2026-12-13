@@ -1,20 +1,5 @@
-/* ===== Step UI-3: タイプ別攻撃エフェクト（AttackEffectOverlay）===== */
-/* インライン SVG + CSS @keyframes のみで完結する軽量エフェクト。
-   配色はルート要素の CSS 変数（--fx-primary / --fx-secondary / --fx-glow）で注入。
-   再生時間はすべて 440ms 以内（effect フェーズ 450ms に収まる）。 */
-/*
-   Step 1 追加：全体攻撃の多点ヒット対応。
-   JSX 側が 3スロット座標マップ（PLAYER_SLOTS / ENEMY_SLOTS）で
-   origin（攻撃起点 1点）・targets（着弾点 最大3点）を生成し、
-   SlashFX / BurstFX / SparkleFX / BeamFX / BlizzardFX が
-   targets 全座標に着弾エフェクトを描画する。
-   各ターゲットは同時描画（animationDelay は追加しない）のため、
-   各アニメーションの「delay 込み総再生時間 440ms 以内」の制約は維持される。
-   AuraFX のみ従来通り origin（1点）に描画。
-   prefers-reduced-motion 用の .fx-ring も targets 各座標に配置される。
-*/
+/* 全アニメーションは delay 込み 440ms 以内で完走（effect フェーズ 450ms に収まる） */
 
-/* ルート：ステージ全体を覆う非操作オーバーレイ */
 .fx-overlay {
   position: absolute;
   inset: 0;
@@ -29,7 +14,7 @@
   height: 100%;
 }
 
-/* 共有：SVG 要素を「自分自身の中心」基準でスケール・回転するための設定 */
+/* 要素自身の中心基準でスケール・回転 */
 .fx-ring,
 .fx-slash,
 .fx-sparkle,
@@ -40,8 +25,6 @@
   transform-origin: center;
 }
 
-/* ===== ① slash（斬撃・打撃系）===== */
-/* 斜め交差の鋭い光線：被弾点中心でスケールアウト + フェード */
 .fx-slash {
   stroke: var(--fx-primary);
   stroke-width: 2.4;
@@ -50,7 +33,6 @@
   animation: fx-slash-pop 380ms ease-out forwards;
 }
 
-/* 2 本目の光線：glow 色 + 若干の時間差 */
 .fx-slash-b {
   stroke: var(--fx-glow);
   animation-delay: 50ms;
@@ -73,7 +55,6 @@
   }
 }
 
-/* 衝撃リング：被弾点中心から広がる */
 .fx-ring {
   fill: none;
   stroke: var(--fx-primary);
@@ -82,7 +63,6 @@
   animation: fx-ring-burst 360ms ease-out forwards;
 }
 
-/* 2 重目のリング：glow 色 + 時間差 */
 .fx-ring-b {
   stroke: var(--fx-glow);
   animation-delay: 60ms;
@@ -102,7 +82,6 @@
   }
 }
 
-/* ドット火花：--fx-dx / --fx-dy で外側へ弾けてフェードアウト */
 .fx-dot {
   fill: var(--fx-glow);
   opacity: 0;
@@ -123,9 +102,6 @@
   }
 }
 
-/* ===== ② beam（飛翔・ビーム系）===== */
-/* 起点 → 被弾点へのエネルギー線：dashoffset で一瞬で伸びて消える
-   （pathLength=100 で長さを正規化済み） */
 .fx-beam-outer {
   stroke: var(--fx-primary);
   stroke-width: 3;
@@ -136,7 +112,6 @@
   animation: fx-beam-draw 420ms ease-out forwards;
 }
 
-/* ビームの芯：細い glow 線 */
 .fx-beam-core {
   stroke: var(--fx-glow);
   stroke-width: 1.2;
@@ -165,8 +140,6 @@
   }
 }
 
-/* ===== ③ burst（爆発・波動系）===== */
-/* でんきのジグザグ稲波パス：チカチカ点滅して消える */
 .fx-bolt {
   fill: none;
   stroke: var(--fx-glow);
@@ -194,8 +167,6 @@
   }
 }
 
-/* ===== ④ sparkle（金属・光沢系）===== */
-/* 十字星（4芒星）：時間差でキラッと拡大・回転・発光して消える */
 .fx-sparkle {
   fill: var(--fx-glow);
   opacity: 0;
@@ -220,7 +191,6 @@
   }
 }
 
-/* 中央の鋭い斜めフラッシュ：slash と同じポップで発光 */
 .fx-spark-flash {
   stroke: var(--fx-glow);
   stroke-width: 1.6;
@@ -229,8 +199,6 @@
   animation: fx-slash-pop 360ms ease-out forwards;
 }
 
-/* ===== ⑤ aura（変化・オーラ系）===== */
-/* 楕円リング：攻撃側の足元からふわっと上昇して消える */
 .fx-aura-ring {
   fill: none;
   stroke: var(--fx-primary);
@@ -239,12 +207,10 @@
   animation: fx-aura-rise 250ms ease-out forwards;
 }
 
-/* 2 本目：secondary 色 */
 .fx-aura-ring-b {
   stroke: var(--fx-secondary);
 }
 
-/* 3 本目：glow 色 */
 .fx-aura-ring-c {
   stroke: var(--fx-glow);
 }
@@ -263,7 +229,6 @@
   }
 }
 
-/* オーラ粒子：上方向へふわっと上昇 */
 .fx-aura-particle {
   fill: var(--fx-glow);
   opacity: 0;
@@ -281,11 +246,8 @@
   }
 }
 
-/* ===== ⑥ blizzard（専用: ふぶき）===== */
-/* 相手陣地全体を吹き荒れる猛吹雪。
-   全アニメーションは animation-delay + animation-duration <= 440ms で完走する。 */
+/* blizzard（専用: ふぶき）：全アニメーションは 440ms 以内で完走 */
 
-/* 冷気フラッシュ幕：対象陣地エリアを覆う半透明の冷気フラッシュ */
 .fx-blizzard-curtain {
   fill: var(--fx-secondary);
   opacity: 0;
@@ -307,8 +269,6 @@
   }
 }
 
-/* 強風ストリーク線：dash が陣地横幅いっぱいに高速で吹き抜ける
-   （pathLength=100 で長さを正規化済み） */
 .fx-blizzard-streak {
   stroke: var(--fx-primary);
   stroke-linecap: round;
@@ -318,7 +278,6 @@
   animation: fx-blizzard-streak-rush 320ms linear forwards;
 }
 
-/* 色バリエーション（配色は CSS 変数のみ） */
 .fx-blizzard-streak-secondary {
   stroke: var(--fx-secondary);
 }
@@ -344,8 +303,6 @@
   }
 }
 
-/* 氷晶・雪の結晶：回転＋拡大＋風向きへのスライドしながら消える
-   （スライド量は --fx-slip / --fx-drop で JSX 側から注入） */
 .fx-blizzard-crystal {
   fill: var(--fx-glow);
   opacity: 0;
@@ -373,8 +330,6 @@
   }
 }
 
-/* ===== ⑦ charge_orb（発生系：光球収束）===== */
-/* 光点：外側から中心へ収束しながらフェードアウト */
 .fx-charge-dot {
   fill: var(--fx-glow);
   opacity: 0;
@@ -397,7 +352,6 @@
   }
 }
 
-/* 中央の光球：収束に合わせて膨らんで消える */
 .fx-charge-core {
   fill: var(--fx-primary);
   opacity: 0;
@@ -420,8 +374,6 @@
   }
 }
 
-/* ===== ⑨ ground_wave（軌道・全体系：地走り衝撃波）===== */
-/* 足元を水平方向へ広がる楕円リング（2重目：glow 色 + 時間差） */
 .fx-ground-wave {
   fill: none;
   stroke: var(--fx-primary);
@@ -450,7 +402,6 @@
   }
 }
 
-/* 地面ライン：水平方向へ伸びてフェード */
 .fx-ground-line {
   stroke: var(--fx-secondary);
   stroke-width: 1.2;
@@ -474,8 +425,6 @@
   }
 }
 
-/* ===== ⑩ ice_crystals（着弾系：氷晶散乱）===== */
-/* 雪の結晶：回転しながら下方向へスライドして消える */
 .fx-ice-crystal {
   fill: var(--fx-glow);
   opacity: 0;
@@ -498,8 +447,6 @@
   }
 }
 
-/* ===== ⑪ bolt_strike（着弾系：稲妻）===== */
-/* 上方から落ちるジグザグ稲波：チカチカ点滅して消える */
 .fx-bolt-strike {
   fill: none;
   stroke: var(--fx-glow);
@@ -530,8 +477,7 @@
   }
 }
 
-/* ===== アクセシビリティ：動体過敏対策 ===== */
-/* 移動・回転・点滅を抑制し、被弾点のシンプルなフェードリングのみにする */
+/* prefers-reduced-motion：被弾点のシンプルなフェードリングのみにする */
 @media (prefers-reduced-motion: reduce) {
   .fx-overlay * {
     animation: none !important;

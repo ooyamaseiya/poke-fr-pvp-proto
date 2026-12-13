@@ -1,4 +1,3 @@
-// 攻撃演出シーケンス共通ヘルパー（BattleScreen / OnlineBattleScreen 共通）
 import {
   playAttackSfx,
   playCutInSfx,
@@ -7,10 +6,6 @@ import {
 } from "./battleSfx.js";
 import { speak } from "./battleTts.js";
 
-/**
- * 1回の攻撃演出（announce → [cutin] → windup → effect → hit → hp_drop）を実行する。
- * 途中でキャンセルされた場合は false、完走した場合は true を返す。
- */
 export async function playAttackSequence({
   baseAnim,
   announceMessage,

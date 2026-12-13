@@ -10,15 +10,11 @@ import {
 import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
 import "./OnlineLobbyScreen.css";
 
-// ポーリング間隔：1000ms（Step Net-2 仕様）
 const POLL_INTERVAL_MS = 1000;
 
 /**
- * オンラインロビー画面（Step Net-2）
- * 3つの画面ステップを管理する：
- *  ① 入室メニュー（roomCode === null）：ルーム作成（P1）／合言葉参加（P2）
- *  ② ルーム待機 ＆ 自分のパーティ登録（1秒間隔の HTTP ポーリング）
- *  ③ 両者の準備完了（status === 'SELECT'）→ onBattleReady で App.jsx へ通知
+ * オンラインロビー画面：入室メニュー → ルーム待機＆パーティ登録 →
+ * 両者準備完了（status === 'SELECT'）で onBattleReady
  */
 export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   const [roomCode, setRoomCode] = useState(null);
@@ -37,16 +33,14 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   // 音声ガイド：最後に読み上げたフェーズのキー（ポーリングの重複読み上げ防止）
   const lastSpokenKeyRef = useRef("");
 
-  // アンマウント時：再生中の音声を停止（クリーンアップ）
   useEffect(() => {
     return () => {
       stopSpeaking();
     };
   }, []);
 
-  // ===== 音声ガイド（Step TTS-1）：フェーズ状態が変化した瞬間だけ 1 回読み上げ =====
-  // 1秒ポーリングで再描画が走るため、lastSpokenKeyRef でキー管理し、
-  // 状態が変化したときのみ speak() を呼ぶ。
+  // フェーズ状態が変化した瞬間だけ 1 回読み上げ（1秒ポーリングの再描画を
+  // lastSpokenKeyRef のキー管理で抑制）
   const isCpuModeEarly = roomState?.mode === "cpu";
   const oppJoinedEarly =
     player === "P1"
@@ -56,15 +50,12 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     let key = "";
     let text = "";
     if (roomCode === null) {
-      // 入室メニュー表示時
       key = "lobby:menu";
       text = "ルームをつくるか、あいことばをいれてね";
     } else if (!isCpuModeEarly && !oppJoinedEarly) {
-      // ルーム作成後・P2 入室待ち
       key = "lobby:waiting-opp";
       text = "ルームができたよ！あいてにばんごうをおしえてね";
     } else if (myTeam !== null && roomState?.status !== "SELECT") {
-      // 自分のパーティ登録済み・相手待ち
       key = "lobby:waiting-team";
       text = "あいてのじゅんびをまっているよ";
     }
@@ -74,8 +65,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     }
   }, [roomCode, myTeam, roomState, isCpuModeEarly, oppJoinedEarly]);
 
-  // ===== ステップ②：1秒間隔のルーム状態ポーリング =====
-  // roomCode がある間のみ実行。アンマウント時・退出時に必ず clearInterval。
+  // roomCode がある間のみ実行：アンマウント時・退出時に必ず clearInterval
   useEffect(() => {
     if (!roomCode) return;
     let cancelled = false;
@@ -92,7 +82,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
         const state = await fetchRoomState(roomCode, player);
         if (cancelled) return;
         setRoomState(state);
-        // ステップ③：両者の準備完了を検知 → バトル開始通知（1回のみ）
         if (state.status === "SELECT" && !battleReadyRef.current) {
           battleReadyRef.current = true;
           stop();
@@ -115,7 +104,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     };
   }, [roomCode, player, onBattleReady]);
 
-  // ===== ステップ①：ルームを つくる（P1） =====
   const handleCreate = useCallback(async () => {
     unlockTts();
     if (isWorking) return;
@@ -133,7 +121,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     }
   }, [isWorking]);
 
-  // ===== ステップ①：ルームに はいる（P2） =====
   const handleJoin = useCallback(async () => {
     unlockTts();
     if (isWorking) return;
@@ -150,16 +137,12 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       setPlayer("P2");
       setRoomState(result.state);
     } catch (err) {
-      // 404（ルームが 存在しない）／409（ルームが 満員）など：サーバーのメッセージを案内
       setError(err.message);
     } finally {
       setIsWorking(false);
     }
   }, [isWorking, joinCode]);
 
-  // ===== ステップ①：CPUと たいせん（1人テスト） =====
-  // P2（CPU）はサーバー側で入室・6体登録済み。
-  // P1 がパーティを登録した瞬間に SELECT となり、ステップ②でそのまま onBattleReady へ。
   const handleCreateCpu = useCallback(async () => {
     unlockTts();
     if (isWorking) return;
@@ -177,7 +160,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     }
   }, [isWorking, aiLevel]);
 
-  // ===== ステップ②：6体登録完了 → サーバーに送信 =====
   const handleSingleComplete = useCallback(
     async (team) => {
       setShowEntry(false);
@@ -204,13 +186,11 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     [roomCode, player, onBattleReady]
   );
 
-  // エントリー中を中止してロビー待機へ戻る（チームは破棄）
   const handleCancelEntry = useCallback(() => {
     setShowEntry(false);
     setError("");
   }, []);
 
-  // ===== ステップ②：自分のパーティ登録中（EntryScreen 1プレイヤーモード） =====
   if (roomCode !== null && showEntry) {
     return (
       <EntryScreen
@@ -221,7 +201,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     );
   }
 
-  // ===== ステップ①：入室メニュー =====
   if (roomCode === null) {
     return (
       <div className="window">
@@ -267,7 +246,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
           </button>
         </div>
 
-        {/* CPUとたいせん（1人テスト）セクション */}
         <div className="lobby-cpu">
           <p className="lobby-cpu-label">CPUと たいせん（1人テスト）</p>
           <div className="lobby-ai-toggle" role="radiogroup" aria-label="AIレベル">
@@ -320,8 +298,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     );
   }
 
-  // ===== ステップ②：ルーム待機 ＆ 自分のパーティ登録 =====
-  // CPUモード（1人テスト）：相手はCPU。レベル表示とルームコード表示を切り替える。
   const isCpuMode = roomState?.mode === "cpu";
   const aiLevelLabel = roomState?.aiLevel === "normal" ? "ふつう" : "ランダム";
   const oppKey = player === "P1" ? "P2" : "P1";
@@ -332,8 +308,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       ? "じゅんびOK"
       : "えらびちゅう";
 
-  // 待機メッセージ：P2未入室はコード案内、P2入室済み・相手未登録は登録待ち
-  // CPUモード：相手はCPU（常に入室済み）なのでルームコード案内は不要
   const waitMessage = isCpuMode ? (
     <>CPUの たいせん じゅんびが かんりょうしました。はじまる まつ…</>
   ) : player === "P1" && !oppJoined ? (
@@ -350,7 +324,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
         {player} の つうしんロビー
       </div>
 
-      {/* 上部：ルーム情報バー（常時表示） */}
       <div className="lobby-info-bar">
         <div className="lobby-info-row">
           <span className="lobby-room-code">

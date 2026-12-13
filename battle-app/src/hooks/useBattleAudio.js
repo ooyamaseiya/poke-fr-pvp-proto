@@ -3,7 +3,6 @@ import { getSfxMuted, setSfxMuted } from "../utils/battleSfx.js";
 import { getTtsMuted, setTtsMuted } from "../utils/battleTts.js";
 import { getBgmMuted, setBgmMuted } from "../utils/battleBgm.js";
 
-// SFX / 音声ガイド(TTS) / BGM のミュート状態とトグルを一元管理するフック
 export function useBattleAudio() {
   const [sfxMuted, setSfxMutedState] = useState(getSfxMuted);
   const [ttsMuted, setTtsMutedState] = useState(getTtsMuted);

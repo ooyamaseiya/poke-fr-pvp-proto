@@ -1,10 +1,8 @@
-// バトル用純粋関数・定数モジュール（BattleScreen / OnlineBattleScreen 共通）
 import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
 
 export const MAX_TURNS = 6;
 export const FALLBACK_TEAM = POKEMON_MASTER.slice(0, LEAD_COUNT);
 
-// 演出状態の初期値（AttackEffectOverlay / SpecialCutInOverlay が参照）
 export const INITIAL_ANIM_STATE = {
   phase: "idle",
   attackerSide: null,
@@ -20,7 +18,6 @@ export const INITIAL_ANIM_STATE = {
   damage: 0,
   gimmickType: "",
   attackerName: "",
-  // Step 3: 技登録コンソールの演出レシピ（/api/moves から解決）
   fxColorType: "",
   fxLayers: [],
   fxDurationMs: 450,
@@ -28,13 +25,11 @@ export const INITIAL_ANIM_STATE = {
   sfxHitId: "",
 };
 
-// props を受けて先発3体の配列に正規化（未定義・空配列はフォールバック）
 export function normalizeTeam(team) {
   if (!Array.isArray(team) || team.length === 0) return FALLBACK_TEAM;
   return team.slice(0, LEAD_COUNT);
 }
 
-// フィールド上の状態を初期化
 export function makeField(team) {
   return team.map((p) => ({
     ...p,
@@ -51,7 +46,6 @@ export function calculateDamage(attacker, defender) {
   return Math.max(15, Math.floor(base * variance));
 }
 
-// 全体攻撃の結果だけを事前計算
 export function computeDamageResult(attacker, defenderField) {
   let totalDamage = 0;
   const nextField = defenderField.map((p) => {
@@ -89,7 +83,6 @@ export function updateFatigue(field, attacked) {
   return preventSoftlock(decremented);
 }
 
-// すばやさ比較による先攻・後攻の決定（同速はランダム）
 export function determineTurnOrder(p1Pokemon, p2Pokemon) {
   if (p1Pokemon.spd > p2Pokemon.spd) {
     return { first: "P1", second: "P2", isTie: false };
@@ -105,13 +98,11 @@ export function determineTurnOrder(p1Pokemon, p2Pokemon) {
   };
 }
 
-// 生存ポケモン数（フィールド生存数 + 控え数）
 export function countAlive(field, bench) {
   const fieldAlive = field.filter((p) => !p.isFainted).length;
   return fieldAlive + bench.length;
 }
 
-// 残りHP合計（場の生存HP + 控えmaxHp）
 export function calcTotalRemainingHp(field, bench) {
   const fieldHp = field.reduce(
     (sum, p) => sum + (p.isFainted ? 0 : Math.max(0, p.currentHp)),
@@ -165,7 +156,6 @@ export function judgeBattleResult(
   return { winner, reason, p1Ko, p2Ko, p1RemainingHp, p2RemainingHp };
 }
 
-// HPバーの色（>50% 緑 / 21〜50% 黄 / <=20% 赤）
 export function hpBarColor(p) {
   const ratio = p.currentHp / p.maxHp;
   if (ratio > 0.5) return "#30B830";
@@ -173,10 +163,6 @@ export function hpBarColor(p) {
   return "#E83030";
 }
 
-// ===== 攻撃相性・評価ヘルパー（BattleConfirmBox の相手データ表示用）=====
-
-// 18タイプの相性表（攻撃タイプ → 防御タイプ → 倍率）
-// 未記載の組み合わせは 1倍（通常）。0 は「こうかがない」（無効）。
 export const TYPE_CHART = {
   "ノーマル": { "いわ": 0.5, "はがね": 0.5, "ゴースト": 0 },
   "ほのお": { "くさ": 2, "こおり": 2, "むし": 2, "はがね": 2, "みず": 0.5, "いわ": 0.5, "ドラゴン": 0.5, "ほのお": 0.5 },
@@ -198,19 +184,8 @@ export const TYPE_CHART = {
   "フェアリー": { "かくとう": 2, "ドラゴン": 2, "あく": 2, "どく": 0.5, "はがね": 0.5, "フェアリー": 0.5 },
 };
 
-// 未設定のタイプのフォールバック
 export const DEFAULT_TYPE = "ノーマル";
 
-/**
- * 攻撃技タイプ × 防御側タイプ1/タイプ2 の相性倍率を計算する。
- * どちらかの防御タイプが未設定（空・null）の場合は残りの1タイプだけで算出。
- * 攻撃タイプが未設定（空・null）の場合は「ノーマル」でフォールバック。
- * 未知のタイプの組み合わせは 1倍（通常）を返す（クラッシュしない）。
- * @param {string} moveType - 攻撃技のタイプ
- * @param {string} targetType1 - 防御側のメインタイプ
- * @param {string} targetType2 - 防御側のサブタイプ（任意）
- * @returns {number} 相性倍率（0 / 0.5 / 1 / 2 / 4 など）
- */
 export function getTypeEffectiveness(moveType, targetType1, targetType2) {
   const attackType = moveType || DEFAULT_TYPE;
   const chartRow = TYPE_CHART[attackType];
@@ -224,26 +199,10 @@ export function getTypeEffectiveness(moveType, targetType1, targetType2) {
   return multiplier;
 }
 
-/**
- * 攻撃側ポケモン1体と相手ポケモン1体を受け取り、
- * 相性ラベル・先攻目安・ダメージ目安を返す。
- * データ欠損（空文字・null・undefined）はデフォルト値で安全に計算する。
- * @param {object} attacker - 攻撃側ポケモン（moveType / atk / spd など）
- * @param {object} defender - 相手ポケモン（type1 / type2 / def / spd / maxHp など）
- * @returns {{
- *   effectiveness: number,
- *   label: string,
- *   tier: string,
- *   speedLabel: string,
- *   speedTier: string,
- *   damageHint: string,
- * }}
- */
 export function evaluateAttackTarget(attacker, defender) {
   const atk = attacker || {};
   const def = defender || {};
 
-  // タイプ相性（未設定は「ノーマル」でフォールバック）
   const moveType = atk.moveType || DEFAULT_TYPE;
   const targetType1 = def.type1 || def.type || DEFAULT_TYPE;
   const targetType2 = def.type2 || null;
@@ -266,14 +225,12 @@ export function evaluateAttackTarget(attacker, defender) {
           ? "weak"
           : "none";
 
-  // 先攻・後攻の目安（すばやさ比較。未設定は 0 で扱い）
   const atkSpd = Number(atk.spd) || 0;
   const defSpd = Number(def.spd) || 0;
   const speedLabel =
     atkSpd > defSpd ? "せんこう有利" : atkSpd === defSpd ? "どうそく" : "こうこう";
   const speedTier = atkSpd > defSpd ? "fast" : atkSpd === defSpd ? "tie" : "slow";
 
-  // ダメージ目安（calculateDamage のベース値 × 相性倍率。乱数なしの概算）
   const atkStat = Number(atk.atk) || 100;
   const defStat = Number(def.def) || 100;
   const base = Math.floor(atkStat * 0.65 - defStat * 0.25);

@@ -1,10 +1,8 @@
 import * as ort from "onnxruntime-web";
 
-// ONNX推論ヘルパー（Step B-2）
-// モデル: public/models/pick_detector.onnx
-//   入力:  [1, 3, 224, 224] float32 / RGB / NCHW、値域 0.0〜1.0（pixel / 255.0 のみ）
-//   出力:  [1, 1] float32、sigmoid適用済み確率値（0.0〜1.0）
-//   タスク: 2クラス画像分類（ガイド枠内にピック裏面が適切に収まっているか）
+// ONNX推論：public/models/pick_detector.onnx
+//   入力: [1, 3, 224, 224] float32 / RGB / NCHW、値域 0.0〜1.0（pixel / 255.0 のみ）
+//   出力: [1, 1] float32、sigmoid適用済み確率値（0.0〜1.0）
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/pick_detector.onnx`;
 const MODEL_SIZE = 224;
@@ -13,10 +11,6 @@ const MODEL_SIZE = 224;
 let session = null;
 let sessionPromise = null;
 
-/**
- * モデルを読み込む（1回だけ）。読み込み中・読み込み済みの重複ロードを防ぐ。
- * @returns {Promise<ort.InferenceSession>}
- */
 export async function loadPickDetectorModel() {
   if (session) return session;
   if (!sessionPromise) {
@@ -35,12 +29,6 @@ export async function loadPickDetectorModel() {
   return sessionPromise;
 }
 
-/**
- * 224×224 に描画済みの canvas を受け取り、ピック裏面検出を実行する。
- * @param {HTMLCanvasElement} canvas224 - 224×224 に描画済みのキャンバス
- * @param {number} [threshold=0.85] - 検出判定閾値
- * @returns {Promise<{isDetected: boolean, score: number}>}
- */
 export async function detectPickBack(canvas224, threshold = 0.85) {
   const session = await loadPickDetectorModel();
 

@@ -10,7 +10,6 @@ const TOGGLE_BASE_STYLE = {
   lineHeight: 1.2,
 };
 
-// ヘッダー用 SFX / 音声ガイド / BGM ミュート切替ボタン群
 export default function BattleAudioControls({
   sfxMuted,
   ttsMuted,
