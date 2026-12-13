@@ -68,25 +68,32 @@
     return TYPE_THEME_MAP[type] || FALLBACK_THEME;
   }
 
-  // レイヤー別パーツ選択肢（[value, label]）
+  // レイヤー別パーツ選択肢（[value, label]）：fxCatalog.js の全 17 パーツ
   const LAYER1_OPTIONS = [
     ['', 'なし'],
     ['aura_rise', 'aura_rise（足元オーラ上昇）'],
-    ['charge_orb', 'charge_orb（光球収束）'],
+    ['charge_orb', 'charge_orb（光球チャージ）'],
+    ['ground_stomp', 'ground_stomp（踏み込み波紋）'],
+    ['dark_mist', 'dark_mist（暗黒・毒のモヤ）'],
   ];
   const LAYER2_OPTIONS = [
     ['', 'なし'],
-    ['beam_ray', 'beam_ray（ビーム）'],
-    ['wind_storm', 'wind_storm（吹雪・疾風ストリーク）'],
+    ['beam_ray', 'beam_ray（直線ビーム）'],
+    ['wind_storm', 'wind_storm（吹雪・疾風）'],
     ['ground_wave', 'ground_wave（地走り衝撃波）'],
+    ['meteor_rain', 'meteor_rain（流星・弾幕降り）'],
+    ['wave_surge', 'wave_surge（波濤・炎の壁）'],
   ];
   const LAYER3_OPTIONS = [
     ['', 'なし'],
     ['slash_cross', 'slash_cross（交差斬撃）'],
     ['burst_ring', 'burst_ring（衝撃波リング）'],
-    ['sparkle_star', 'sparkle_star（十字星）'],
+    ['sparkle_star', 'sparkle_star（十字星フラッシュ）'],
     ['ice_crystals', 'ice_crystals（氷晶散乱）'],
-    ['bolt_strike', 'bolt_strike（稲妻）'],
+    ['bolt_strike', 'bolt_strike（稲妻ストライク）'],
+    ['rock_drop', 'rock_drop（岩石落とし）'],
+    ['pillar_erupt', 'pillar_erupt（エネルギー柱噴出）'],
+    ['claw_triple', 'claw_triple（3本爪の引っかき）'],
   ];
   const LAYER_LABELS = {};
   for (const [v, l] of LAYER1_OPTIONS.concat(LAYER2_OPTIONS, LAYER3_OPTIONS)) {
@@ -286,109 +293,486 @@
   }
 
   // ---- ② ミニバトルステージ SVG プレビュー ----
-  // 攻撃起点：味方中央スロット (50,74) / 着弾点：敵中央スロット (50,30)
-  // 各パーツの SVG 文字列を返す関数マップ（pv-* クラスの CSS アニメーション）
+  // AttackEffectOverlay.jsx と同構造：2×2 ドットグリッド（<rect>）＋直角折線、
+  // 起点(origin)/着弾点(targets)基準で scale(fxScale) を適用する。
+  // CSS アニメーションは moves.html の pv-* クラス。
 
-  const STAR_POINTS =
-    '0,-5 1.25,-1.25 5,0 1.25,1.25 0,5 -1.25,1.25 -5,0 -1.25,-1.25';
-  const SNOW_POINTS =
-    '4,0 0.9,0.5 2,3.5 0,1 -2,3.5 -0.9,0.5 -4,0 -0.9,-0.5 -2,-3.5 0,-1 2,-3.5 0.9,-0.5';
+  const PV_DOT = 2;
+  const PV_INK = '#181818';
 
-  const BURST_DOTS = [
-    { dx: 14, dy: 0 },
-    { dx: 7, dy: 12 },
-    { dx: -7, dy: 12 },
-    { dx: -14, dy: 0 },
-    { dx: -7, dy: -12 },
-    { dx: 7, dy: -12 },
-    { dx: 0, dy: 14 },
-    { dx: 0, dy: -14 },
-  ];
+  // ピクセルグリッド整列（2 ドット単位スナップ）
+  function pvSnap(v) {
+    return Math.round(v / PV_DOT) * PV_DOT;
+  }
 
-  const SPARKLE_OFFSETS = [
-    { x: -11, y: -9, delay: 0 },
-    { x: 11, y: -7, delay: 60 },
-    { x: -9, y: 9, delay: 120 },
-    { x: 10, y: 8, delay: 180 },
-  ];
+  // 2×2 の1ドット（<rect>）
+  function pvDot(x, y, fill, cls, style) {
+    const c = cls ? ` class="${cls}"` : '';
+    const s = style ? ` style="${style}"` : '';
+    return `<rect x="${pvSnap(x)}" y="${pvSnap(y)}" width="${PV_DOT}" height="${PV_DOT}" fill="${fill}"${c}${s}/>`;
+  }
 
-  const PREVIEW_PARTS = {
-    aura_rise: () => `<g>
-      <ellipse class="pv-aura-ring" cx="50" cy="74" rx="9" ry="3.2"/>
-      <ellipse class="pv-aura-ring pv-aura-ring-b" cx="50" cy="74" rx="7" ry="2.6" style="animation-delay:90ms"/>
-      <ellipse class="pv-aura-ring pv-aura-ring-c" cx="50" cy="74" rx="5" ry="2" style="animation-delay:180ms"/>
-      <circle class="pv-aura-particle" cx="44" cy="74" r="1.4"/>
-      <circle class="pv-aura-particle" cx="50" cy="76" r="1.4" style="animation-delay:90ms"/>
-      <circle class="pv-aura-particle" cx="56" cy="74" r="1.4" style="animation-delay:180ms"/>
-    </g>`,
-    charge_orb: () => `<g>
-      <circle class="pv-charge-dot" cx="36" cy="74" r="1.8" style="--charge-dx:14px;--charge-dy:0px"/>
-      <circle class="pv-charge-dot" cx="64" cy="74" r="1.8" style="--charge-dx:-14px;--charge-dy:0px"/>
-      <circle class="pv-charge-dot" cx="50" cy="60" r="1.8" style="--charge-dx:0px;--charge-dy:14px;animation-delay:40ms"/>
-      <circle class="pv-charge-dot" cx="50" cy="88" r="1.8" style="--charge-dx:0px;--charge-dy:-14px;animation-delay:40ms"/>
-      <circle class="pv-charge-core" cx="50" cy="74" r="4"/>
-    </g>`,
-    beam_ray: () => `<g>
-      <line class="pv-beam-outer" x1="50" y1="74" x2="50" y2="30" pathLength="100"/>
-      <line class="pv-beam-core" x1="50" y1="74" x2="50" y2="30" pathLength="100"/>
-      <circle class="pv-ring" cx="50" cy="30" r="6"/>
-      <circle class="pv-ring pv-ring-b" cx="50" cy="30" r="6"/>
-    </g>`,
-    wind_storm: () => `<g>
-      <rect class="pv-wind-curtain" x="0" y="14" width="100" height="34"/>
-      <line class="pv-wind-streak" x1="0" y1="16" x2="100" y2="22" pathLength="100" style="stroke-width:1.8"/>
-      <line class="pv-wind-streak pv-wind-streak-glow" x1="0" y1="26" x2="100" y2="30" pathLength="100" style="stroke-width:2.2;animation-delay:40ms"/>
-      <line class="pv-wind-streak" x1="0" y1="34" x2="100" y2="42" pathLength="100" style="stroke-width:1.5;animation-delay:20ms"/>
-      <line class="pv-wind-streak pv-wind-streak-glow" x1="0" y1="22" x2="100" y2="32" pathLength="100" style="stroke-width:1.2;animation-delay:60ms"/>
-      <line class="pv-wind-streak pv-wind-streak-secondary" x1="0" y1="40" x2="100" y2="45" pathLength="100" style="stroke-width:1.8;animation-delay:90ms"/>
-      <circle class="pv-ring" cx="50" cy="30" r="6"/>
-    </g>`,
-    ground_wave: () => `<g>
-      <ellipse class="pv-ground-wave" cx="50" cy="78" rx="14" ry="4"/>
-      <ellipse class="pv-ground-wave pv-ground-wave-b" cx="50" cy="78" rx="10" ry="3" style="animation-delay:60ms"/>
-      <line class="pv-ground-line" x1="30" y1="83" x2="70" y2="83"/>
-    </g>`,
-    slash_cross: () => `<g>
-      <line class="pv-slash" x1="34" y1="46" x2="66" y2="14"/>
-      <line class="pv-slash pv-slash-b" x1="34" y1="14" x2="66" y2="46"/>
-      <circle class="pv-ring" cx="50" cy="30" r="7"/>
-      ${BURST_DOTS.slice(0, 6).map((d, i) =>
-        `<circle class="pv-dot" cx="50" cy="30" r="1.6" style="--fx-dx:${d.dx}px;--fx-dy:${d.dy}px;animation-delay:${i * 30}ms"/>`
-      ).join('')}
-    </g>`,
-    burst_ring: () => `<g>
-      <circle class="pv-ring" cx="50" cy="30" r="7"/>
-      <circle class="pv-ring pv-ring-b" cx="50" cy="30" r="7"/>
-      ${BURST_DOTS.map((d, i) =>
-        `<circle class="pv-dot" cx="50" cy="30" r="1.7" style="--fx-dx:${d.dx}px;--fx-dy:${d.dy}px;animation-delay:${i * 20}ms"/>`
-      ).join('')}
-    </g>`,
-    sparkle_star: () => `<g>
-      ${SPARKLE_OFFSETS.map((o) =>
-        `<g transform="translate(${50 + o.x} ${30 + o.y})"><polygon class="pv-sparkle" points="${STAR_POINTS}" style="animation-delay:${o.delay}ms"/></g>`
-      ).join('')}
-      <line class="pv-spark-flash" x1="38" y1="42" x2="62" y2="18"/>
-    </g>`,
-    ice_crystals: () => {
-      const offsets = [
-        { x: -10, y: -8, scale: 1.0, delay: 0 },
-        { x: 10, y: -6, scale: 0.8, delay: 50 },
-        { x: -7, y: 8, scale: 0.9, delay: 20 },
-        { x: 8, y: 7, scale: 0.7, delay: 70 },
-        { x: 0, y: -11, scale: 0.6, delay: 40 },
+  // w×h の矩形ドット枠（外周のみ）
+  function pvFrameDots(x, y, w, h, fill) {
+    const dots = [];
+    for (let c = 0; c < w / PV_DOT; c++) {
+      dots.push([x + c * PV_DOT, y]);
+      dots.push([x + c * PV_DOT, y + h - PV_DOT]);
+    }
+    for (let r = 1; r < h / PV_DOT; r++) {
+      dots.push([x, y + r * PV_DOT]);
+      dots.push([x + w - PV_DOT, y + r * PV_DOT]);
+    }
+    return dots.map(([dx, dy]) => pvDot(dx, dy, fill)).join('');
+  }
+
+  // 基準点中心でスケーリング（位置ズレなく縮小・拡大。scale===1 は素通し）
+  function pvScaleGroup(center, scale, inner) {
+    if (scale === 1) return `<g>${inner}</g>`;
+    const { x, y } = center;
+    return `<g transform="translate(${x} ${y}) scale(${scale}) translate(${-x} ${-y})">${inner}</g>`;
+  }
+
+  // 起点→終点の直角階段折線（x 方向4 / y 方向2 のステップ）
+  function pvStairPoints(x0, y0, x1, y1) {
+    const tx = pvSnap(x1), ty = pvSnap(y1);
+    const pts = [[pvSnap(x0), pvSnap(y0)]];
+    let x = pts[0][0], y = pts[0][1];
+    while (x !== tx || y !== ty) {
+      const dx = tx - x, dy = ty - y;
+      if (Math.abs(dx) >= Math.abs(dy)) x += Math.sign(dx) * Math.min(4, Math.abs(dx));
+      else y += Math.sign(dy) * Math.min(2, Math.abs(dy));
+      pts.push([x, y]);
+    }
+    return pts.map((p) => p.join(',')).join(' ');
+  }
+
+  // 起点→着弾点のビームドット列（中心コア＋左右2ドットの太さ）
+  function pvBeamDots(origin, target) {
+    const dx = target.x - origin.x, dy = target.y - origin.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const n = Math.max(8, Math.round(len / 2.5));
+    const px = -dy / len, py = dx / len;
+    const seen = new Map();
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const cx = origin.x + dx * t, cy = origin.y + dy * t;
+      for (const [off, core] of [[-2, false], [0, true], [2, false]]) {
+        const x = pvSnap(cx + px * off), y = pvSnap(cy + py * off);
+        const key = x + ',' + y;
+        const prev = seen.get(key);
+        if (!prev || (core && !prev.core)) seen.set(key, { x, y, core });
+      }
+    }
+    return [...seen.values()];
+  }
+
+  // 17 パーツの SVG 文字列生成（origin/targets/scale/isPlayerAttack を受ける）
+  const PV_PARTS = {
+    aura_rise(origin, targets, scale, isPlayerAttack) {
+      const rows = [
+        { dy: 6, half: 7, color: 'var(--fx-primary)', delay: 0 },
+        { dy: 4, half: 4, color: 'var(--fx-secondary)', delay: 60 },
+        { dy: 2, half: 2, color: 'var(--fx-glow)', delay: 120 },
       ];
-      return `<g>
-      ${offsets.map((o) =>
-        `<g transform="translate(${50 + o.x} ${30 + o.y}) scale(${o.scale})"><polygon class="pv-ice-crystal" points="${SNOW_POINTS}" style="animation-delay:${o.delay}ms"/></g>`
-      ).join('')}
-      <circle class="pv-ring" cx="50" cy="30" r="6"/>
-    </g>`;
+      const particles = [
+        { x: -6, y: 0, delay: 0 },
+        { x: 0, y: 1, delay: 50 },
+        { x: 6, y: 0, delay: 100 },
+        { x: 0, y: 3, delay: 150 },
+      ];
+      let inner = '';
+      for (const row of rows) {
+        let dots = '';
+        for (let k = 0; k < row.half * 2 + 1; k++) {
+          dots += pvDot(origin.x - row.half * PV_DOT + k * PV_DOT, origin.y + row.dy, row.color);
+        }
+        inner += `<g class="pv-aura-row" style="animation-delay:${row.delay}ms">${dots}</g>`;
+      }
+      for (const p of particles) {
+        inner += pvDot(origin.x + p.x, origin.y + p.y, 'var(--fx-glow)', 'pv-aura-particle', `animation-delay:${p.delay}ms`);
+      }
+      return pvScaleGroup(origin, scale, inner);
     },
-    bolt_strike: () => `<g>
-      <polyline class="pv-bolt" points="56,6 46,16 53,24 48,30"/>
-      <circle class="pv-ring" cx="50" cy="30" r="5"/>
-    </g>`,
+    charge_orb(origin, targets, scale, isPlayerAttack) {
+      const dots = [
+        { dx: -12, dy: 0, delay: 0 },
+        { dx: 12, dy: 0, delay: 0 },
+        { dx: 0, dy: -12, delay: 40 },
+        { dx: 0, dy: 12, delay: 40 },
+        { dx: -12, dy: -12, delay: 80 },
+        { dx: 12, dy: -12, delay: 80 },
+        { dx: -12, dy: 12, delay: 120 },
+        { dx: 12, dy: 12, delay: 120 },
+      ];
+      const coreRing = [[-3, -3], [-1, -3], [1, -3], [-3, -1], [1, -1], [-3, 1], [-1, 1], [1, 1]];
+      let inner = '';
+      for (const d of dots) {
+        inner += pvDot(origin.x + d.dx - 1, origin.y + d.dy - 1, 'var(--fx-glow)', 'pv-charge-dot',
+          `--charge-dx:${-d.dx}px;--charge-dy:${-d.dy}px;animation-delay:${d.delay}ms`);
+      }
+      let core = '';
+      for (const [ox, oy] of coreRing) core += pvDot(origin.x + ox, origin.y + oy, 'var(--fx-primary)');
+      core += pvDot(origin.x - 1, origin.y - 1, 'var(--fx-glow)');
+      inner += `<g class="pv-charge-core">${core}</g>`;
+      return pvScaleGroup(origin, scale, inner);
+    },
+    ground_stomp(origin, targets, scale, isPlayerAttack) {
+      const cy = origin.y + 6;
+      const frames = [{ w: 14, h: 4, delay: 0 }, { w: 24, h: 6, delay: 70 }, { w: 34, h: 8, delay: 140 }];
+      const dust = [
+        { x: -14, y: 4, dx: -8, delay: 0 },
+        { x: 14, y: 4, dx: 8, delay: 60 },
+        { x: -10, y: 8, dx: -6, delay: 120 },
+        { x: 10, y: 8, dx: 6, delay: 180 },
+      ];
+      let inner = '';
+      for (const f of frames) {
+        inner += `<g class="pv-stomp-frame" style="animation-delay:${f.delay}ms">${pvFrameDots(origin.x - f.w / 2, cy - f.h / 2, f.w, f.h, 'var(--fx-primary)')}</g>`;
+      }
+      for (const d of dust) {
+        inner += pvDot(origin.x + d.x, cy + d.y, 'var(--fx-secondary)', 'pv-stomp-dust',
+          `--dust-dx:${d.dx}px;--dust-dy:-4px;animation-delay:${d.delay}ms`);
+      }
+      return pvScaleGroup(origin, scale, inner);
+    },
+    dark_mist(origin, targets, scale, isPlayerAttack) {
+      const SQUARE = [[0, 0], [2, 0], [0, 2], [2, 2]];
+      const CROSS = [[2, 0], [0, 0], [4, 0], [2, -2], [2, 2]];
+      const chunks = [
+        { x: -10, y: 2, shape: 'square', color: 'var(--fx-secondary)', delay: 0 },
+        { x: -4, y: -6, shape: 'cross', color: 'var(--fx-primary)', delay: 50 },
+        { x: 2, y: 0, shape: 'square', color: 'var(--fx-primary)', delay: 100 },
+        { x: 8, y: 4, shape: 'cross', color: 'var(--fx-secondary)', delay: 150 },
+        { x: 0, y: 6, shape: 'cross', color: 'var(--fx-primary)', delay: 200 },
+      ];
+      let inner = '';
+      for (const c of chunks) {
+        let dots = '';
+        for (const [ox, oy] of (c.shape === 'square' ? SQUARE : CROSS)) {
+          dots += pvDot(origin.x + c.x + ox, origin.y + c.y + oy, c.color);
+        }
+        inner += `<g class="pv-mist-chunk" style="animation-delay:${c.delay}ms">${dots}</g>`;
+      }
+      return pvScaleGroup(origin, scale, inner);
+    },
+    beam_ray(origin, targets, scale, isPlayerAttack) {
+      let inner = '';
+      for (const target of targets) {
+        let d = '';
+        for (const p of pvBeamDots(origin, target)) {
+          d += pvDot(p.x, p.y, p.core ? 'var(--fx-glow)' : 'var(--fx-primary)', 'pv-beam-dot');
+        }
+        const dx = target.x - origin.x, dy = target.y - origin.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const px = -dy / len, py = dx / len;
+        [0.3, 0.55, 0.8].forEach((t, i) => {
+          d += pvDot(pvSnap(origin.x + dx * t + px * 4), pvSnap(origin.y + dy * t + py * 4),
+            i % 2 === 0 ? 'var(--fx-glow)' : 'var(--fx-primary)', 'pv-beam-energy', `animation-delay:${i * 40}ms`);
+        });
+        inner += pvScaleGroup(target, scale, d);
+      }
+      return `<g>${inner}</g>`;
+    },
+    wind_storm(origin, targets, scale, isPlayerAttack) {
+      // 画面全体を覆うフィールド系はサイズをそのまま維持（scale 不使用）
+      const area = isPlayerAttack ? { top: 12, height: 36 } : { top: 52, height: 36 };
+      const dir = isPlayerAttack ? 1 : -1;
+      const xStart = dir > 0 ? -24 : 112;
+      const streaks = [
+        { y: 4, len: 8, delay: 0, color: 'primary' },
+        { y: 8, len: 10, delay: 40, color: 'glow' },
+        { y: 12, len: 12, delay: 80, color: 'primary' },
+        { y: 16, len: 10, delay: 120, color: 'primary' },
+        { y: 20, len: 8, delay: 0, color: 'glow' },
+        { y: 24, len: 12, delay: 40, color: 'secondary' },
+        { y: 28, len: 10, delay: 80, color: 'primary' },
+        { y: 32, len: 8, delay: 120, color: 'glow' },
+      ];
+      let inner = `<rect class="pv-wind-curtain" x="0" y="${area.top}" width="100" height="${area.height}" fill="var(--fx-secondary)"/>`;
+      for (const s of streaks) {
+        let dots = '';
+        for (let k = 0; k < s.len; k++) dots += pvDot(xStart + k * PV_DOT, area.top + s.y, `var(--fx-${s.color})`);
+        inner += `<g class="pv-wind-streak" style="--wind-run:${120 * dir}px;animation-delay:${s.delay}ms">${dots}</g>`;
+      }
+      return `<g>${inner}</g>`;
+    },
+    ground_wave(origin, targets, scale, isPlayerAttack) {
+      const start = { x: origin.x, y: origin.y + 6 };
+      let inner = '';
+      for (const target of targets) {
+        const points = pvStairPoints(start.x, start.y, target.x, target.y + 6);
+        inner += pvScaleGroup(target, scale,
+          `<polyline class="pv-wave-edge" points="${points}" pathLength="100"/>` +
+          `<polyline class="pv-wave-body" points="${points}" pathLength="100"/>`);
+      }
+      return `<g>${inner}</g>`;
+    },
+    meteor_rain(origin, targets, scale, isPlayerAttack) {
+      const corners = [[0, 0], [4, 0], [0, 4], [4, 4]];
+      const edges = [[2, 0], [0, 2], [4, 2], [2, 4]];
+      let inner = '';
+      for (const target of targets) {
+        const x = target.x - 3, y = target.y - 3;
+        let rock = '';
+        for (const [ox, oy] of corners) rock += pvDot(x + ox, y + oy, PV_INK);
+        for (const [ox, oy] of edges) rock += pvDot(x + ox, y + oy, 'var(--fx-primary)');
+        rock += pvDot(x + 2, y + 2, 'var(--fx-glow)');
+        inner += pvScaleGroup(target, scale, `<g class="pv-meteor">${rock}</g>`);
+      }
+      return `<g>${inner}</g>`;
+    },
+    wave_surge(origin, targets, scale, isPlayerAttack) {
+      // 画面全体を覆うフィールド系はサイズをそのまま維持（scale 不使用）
+      const area = isPlayerAttack ? { top: 12, height: 36 } : { top: 52, height: 36 };
+      const dy = isPlayerAttack ? -10 : 10;
+      const heights = [3, 2, 4, 3, 2, 4, 3, 2, 4, 3, 2, 4, 3, 2, 4, 3, 2, 4, 3, 2, 4, 3, 2, 4, 3];
+      const rows = [{ top: area.top + 6, delay: 0 }, { top: area.top + area.height - 14, delay: 60 }];
+      let inner = '';
+      for (const row of rows) {
+        let wall = '';
+        for (let i = 0; i < heights.length; i++) {
+          const h = heights[i];
+          for (let r = 0; r < h; r++) {
+            const fill = r === 0 ? 'var(--fx-glow)' : r === h - 1 ? 'var(--fx-secondary)' : 'var(--fx-primary)';
+            wall += pvDot(i * 4, row.top + r * PV_DOT, fill);
+          }
+        }
+        inner += `<g class="pv-surge-wall" style="--surge-dy:${dy}px;animation-delay:${row.delay}ms">${wall}</g>`;
+      }
+      return `<g>${inner}</g>`;
+    },
+    slash_cross(origin, targets, scale, isPlayerAttack) {
+      const sparks = [
+        { x: 12, y: 0, delay: 0 }, { x: -12, y: 0, delay: 30 }, { x: 0, y: 12, delay: 60 },
+        { x: 0, y: -12, delay: 90 }, { x: 8, y: -8, delay: 120 }, { x: -8, y: 8, delay: 150 },
+      ];
+      let inner = '';
+      for (const target of targets) {
+        let slash = '';
+        for (let i = 0; i < 9; i++) {
+          const off = -8 + i * PV_DOT;
+          const core = i >= 3 && i <= 5;
+          const fill = core ? 'var(--fx-glow)' : 'var(--fx-primary)';
+          slash += pvDot(target.x + off - 1, target.y - off - 1, fill);
+          slash += pvDot(target.x + off - 1, target.y + off - 1, fill);
+        }
+        let d = `<g class="pv-slash-x">${slash}</g>`;
+        for (const s of sparks) {
+          d += pvDot(target.x + s.x - 1, target.y + s.y - 1, 'var(--fx-glow)', 'pv-slash-spark',
+            `--spark-dx:${s.x * 0.8}px;--spark-dy:${s.y * 0.8}px;animation-delay:${s.delay}ms`);
+        }
+        inner += pvScaleGroup(target, scale, d);
+      }
+      return `<g>${inner}</g>`;
+    },
+    burst_ring(origin, targets, scale, isPlayerAttack) {
+      const sparks = [
+        { x: 14, y: 0 }, { x: 7, y: 12 }, { x: -7, y: 12 }, { x: -14, y: 0 },
+        { x: -7, y: -12 }, { x: 7, y: -12 }, { x: 0, y: 14 }, { x: 0, y: -14 },
+      ];
+      let inner = '';
+      for (const target of targets) {
+        const frame = pvFrameDots(target.x - 3, target.y - 3, 6, 6, 'var(--fx-primary)') +
+          pvFrameDots(target.x - 2, target.y - 2, 4, 4, 'var(--fx-glow)');
+        let d = `<g class="pv-burst-frame">${frame}</g>`;
+        sparks.forEach((s, i) => {
+          d += pvDot(target.x + s.x - 1, target.y + s.y - 1, 'var(--fx-glow)', 'pv-burst-spark',
+            `--spark-dx:${s.x}px;--spark-dy:${s.y}px;animation-delay:${i * 25}ms`);
+        });
+        inner += pvScaleGroup(target, scale, d);
+      }
+      return `<g>${inner}</g>`;
+    },
+    sparkle_star(origin, targets, scale, isPlayerAttack) {
+      const offsets = [
+        { x: -11, y: -9, delay: 0 }, { x: 11, y: -7, delay: 100 },
+        { x: -9, y: 9, delay: 0 }, { x: 10, y: 8, delay: 100 },
+      ];
+      const PLUS = [[-2, -1], [0, -1], [2, -1], [-1, -3], [-1, 1], [1, -3], [1, 1]];
+      const XMARK = [[-3, -3], [3, -3], [-3, 3], [3, 3]];
+      let inner = '';
+      for (const target of targets) {
+        let d = '';
+        for (const o of offsets) {
+          let plus = '', mark = '';
+          for (const [ox, oy] of PLUS) plus += pvDot(target.x + o.x + ox, target.y + o.y + oy, 'var(--fx-glow)');
+          for (const [ox, oy] of XMARK) mark += pvDot(target.x + o.x + ox, target.y + o.y + oy, 'var(--fx-primary)');
+          d += `<g class="pv-star-plus" style="animation-delay:${o.delay}ms">${plus}</g>`;
+          d += `<g class="pv-star-x" style="animation-delay:${o.delay}ms">${mark}</g>`;
+        }
+        inner += pvScaleGroup(target, scale, d);
+      }
+      return `<g>${inner}</g>`;
+    },
+    ice_crystals(origin, targets, scale, isPlayerAttack) {
+      const offsets = [
+        { x: -10, y: -8, delay: 0 }, { x: 10, y: -6, delay: 40 },
+        { x: -7, y: 8, delay: 80 }, { x: 8, y: 7, delay: 120 },
+      ];
+      const ARMS = [[-2, 0], [2, 0], [0, -2], [0, 2], [-4, 0], [4, 0], [0, -4], [0, 4]];
+      const DIAGONALS = [[-2, -2], [2, -2], [-2, 2], [2, 2]];
+      let inner = '';
+      for (const target of targets) {
+        let d = '';
+        for (const o of offsets) {
+          const cx = target.x + o.x, cy = target.y + o.y;
+          let crystal = pvDot(cx - 1, cy - 1, 'var(--fx-primary)');
+          for (const [ox, oy] of ARMS) crystal += pvDot(cx - 1 + ox, cy - 1 + oy, 'var(--fx-glow)');
+          for (const [ox, oy] of DIAGONALS) crystal += pvDot(cx - 1 + ox, cy - 1 + oy, 'var(--fx-glow)');
+          d += `<g class="pv-crystal" style="--crystal-dx:${o.x * 0.7}px;--crystal-dy:${o.y * 0.7}px;animation-delay:${o.delay}ms">${crystal}</g>`;
+        }
+        inner += pvScaleGroup(target, scale, d);
+      }
+      return `<g>${inner}</g>`;
+    },
+    bolt_strike(origin, targets, scale, isPlayerAttack) {
+      let inner = '';
+      for (const target of targets) {
+        const x = target.x, y = target.y;
+        const points = [
+          [x - 4, y - 26], [x - 4, y - 14], [x + 4, y - 14], [x + 4, y - 4],
+          [x - 2, y - 4], [x - 2, y + 2], [x, y + 2],
+        ].map((p) => p.join(',')).join(' ');
+        inner += pvScaleGroup(target, scale,
+          `<polyline class="pv-bolt-edge" points="${points}"/>` +
+          `<polyline class="pv-bolt-primary" points="${points}"/>` +
+          `<polyline class="pv-bolt-core" points="${points}"/>`);
+      }
+      return `<g>${inner}</g>`;
+    },
+    rock_drop(origin, targets, scale, isPlayerAttack) {
+      const rockDots = [
+        [2, -6, PV_INK], [4, -6, PV_INK], [6, -6, PV_INK], [0, -4, PV_INK],
+        [2, -4, 'var(--fx-secondary)'], [4, -4, 'var(--fx-primary)'], [6, -4, 'var(--fx-secondary)'],
+        [0, -2, PV_INK], [2, -2, 'var(--fx-secondary)'], [4, -2, 'var(--fx-primary)'], [6, -2, 'var(--fx-secondary)'],
+        [0, 0, 'var(--fx-secondary)'], [2, 0, 'var(--fx-secondary)'], [4, 0, 'var(--fx-secondary)'], [6, 0, PV_INK],
+      ];
+      const shards = [
+        { x: -14, y: -8, dx: -8, dy: -6 }, { x: 12, y: -8, dx: 8, dy: -6 },
+        { x: -14, y: 4, dx: -8, dy: 6 }, { x: 12, y: 4, dx: 8, dy: 6 },
+      ];
+      let inner = '';
+      for (const target of targets) {
+        let rock = '';
+        for (const [ox, oy, fill] of rockDots) rock += pvDot(target.x + ox, target.y + oy, fill);
+        let d = `<g class="pv-rock">${rock}</g>`;
+        for (const s of shards) {
+          let sh = '';
+          for (let k = 0; k < 9; k++) {
+            const ox = (k % 3) * PV_DOT, oy = Math.floor(k / 3) * PV_DOT;
+            sh += pvDot(target.x + s.x + ox, target.y + s.y + oy, k === 4 ? 'var(--fx-primary)' : PV_INK);
+          }
+          d += `<g class="pv-rock-shard" style="--shard-dx:${s.dx}px;--shard-dy:${s.dy}px">${sh}</g>`;
+        }
+        inner += pvScaleGroup(target, scale, d);
+      }
+      return `<g>${inner}</g>`;
+    },
+    pillar_erupt(origin, targets, scale, isPlayerAttack) {
+      let inner = '';
+      for (const target of targets) {
+        let pillar = '';
+        for (let r = 0; r < 13; r++) {
+          pillar += pvDot(target.x - 4, target.y - 24 + r * PV_DOT, PV_INK);
+          pillar += pvDot(target.x - 2, target.y - 24 + r * PV_DOT, 'var(--fx-primary)');
+          pillar += pvDot(target.x, target.y - 24 + r * PV_DOT, 'var(--fx-glow)');
+          pillar += pvDot(target.x + 2, target.y - 24 + r * PV_DOT, PV_INK);
+        }
+        inner += pvScaleGroup(target, scale, `<g class="pv-pillar">${pillar}</g>`);
+      }
+      return `<g>${inner}</g>`;
+    },
+    claw_triple(origin, targets, scale, isPlayerAttack) {
+      const lines = [{ ox: -8, oy: -8, delay: 0 }, { ox: -8, oy: -4, delay: 50 }, { ox: -8, oy: 0, delay: 100 }];
+      let inner = '';
+      for (const target of targets) {
+        let d = '';
+        for (const line of lines) {
+          let cl = '';
+          for (let i = 0; i < 5; i++) {
+            cl += pvDot(target.x + line.ox + i * PV_DOT - 1, target.y + line.oy + i * PV_DOT - 1,
+              i % 2 === 0 ? 'var(--fx-glow)' : 'var(--fx-primary)');
+          }
+          d += `<g class="pv-claw" style="animation-delay:${line.delay}ms">${cl}</g>`;
+        }
+        inner += pvScaleGroup(target, scale, d);
+      }
+      return `<g>${inner}</g>`;
+    },
   };
+
+  // 全パーツは一律の (origin, targets, scale, isPlayerAttack) シグネチャを持つ。
+  // 位置引数で渡されるため、各パーツは必要な引数だけ参照する（混同防止）。
+  function renderPvPart(partId, ctx) {
+    const fn = PV_PARTS[partId];
+    return fn ? fn(ctx.origin, ctx.targets, ctx.scale, ctx.isPlayerAttack) : '';
+  }
+
+  // スロット座標：指示書と一致（味方=手前・左下寄り / 敵=奥・右上寄り）
+  const PLAYER_SLOTS = [{ x: 20, y: 74 }, { x: 50, y: 74 }, { x: 80, y: 74 }];
+  const ENEMY_SLOTS = [{ x: 24, y: 30 }, { x: 50, y: 30 }, { x: 76, y: 30 }];
+
+  function getPreviewAttacker() {
+    return $('pvAttackerEnemy').checked ? 'enemy' : 'player';
+  }
+
+  function getPreviewTargetMode() {
+    return $('pvTargetSingle').checked ? 'single' : 'all';
+  }
+
+  // 攻撃側・対象数から起点(origin)と着弾点(targets)を解決
+  function getPreviewGeometry() {
+    const isPlayerAttack = getPreviewAttacker() === 'player';
+    const all = getPreviewTargetMode() === 'all';
+    // P1 攻撃：origin=左下寄り(20,74)、対象=敵。P2 攻撃：origin=右上寄り(76,30)、対象=味方
+    const attackerIndex = isPlayerAttack ? 0 : 2;
+    const defenderSlots = isPlayerAttack ? ENEMY_SLOTS : PLAYER_SLOTS;
+    const targetIndices = all ? [0, 1, 2] : (isPlayerAttack ? [2] : [0]);
+    const targets = targetIndices.map((i) => defenderSlots[i]);
+    const origin = isPlayerAttack ? PLAYER_SLOTS[attackerIndex] : ENEMY_SLOTS[attackerIndex];
+    return { isPlayerAttack, origin, targets, attackerIndex, targetIndices };
+  }
+
+  // 被弾側（対象）のポケモン枠要素リスト
+  function getDefenderFrameEls(geom) {
+    const els = [];
+    for (const i of geom.targetIndices) {
+      els.push(geom.isPlayerAttack ? $('pvMonE' + i) : $('pvMonP' + i));
+    }
+    return els;
+  }
+
+  // 攻撃側・対象に応じてポケモン枠のアクティブ表示を切り替え
+  function updateActiveFrames(geom) {
+    for (let i = 0; i < 3; i++) {
+      const pEl = $('pvMonP' + i);
+      const eEl = $('pvMonE' + i);
+      const pActive = (geom.isPlayerAttack && i === geom.attackerIndex) ||
+        (!geom.isPlayerAttack && geom.targetIndices.includes(i));
+      const eActive = (!geom.isPlayerAttack && i === geom.attackerIndex) ||
+        (geom.isPlayerAttack && geom.targetIndices.includes(i));
+      if (pEl) pEl.classList.toggle('active', pActive);
+      if (eEl) eEl.classList.toggle('active', eActive);
+    }
+  }
+
+  function getFormScale() {
+    const raw = Number($('fieldFxScale').value);
+    if (!Number.isFinite(raw) || raw < 0.1) return MOVE_FX_DEFAULTS.fxScale;
+    return Math.min(2.0, raw);
+  }
+
+  function getFormInterval() {
+    const raw = Number($('fieldFxIntervalMs').value);
+    if (!Number.isFinite(raw) || !Number.isInteger(raw) || raw < 0) return MOVE_FX_DEFAULTS.fxIntervalMs;
+    return Math.min(2000, raw);
+  }
+
+  function getFormShake() {
+    const v = $('fieldFxShake').value;
+    return (v === 'none' || v === 'normal' || v === 'strong') ? v : MOVE_FX_DEFAULTS.fxShake;
+  }
 
   function getFormLayers() {
     return [
@@ -415,30 +799,65 @@
     $('fieldFxShake').value = MOVE_FX_DEFAULTS.fxShake;
   }
 
-  // フォームの現在値でプレビュー（配色・レイヤー）をリアルタイム更新
+  // フォームの現在値（配色・レイヤー・サイズ倍率・攻撃側・対象）でプレビューをリアルタイム更新
   function renderPreview() {
     const svg = $('previewSvg');
     const theme = resolveTheme(getFormColorType());
     svg.style.setProperty('--fx-primary', theme.primary);
     svg.style.setProperty('--fx-secondary', theme.secondary);
     svg.style.setProperty('--fx-glow', theme.glow);
+    const geom = getPreviewGeometry();
+    const scale = getFormScale();
     const layers = getFormLayers();
     $('previewFx').innerHTML = layers
-      .map((id) => (PREVIEW_PARTS[id] ? PREVIEW_PARTS[id]() : ''))
+      .map((id) => renderPvPart(id, { ...geom, scale }))
       .join('');
+    updateActiveFrames(geom);
   }
 
-  // ▶ テスト再生：エフェクト（innerHTML 差し替えで再発火）＋ Web Audio SE
+  // ▶ テスト再生：playAttackSequence と同フローのタイムライン再生
+  // フェーズ1（エフェクト+攻撃SE）→ フェーズ2（揺れ+被弾点滅+被弾SE）→ 間隔でリセット
+  // 連打時は前のタイマーを安全にキャンセルして頭から再生し直す。
+  let playTimers = [];
+
+  function clearPlayTimers() {
+    for (const t of playTimers) window.clearTimeout(t);
+    playTimers = [];
+  }
+
   function testPlay() {
-    renderPreview();
+    clearPlayTimers();
+    const geom = getPreviewGeometry();
+    const stage = $('previewStage');
+    // 直前の揺れ・点滅クラスを落として頭から
+    stage.classList.remove('pv-shake-normal', 'pv-shake-strong');
+    for (const el of getDefenderFrameEls(geom)) el.classList.remove('pv-hit');
+
+    renderPreview(); // fx を innerHTML 差し替えで再発火
     const category = $('fieldMoveCategory').value;
     const presetAttack = $('fieldSfxAttack').value;
     const presetHit = $('fieldSfxHit').value;
     const duration = getFormDuration();
+    const interval = getFormInterval();
+    const shake = getFormShake();
+
+    // フェーズ1：エフェクト描画＋攻撃SE
     playAttackSfx(category, presetAttack);
-    window.setTimeout(() => {
+
+    // フェーズ2（duration 経過後）：エフェクト消去＋揺れ＋被弾点滅＋被弾SE
+    playTimers.push(window.setTimeout(() => {
+      $('previewFx').innerHTML = '';
+      if (shake === 'strong') stage.classList.add('pv-shake-strong');
+      else if (shake === 'normal') stage.classList.add('pv-shake-normal');
+      for (const el of getDefenderFrameEls(geom)) el.classList.add('pv-hit');
       playHitSfx(1, presetHit);
-    }, duration);
+
+      // フェーズ3（interval 経過後）：揺れ・点滅を解除して待機状態へ
+      playTimers.push(window.setTimeout(() => {
+        stage.classList.remove('pv-shake-normal', 'pv-shake-strong');
+        for (const el of getDefenderFrameEls(geom)) el.classList.remove('pv-hit');
+      }, interval));
+    }, duration));
   }
 
   // ---- ③ 技一覧 CRUD ----
@@ -880,6 +1299,13 @@
       'fieldLayer2',
       'fieldLayer3',
       'fieldFxDurationMs',
+      'fieldFxIntervalMs',
+      'fieldFxScale',
+      'fieldFxShake',
+      'pvAttackerPlayer',
+      'pvAttackerEnemy',
+      'pvTargetAll',
+      'pvTargetSingle',
     ];
     for (const id of previewFields) {
       $(id).addEventListener('change', renderPreview);
