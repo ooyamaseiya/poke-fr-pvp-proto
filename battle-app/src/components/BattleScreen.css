@@ -316,19 +316,6 @@
   border: 3px solid var(--ink);
 }
 
-/* Step UI-7: スタジアム白線レイヤー（3D プレーン .battle-ground-plane の内部。
-   SVG 上では正円（<circle>）で描き、rotateX(58deg) によって画面上では
-   「奥に向かってすぼまる楕円」に自然に変換される。
-   pointer-events: none で操作を妨げない。微かな影で白線を引き立てる） */
-.battle-lines {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
-}
-
 /* Step UI-3: AttackEffectOverlay 差し込み口（タイプ別攻撃エフェクトのオーバーレイ）
    操作を妨げないよう pointer-events: none、ステージ全体を覆う */
 .battle-effect-layer {
@@ -438,18 +425,6 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-}
-
-/* コンパクトなステータス枠（名前・HPバー） */
-.battle-status {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  background: #fff;
-  border: 2px solid var(--ink);
-  padding: 3px 4px;
 }
 
 /* HUD内の名前ラベル */
@@ -703,138 +678,6 @@
 .battle-confirm-stat {
   white-space: nowrap;
   font-size: 11px;
-}
-
-/* 下段：相手フィールド（最大3体）のミニステータス（3列） */
-.battle-confirm-targets {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-}
-
-.battle-confirm-target {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  background: #fff;
-  border: 2px solid var(--ink);
-  padding: 3px 2px;
-  min-width: 0;
-}
-
-/* ひんし：グレーアウト＋破線枠で「攻撃対象外」を視覚的に判別 */
-.battle-confirm-target.is-fainted {
-  opacity: 0.55;
-  filter: grayscale(60%);
-  border-style: dashed;
-}
-
-.battle-confirm-target-name {
-  font-size: 10px;
-  font-weight: bold;
-  line-height: 1.1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-.battle-confirm-target-types {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-}
-
-/* 残りHPバー（実数値は隠し・割合表示に留める） */
-.battle-confirm-target-hp {
-  width: 100%;
-  height: 6px;
-  border: 1.5px solid var(--ink);
-  background: #fff;
-  padding: 0.5px;
-}
-
-.battle-confirm-target-hpfill {
-  height: 100%;
-  transition: width 0.45s ease-out;
-}
-
-.battle-confirm-target-fatigue {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.2;
-  white-space: nowrap;
-  background: #fff;
-  border: 1.5px solid var(--ink);
-  padding: 0 3px;
-}
-
-/* 相性ラベル（色で段階を表現） */
-.battle-confirm-target-eval {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.2;
-  white-space: nowrap;
-  padding: 0 3px;
-  border: 1.5px solid var(--ink);
-  background: #fff;
-}
-
-.battle-confirm-target-eval.tier-great {
-  background: #ff5b5b;
-  color: #fff;
-}
-
-.battle-confirm-target-eval.tier-normal {
-  background: #fff;
-}
-
-.battle-confirm-target-eval.tier-weak {
-  background: #ffe13b;
-}
-
-.battle-confirm-target-eval.tier-none {
-  background: #c0c0c0;
-}
-
-/* 先攻・後攻の目安 */
-.battle-confirm-target-speed {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.2;
-  white-space: nowrap;
-  padding: 0 3px;
-  border: 1.5px solid var(--ink);
-  background: #fff;
-}
-
-.battle-confirm-target-speed.speed-fast {
-  background: #ffe13b;
-}
-
-.battle-confirm-target-speed.speed-tie {
-  background: #fff;
-}
-
-.battle-confirm-target-speed.speed-slow {
-  background: #c0c0c0;
-}
-
-.battle-confirm-target-damage {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.battle-confirm-target-fainted {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.2;
-  white-space: nowrap;
-  color: #8a8a8a;
 }
 
 /* OKボタン：金銀風の押しやすいボタン（縦構成の右下に固定） */
