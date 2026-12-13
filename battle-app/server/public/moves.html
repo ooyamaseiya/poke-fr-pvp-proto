@@ -39,7 +39,7 @@
 
     /* ===== プレビュー用の fx パーツ（React 版 AttackEffectOverlay と同構造）=====
        名前空間 pv-* で管理。配色は #previewSvg の CSS 変数で注入。
-       再生時間は fxDurationMs（300〜1200ms）に収まるよう設計。 */
+       再生時間は fxDurationMs（150〜2000ms）に収まるよう設計。 */
     .pv-aura-ring {
       fill: none;
       stroke: var(--fx-primary);
@@ -350,9 +350,28 @@
                 </select>
               </div>
               <div class="field-row">
-                <label for="fieldFxDurationMs">再生時間 (fxDurationMs: ms)</label>
-                <input type="number" id="fieldFxDurationMs" min="300" max="1200" value="450" />
-                <div class="hint">300〜1200ms（デフォルト 450ms）</div>
+                <label for="fieldFxDurationMs">演出時間 (ms)</label>
+                <input type="number" id="fieldFxDurationMs" min="150" max="2000" step="50" value="450" />
+                <div class="hint">エフェクトを表示する長さ（標準: 450ms）</div>
+              </div>
+              <div class="field-row">
+                <label for="fieldFxIntervalMs">技ごとの間隔 (ms)</label>
+                <input type="number" id="fieldFxIntervalMs" min="100" max="2000" step="50" value="350" />
+                <div class="hint">被弾リアクション・次行動までの間（標準: 350ms）</div>
+              </div>
+              <div class="field-row">
+                <label for="fieldFxScale">エフェクトサイズ倍率</label>
+                <input type="number" id="fieldFxScale" min="0.2" max="2.0" step="0.05" value="0.7" />
+                <div class="hint">描画サイズの大きさ（標準: 0.7 / 1.0で等倍）</div>
+              </div>
+              <div class="field-row">
+                <label for="fieldFxShake">着弾時の画面揺れ</label>
+                <select id="fieldFxShake">
+                  <option value="none">なし (none)</option>
+                  <option value="normal" selected>ふつう (normal)</option>
+                  <option value="strong">つよい (strong)</option>
+                </select>
+                <div class="hint">レイヤー3着弾時のステージ振動の強さ</div>
               </div>
               <div class="field-row">
                 <label for="fieldLayer1">レイヤー1（発生・チャージ）</label>
@@ -372,6 +391,9 @@
                   <option value="">なし</option>
                 </select>
               </div>
+            </div>
+            <div class="field-row">
+              <button type="button" id="resetFxParamsBtn" class="btn btn-mini">エフェクト数値を標準に戻す</button>
             </div>
             <div class="hint">レイヤーは 1 → 2 → 3 の順に重ねて描画されます。3レイヤーすべて「なし」の場合、バトル画面では従来の自動エフェクト（技名・タイプ・分類判定）がそのまま使用されます。</div>
           </fieldset>

@@ -110,6 +110,14 @@
     ['explosion_boom', 'explosion_boom（低音爆発ノイズ）'],
   ];
 
+  // 演出調整4項目の初期・クリア・未入力補完で共有する標準値
+  const MOVE_FX_DEFAULTS = {
+    fxDurationMs: 450,
+    fxIntervalMs: 350,
+    fxScale: 0.7,
+    fxShake: 'normal',
+  };
+
   // ---- ① Web Audio API SE ミニシンセ（battleSfx.js と同設計）----
   // 外部音声ファイル不使用：矩形波・三角波・ホワイトノイズのみで生成。
   // AudioContext は遅延生成（初回再生呼び出し時）+ suspended なら resume()。
@@ -396,8 +404,15 @@
 
   function getFormDuration() {
     const raw = Number($('fieldFxDurationMs').value);
-    if (!Number.isFinite(raw) || !Number.isInteger(raw)) return 450;
-    return Math.min(1200, Math.max(300, raw));
+    if (!Number.isFinite(raw) || !Number.isInteger(raw)) return MOVE_FX_DEFAULTS.fxDurationMs;
+    return Math.min(2000, Math.max(150, raw));
+  }
+
+  function applyFxDefaults() {
+    $('fieldFxDurationMs').value = String(MOVE_FX_DEFAULTS.fxDurationMs);
+    $('fieldFxIntervalMs').value = String(MOVE_FX_DEFAULTS.fxIntervalMs);
+    $('fieldFxScale').value = String(MOVE_FX_DEFAULTS.fxScale);
+    $('fieldFxShake').value = MOVE_FX_DEFAULTS.fxShake;
   }
 
   // フォームの現在値でプレビュー（配色・レイヤー）をリアルタイム更新
@@ -435,6 +450,7 @@
   const testPlayBtn = $('testPlayBtn');
   const submitBtn = $('submitBtn');
   const clearBtn = $('clearBtn');
+  const resetFxParamsBtn = $('resetFxParamsBtn');
   const searchInput = $('searchInput');
   const moveList = $('moveList');
   const formEl = $('moveForm');
@@ -543,11 +559,15 @@
     body.appendChild(badgeRow);
 
     const layers = Array.isArray(m.fxLayers) ? m.fxLayers : [];
+    const shakeLabels = { none: 'なし', normal: 'ふつう', strong: 'つよい' };
     const stats = document.createElement('div');
     stats.className = 'card-stats';
     stats.textContent =
       `レイヤー: ${layers.length > 0 ? layers.join(' → ') : '（未指定：自動エフェクト）'} / ` +
-      `${m.fxDurationMs || 450}ms`;
+      `サイズ: ${m.fxScale ?? MOVE_FX_DEFAULTS.fxScale}x / ` +
+      `時間: ${m.fxDurationMs ?? MOVE_FX_DEFAULTS.fxDurationMs}ms / ` +
+      `間隔: ${m.fxIntervalMs ?? MOVE_FX_DEFAULTS.fxIntervalMs}ms / ` +
+      `揺れ: ${shakeLabels[m.fxShake] ?? shakeLabels[MOVE_FX_DEFAULTS.fxShake]}`;
     body.appendChild(stats);
 
     const sfx = document.createElement('div');
@@ -638,7 +658,10 @@
     $('fieldLayer1').value = layers[0] || '';
     $('fieldLayer2').value = layers[1] || '';
     $('fieldLayer3').value = layers[2] || '';
-    $('fieldFxDurationMs').value = String(m.fxDurationMs || 450);
+    $('fieldFxDurationMs').value = String(m.fxDurationMs ?? MOVE_FX_DEFAULTS.fxDurationMs);
+    $('fieldFxIntervalMs').value = String(m.fxIntervalMs ?? MOVE_FX_DEFAULTS.fxIntervalMs);
+    $('fieldFxScale').value = String(m.fxScale ?? MOVE_FX_DEFAULTS.fxScale);
+    $('fieldFxShake').value = m.fxShake || MOVE_FX_DEFAULTS.fxShake;
     setSelectValue($('fieldSfxAttack'), m.sfxAttackId || 'default');
     setSelectValue($('fieldSfxHit'), m.sfxHitId || 'default');
     renderPreview();
@@ -732,11 +755,40 @@
       movePower = n;
     }
 
-    const rawDuration = Number($('fieldFxDurationMs').value);
-    if (!Number.isFinite(rawDuration) || !Number.isInteger(rawDuration) || rawDuration < 300 || rawDuration > 1200) {
-      setNotification('error', '再生時間は 300〜1200 の整数（ms）で入力してください');
-      return;
+    const rawDuration = $('fieldFxDurationMs').value.trim();
+    let fxDurationMs = MOVE_FX_DEFAULTS.fxDurationMs;
+    if (rawDuration !== '') {
+      const d = Number(rawDuration);
+      if (!Number.isInteger(d) || d <= 0) {
+        setNotification('error', '演出時間は正の整数（ms）で入力してください');
+        return;
+      }
+      fxDurationMs = d;
     }
+
+    const rawInterval = $('fieldFxIntervalMs').value.trim();
+    let fxIntervalMs = MOVE_FX_DEFAULTS.fxIntervalMs;
+    if (rawInterval !== '') {
+      const iv = Number(rawInterval);
+      if (!Number.isInteger(iv) || iv < 0) {
+        setNotification('error', '技ごとの間隔は 0 以上の整数（ms）で入力してください');
+        return;
+      }
+      fxIntervalMs = iv;
+    }
+
+    const rawScale = $('fieldFxScale').value.trim();
+    let fxScale = MOVE_FX_DEFAULTS.fxScale;
+    if (rawScale !== '') {
+      const sc = Number(rawScale);
+      if (!Number.isFinite(sc) || sc < 0.1) {
+        setNotification('error', 'エフェクトサイズ倍率は 0.1 以上の数値で入力してください');
+        return;
+      }
+      fxScale = sc;
+    }
+
+    const fxShake = $('fieldFxShake').value || MOVE_FX_DEFAULTS.fxShake;
 
     const payload = {
       name,
@@ -746,7 +798,10 @@
       movePower,
       fxColorType: $('fieldFxColorType').value,
       fxLayers: getFormLayers(),
-      fxDurationMs: rawDuration,
+      fxDurationMs,
+      fxIntervalMs,
+      fxScale,
+      fxShake,
       sfxAttackId: $('fieldSfxAttack').value,
       sfxHitId: $('fieldSfxHit').value,
     };
@@ -788,7 +843,7 @@
     $('fieldLayer1').value = '';
     $('fieldLayer2').value = '';
     $('fieldLayer3').value = '';
-    $('fieldFxDurationMs').value = '450';
+    applyFxDefaults();
     $('fieldSfxAttack').value = 'default';
     $('fieldSfxHit').value = 'default';
     setEditingMode(null);
@@ -810,6 +865,11 @@
     testPlayBtn.addEventListener('click', testPlay);
     formEl.addEventListener('submit', handleFormSubmit);
     clearBtn.addEventListener('click', () => clearForm(false));
+    resetFxParamsBtn.addEventListener('click', () => {
+      applyFxDefaults();
+      renderPreview();
+      setNotification('success', 'エフェクト数値を標準値にセットしました。');
+    });
     searchInput.addEventListener('input', renderCards);
 
     // フォーム変更でプレビューをリアルタイム更新
