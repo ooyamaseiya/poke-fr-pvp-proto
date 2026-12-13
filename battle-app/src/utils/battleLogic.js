@@ -21,6 +21,9 @@ export const INITIAL_ANIM_STATE = {
   fxColorType: "",
   fxLayers: [],
   fxDurationMs: 450,
+  fxIntervalMs: 350,
+  fxScale: 0.7,
+  fxShake: "normal",
   sfxAttackId: "",
   sfxHitId: "",
 };

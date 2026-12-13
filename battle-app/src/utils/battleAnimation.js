@@ -32,11 +32,14 @@ export async function playAttackSequence({
 
   setAnimState({ ...baseAnim, phase: "effect" });
   playAttackSfx(baseAnim.moveCategory, baseAnim.sfxAttackId);
-  if (!(await waitStep(baseAnim.fxDurationMs || 450))) return false;
+  const effectDuration = Number(baseAnim.fxDurationMs) || 450;
+  if (!(await waitStep(effectDuration))) return false;
 
   setAnimState({ ...baseAnim, phase: "hit" });
   playHitSfx(baseAnim.effectiveness, baseAnim.sfxHitId);
-  if (!(await waitStep(350))) return false;
+  const intervalDuration =
+    typeof baseAnim.fxIntervalMs === "number" ? baseAnim.fxIntervalMs : 350;
+  if (!(await waitStep(intervalDuration))) return false;
 
   setAnimState({ ...baseAnim, phase: "hp_drop" });
   setMessage("あいての ポケモンたちに ダメージ！");

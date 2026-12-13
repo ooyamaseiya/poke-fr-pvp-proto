@@ -159,6 +159,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       fxColorType: recipe ? recipe.fxColorType : "",
       fxLayers: recipe ? recipe.fxLayers : [],
       fxDurationMs: recipe ? recipe.fxDurationMs : 450,
+      fxIntervalMs: recipe ? recipe.fxIntervalMs : 350,
+      fxScale: recipe ? recipe.fxScale : 0.7,
+      fxShake: recipe ? recipe.fxShake : "normal",
       sfxAttackId: recipe ? recipe.sfxAttackId : "",
       sfxHitId: recipe ? recipe.sfxHitId : "",
     };

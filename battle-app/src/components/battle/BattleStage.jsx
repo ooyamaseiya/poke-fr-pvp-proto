@@ -226,12 +226,20 @@ export default function BattleStage({
   pendingPokemon,
   pendingSide,
 }) {
+  // 技ごとの画面揺れ指定（fxShake）を最優先で反映：
+  // "none"→揺れなし(weak) / "strong"→強揺れ / "normal"→通常揺れ、未指定は従来どおり相性で判定。
   const hitIntensity =
-    animState.isSpecial || animState.effectiveness > 1
-      ? "strong"
-      : animState.effectiveness < 1
-        ? "weak"
-        : "normal";
+    animState.fxShake === "none"
+      ? "weak"
+      : animState.fxShake === "strong"
+        ? "strong"
+        : animState.fxShake === "normal"
+          ? "normal"
+          : animState.isSpecial || animState.effectiveness > 1
+            ? "strong"
+            : animState.effectiveness < 1
+              ? "weak"
+              : "normal";
 
   return (
     <>

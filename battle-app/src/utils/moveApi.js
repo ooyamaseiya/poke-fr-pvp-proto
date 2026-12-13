@@ -39,6 +39,22 @@ export function getMoveRecipe(moveName) {
       typeof hit.fxDurationMs === "number" && Number.isFinite(hit.fxDurationMs)
         ? hit.fxDurationMs
         : 450,
+    fxIntervalMs:
+      typeof hit.fxIntervalMs === "number" &&
+      Number.isFinite(hit.fxIntervalMs) &&
+      hit.fxIntervalMs >= 0
+        ? hit.fxIntervalMs
+        : 350,
+    fxScale:
+      typeof hit.fxScale === "number" &&
+      Number.isFinite(hit.fxScale) &&
+      hit.fxScale > 0
+        ? hit.fxScale
+        : 0.7,
+    fxShake:
+      ["none", "normal", "strong"].includes(hit.fxShake)
+        ? hit.fxShake
+        : "normal",
     sfxAttackId: typeof hit.sfxAttackId === "string" ? hit.sfxAttackId : "",
     sfxHitId: typeof hit.sfxHitId === "string" ? hit.sfxHitId : "",
   };

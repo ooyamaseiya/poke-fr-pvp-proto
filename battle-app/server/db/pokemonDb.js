@@ -48,6 +48,15 @@ const MIGRATION_COLUMNS = [
   ['category', "TEXT DEFAULT ''"],
 ];
 
+// 技ごとの演出調整パラメータ（サイズ倍率・間隔・画面揺れ）のマイグレーション対象。
+// 既存 moves テーブル（fx_duration_ms のみ存在）への安全なカラム追加用。
+const MOVES_MIGRATION_COLUMNS = [
+  ['fx_duration_ms', 'INTEGER DEFAULT 450'],
+  ['fx_interval_ms', 'INTEGER DEFAULT 350'],
+  ['fx_scale', 'REAL DEFAULT 0.7'],
+  ['fx_shake', "TEXT DEFAULT 'normal'"],
+];
+
 function getDb() {
   if (!global.__pokemonDb) {
     global.__pokemonDb = new Database(DB_FILE);
@@ -109,10 +118,24 @@ function initMovesTable() {
       fx_color_type TEXT DEFAULT '',
       fx_layers TEXT DEFAULT '[]',
       fx_duration_ms INTEGER DEFAULT 450,
+      fx_interval_ms INTEGER DEFAULT 350,
+      fx_scale REAL DEFAULT 0.7,
+      fx_shake TEXT DEFAULT 'normal',
       sfx_attack_id TEXT DEFAULT '',
       sfx_hit_id TEXT DEFAULT ''
     );
   `);
+
+  // 既存 DB（旧スキーマ）への安全なカラム追加：PRAGMA 存在チェック + ALTER TABLE
+  const existingMoveColumns = db
+    .prepare('PRAGMA table_info(moves)')
+    .all()
+    .map((c) => c.name);
+  for (const [column, definition] of MOVES_MIGRATION_COLUMNS) {
+    if (!existingMoveColumns.includes(column)) {
+      db.exec(`ALTER TABLE moves ADD COLUMN ${column} ${definition}`);
+    }
+  }
 
   const { count } = db.prepare('SELECT COUNT(*) AS count FROM moves').get();
   if (count === 0) {
@@ -303,7 +326,21 @@ function toMoveFrontend(row) {
     movePower: row.move_power ?? null,
     fxColorType: row.fx_color_type || '',
     fxLayers: layers,
-    fxDurationMs: row.fx_duration_ms ?? 450,
+    fxDurationMs:
+      typeof row.fx_duration_ms === 'number' && row.fx_duration_ms > 0
+        ? row.fx_duration_ms
+        : 450,
+    fxIntervalMs:
+      typeof row.fx_interval_ms === 'number' && row.fx_interval_ms >= 0
+        ? row.fx_interval_ms
+        : 350,
+    fxScale:
+      typeof row.fx_scale === 'number' && row.fx_scale > 0
+        ? row.fx_scale
+        : 0.7,
+    fxShake: ['none', 'normal', 'strong'].includes(row.fx_shake)
+      ? row.fx_shake
+      : 'normal',
     sfxAttackId: row.sfx_attack_id || '',
     sfxHitId: row.sfx_hit_id || '',
   };
@@ -352,6 +389,21 @@ export function upsertMove(data) {
     fxColorType: toStringSafe(data.fxColorType),
     fxLayers: JSON.stringify(layers),
     fxDurationMs: toIntOrNull(data.fxDurationMs) ?? 450,
+    fxIntervalMs:
+      typeof data.fxIntervalMs === 'number' &&
+      Number.isFinite(data.fxIntervalMs) &&
+      data.fxIntervalMs >= 0
+        ? Math.trunc(data.fxIntervalMs)
+        : 350,
+    fxScale:
+      typeof data.fxScale === 'number' &&
+      Number.isFinite(data.fxScale) &&
+      data.fxScale > 0
+        ? data.fxScale
+        : 0.7,
+    fxShake: ['none', 'normal', 'strong'].includes(data.fxShake)
+      ? data.fxShake
+      : 'normal',
     sfxAttackId: toStringSafe(data.sfxAttackId),
     sfxHitId: toStringSafe(data.sfxHitId),
   };
@@ -359,11 +411,13 @@ export function upsertMove(data) {
   db.prepare(`
     INSERT INTO moves (
       id, name, name_en, move_type, move_category, move_power,
-      fx_color_type, fx_layers, fx_duration_ms, sfx_attack_id, sfx_hit_id
+      fx_color_type, fx_layers, fx_duration_ms, fx_interval_ms, fx_scale, fx_shake,
+      sfx_attack_id, sfx_hit_id
     )
     VALUES (
       @id, @name, @nameEn, @moveType, @moveCategory, @movePower,
-      @fxColorType, @fxLayers, @fxDurationMs, @sfxAttackId, @sfxHitId
+      @fxColorType, @fxLayers, @fxDurationMs, @fxIntervalMs, @fxScale, @fxShake,
+      @sfxAttackId, @sfxHitId
     )
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
@@ -374,6 +428,9 @@ export function upsertMove(data) {
       fx_color_type = excluded.fx_color_type,
       fx_layers = excluded.fx_layers,
       fx_duration_ms = excluded.fx_duration_ms,
+      fx_interval_ms = excluded.fx_interval_ms,
+      fx_scale = excluded.fx_scale,
+      fx_shake = excluded.fx_shake,
       sfx_attack_id = excluded.sfx_attack_id,
       sfx_hit_id = excluded.sfx_hit_id;
   `).run(params);

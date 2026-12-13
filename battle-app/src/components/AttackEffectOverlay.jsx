@@ -135,7 +135,7 @@ function stairPoints(x0, y0, x1, y1) {
   return pts;
 }
 
-function AuraRiseFX({ origin }) {
+function AuraRiseFX({ origin, scale }) {
   const rows = [
     { dy: 6, half: 7, color: "var(--fx-primary)", delay: 0 },
     { dy: 4, half: 4, color: "var(--fx-secondary)", delay: 60 },
@@ -148,7 +148,7 @@ function AuraRiseFX({ origin }) {
     { x: 0, y: 3, delay: 150 },
   ];
   return (
-    <g>
+    <ScaleGroup center={origin} scale={scale}>
       {rows.map((row, i) => (
         <g
           key={i}
@@ -175,11 +175,11 @@ function AuraRiseFX({ origin }) {
           style={{ animationDelay: `${p.delay}ms` }}
         />
       ))}
-    </g>
+    </ScaleGroup>
   );
 }
 
-function ChargeOrbFX({ origin }) {
+function ChargeOrbFX({ origin, scale }) {
   const dots = [
     { dx: -12, dy: 0, delay: 0 },
     { dx: 12, dy: 0, delay: 0 },
@@ -196,7 +196,7 @@ function ChargeOrbFX({ origin }) {
     [-3, 1], [-1, 1], [1, 1],
   ];
   return (
-    <g>
+    <ScaleGroup center={origin} scale={scale}>
       {dots.map((d, i) => (
         <Dot
           key={i}
@@ -222,11 +222,11 @@ function ChargeOrbFX({ origin }) {
         ))}
         <Dot x={origin.x - 1} y={origin.y - 1} fill="var(--fx-glow)" />
       </g>
-    </g>
+    </ScaleGroup>
   );
 }
 
-function GroundStompFX({ origin }) {
+function GroundStompFX({ origin, scale }) {
   const cy = origin.y + 6;
   const frames = [
     { w: 14, h: 4, delay: 0 },
@@ -240,7 +240,7 @@ function GroundStompFX({ origin }) {
     { x: 10, y: 8, dx: 6, delay: 180 },
   ];
   return (
-    <g>
+    <ScaleGroup center={origin} scale={scale}>
       {frames.map((f, i) => (
         <g
           key={i}
@@ -264,11 +264,11 @@ function GroundStompFX({ origin }) {
           }}
         />
       ))}
-    </g>
+    </ScaleGroup>
   );
 }
 
-function DarkMistFX({ origin }) {
+function DarkMistFX({ origin, scale }) {
   const chunks = [
     { x: -10, y: 2, shape: "square", color: "var(--fx-secondary)", delay: 0 },
     { x: -4, y: -6, shape: "cross", color: "var(--fx-primary)", delay: 50 },
@@ -279,7 +279,7 @@ function DarkMistFX({ origin }) {
   const SQUARE = [[0, 0], [2, 0], [0, 2], [2, 2]];
   const CROSS = [[2, 0], [0, 0], [4, 0], [2, -2], [2, 2]];
   return (
-    <g>
+    <ScaleGroup center={origin} scale={scale}>
       {chunks.map((c, i) => (
         <g
           key={i}
@@ -296,7 +296,7 @@ function DarkMistFX({ origin }) {
           ))}
         </g>
       ))}
-    </g>
+    </ScaleGroup>
   );
 }
 
@@ -338,11 +338,11 @@ function energyDots(origin, target) {
   }));
 }
 
-function BeamRayFX({ origin, targets }) {
+function BeamRayFX({ origin, targets, scale }) {
   return (
     <g>
       {targets.map((target, ti) => (
-        <g key={ti}>
+        <ScaleGroup key={ti} center={target} scale={scale}>
           {beamDots(origin, target).map((d, i) => (
             <Dot
               key={i}
@@ -362,7 +362,7 @@ function BeamRayFX({ origin, targets }) {
               style={{ animationDelay: `${d.delay}ms` }}
             />
           ))}
-        </g>
+        </ScaleGroup>
       ))}
     </g>
   );
@@ -415,7 +415,7 @@ function WindStormFX({ isPlayerAttack }) {
   );
 }
 
-function GroundWaveFX({ origin, targets }) {
+function GroundWaveFX({ origin, targets, scale }) {
   const start = { x: origin.x, y: origin.y + 6 };
   return (
     <g>
@@ -429,21 +429,21 @@ function GroundWaveFX({ origin, targets }) {
           .map(([x, y]) => `${x},${y}`)
           .join(" ");
         return (
-          <g key={ti}>
+          <ScaleGroup key={ti} center={target} scale={scale}>
             <polyline className="fx8-wave-edge" points={points} pathLength={100} />
             <polyline
               className="fx8-wave-body"
               points={points}
               pathLength={100}
             />
-          </g>
+          </ScaleGroup>
         );
       })}
     </g>
   );
 }
 
-function MeteorRainFX({ targets }) {
+function MeteorRainFX({ targets, scale }) {
   return (
     <g>
       {targets.map((target, ti) => {
@@ -452,19 +452,20 @@ function MeteorRainFX({ targets }) {
         const corners = [[0, 0], [4, 0], [0, 4], [4, 4]];
         const edges = [[2, 0], [0, 2], [4, 2], [2, 4]];
         return (
-          <g
-            key={ti}
-            className="fx8-meteor"
-            style={{ animationDelay: `${ti * 60}ms` }}
-          >
-            {corners.map(([ox, oy], i) => (
-              <Dot key={i} x={x + ox} y={y + oy} fill={INK} />
-            ))}
-            {edges.map(([ox, oy], i) => (
-              <Dot key={i} x={x + ox} y={y + oy} fill="var(--fx-primary)" />
-            ))}
-            <Dot x={x + 2} y={y + 2} fill="var(--fx-glow)" />
-          </g>
+          <ScaleGroup key={ti} center={target} scale={scale}>
+            <g
+              className="fx8-meteor"
+              style={{ animationDelay: `${ti * 60}ms` }}
+            >
+              {corners.map(([ox, oy], i) => (
+                <Dot key={i} x={x + ox} y={y + oy} fill={INK} />
+              ))}
+              {edges.map(([ox, oy], i) => (
+                <Dot key={i} x={x + ox} y={y + oy} fill="var(--fx-primary)" />
+              ))}
+              <Dot x={x + 2} y={y + 2} fill="var(--fx-glow)" />
+            </g>
+          </ScaleGroup>
         );
       })}
     </g>
@@ -511,7 +512,7 @@ function WaveSurgeFX({ isPlayerAttack }) {
   );
 }
 
-function SlashCrossFX({ targets }) {
+function SlashCrossFX({ targets, scale }) {
   const sparks = [
     { x: 12, y: 0, delay: 0 },
     { x: -12, y: 0, delay: 30 },
@@ -523,7 +524,7 @@ function SlashCrossFX({ targets }) {
   return (
     <g>
       {targets.map((target, ti) => (
-        <g key={ti}>
+        <ScaleGroup key={ti} center={target} scale={scale}>
           <g className="fx8-slash-x">
             {Array.from({ length: 9 }, (_, i) => {
               const off = -8 + i * DOT;
@@ -551,13 +552,13 @@ function SlashCrossFX({ targets }) {
               }}
             />
           ))}
-        </g>
+        </ScaleGroup>
       ))}
     </g>
   );
 }
 
-function BurstRingFX({ targets }) {
+function BurstRingFX({ targets, scale }) {
   const sparks = [
     { x: 14, y: 0 },
     { x: 7, y: 12 },
@@ -571,7 +572,7 @@ function BurstRingFX({ targets }) {
   return (
     <g>
       {targets.map((target, ti) => (
-        <g key={ti}>
+        <ScaleGroup key={ti} center={target} scale={scale}>
           <g className="fx8-burst-frame">
             {frameDots(target.x - 3, target.y - 3, 6, 6, "var(--fx-primary)")}
             {frameDots(target.x - 2, target.y - 2, 4, 4, "var(--fx-glow)")}
@@ -590,13 +591,13 @@ function BurstRingFX({ targets }) {
               }}
             />
           ))}
-        </g>
+        </ScaleGroup>
       ))}
     </g>
   );
 }
 
-function SparkleStarFX({ targets }) {
+function SparkleStarFX({ targets, scale }) {
   const offsets = [
     { x: -11, y: -9, delay: 0 },
     { x: 11, y: -7, delay: 100 },
@@ -608,7 +609,7 @@ function SparkleStarFX({ targets }) {
   return (
     <g>
       {targets.map((target, ti) => (
-        <g key={ti}>
+        <ScaleGroup key={ti} center={target} scale={scale}>
           {offsets.map((o, i) => (
             <g key={i}>
               <g
@@ -639,13 +640,13 @@ function SparkleStarFX({ targets }) {
               </g>
             </g>
           ))}
-        </g>
+        </ScaleGroup>
       ))}
     </g>
   );
 }
 
-function IceCrystalsFX({ targets }) {
+function IceCrystalsFX({ targets, scale }) {
   const offsets = [
     { x: -10, y: -8, delay: 0 },
     { x: 10, y: -6, delay: 40 },
@@ -657,7 +658,7 @@ function IceCrystalsFX({ targets }) {
   return (
     <g>
       {targets.map((target, ti) => (
-        <g key={ti}>
+        <ScaleGroup key={ti} center={target} scale={scale}>
           {offsets.map((o, i) => {
             const cx = target.x + o.x;
             const cy = target.y + o.y;
@@ -691,13 +692,13 @@ function IceCrystalsFX({ targets }) {
               </g>
             );
           })}
-        </g>
+        </ScaleGroup>
       ))}
     </g>
   );
 }
 
-function BoltStrikeFX({ targets }) {
+function BoltStrikeFX({ targets, scale }) {
   return (
     <g>
       {targets.map((target, ti) => {
@@ -715,18 +716,18 @@ function BoltStrikeFX({ targets }) {
           .map(([px, py]) => `${px},${py}`)
           .join(" ");
         return (
-          <g key={ti}>
+          <ScaleGroup key={ti} center={target} scale={scale}>
             <polyline className="fx8-bolt-edge" points={points} />
             <polyline className="fx8-bolt-primary" points={points} />
             <polyline className="fx8-bolt-core" points={points} />
-          </g>
+          </ScaleGroup>
         );
       })}
     </g>
   );
 }
 
-function RockDropFX({ targets }) {
+function RockDropFX({ targets, scale }) {
   const rockDots = [
     [2, -6, INK],
     [4, -6, INK],
@@ -753,7 +754,7 @@ function RockDropFX({ targets }) {
   return (
     <g>
       {targets.map((target, ti) => (
-        <g key={ti}>
+        <ScaleGroup key={ti} center={target} scale={scale}>
           <g className="fx8-rock">
             {rockDots.map(([ox, oy, fill], i) => (
               <Dot key={i} x={target.x + ox} y={target.y + oy} fill={fill} />
@@ -782,36 +783,38 @@ function RockDropFX({ targets }) {
               })}
             </g>
           ))}
-        </g>
+        </ScaleGroup>
       ))}
     </g>
   );
 }
 
-function PillarEruptFX({ targets }) {
+function PillarEruptFX({ targets, scale }) {
   return (
     <g>
       {targets.map((target, ti) => (
-        <g key={ti} className="fx8-pillar">
-          {Array.from({ length: 13 }, (_, r) => (
-            <g key={r}>
-              <Dot x={target.x - 4} y={target.y - 24 + r * DOT} fill={INK} />
-              <Dot
-                x={target.x - 2}
-                y={target.y - 24 + r * DOT}
-                fill="var(--fx-primary)"
-              />
-              <Dot x={target.x} y={target.y - 24 + r * DOT} fill="var(--fx-glow)" />
-              <Dot x={target.x + 2} y={target.y - 24 + r * DOT} fill={INK} />
-            </g>
-          ))}
-        </g>
+        <ScaleGroup key={ti} center={target} scale={scale}>
+          <g className="fx8-pillar">
+            {Array.from({ length: 13 }, (_, r) => (
+              <g key={r}>
+                <Dot x={target.x - 4} y={target.y - 24 + r * DOT} fill={INK} />
+                <Dot
+                  x={target.x - 2}
+                  y={target.y - 24 + r * DOT}
+                  fill="var(--fx-primary)"
+                />
+                <Dot x={target.x} y={target.y - 24 + r * DOT} fill="var(--fx-glow)" />
+                <Dot x={target.x + 2} y={target.y - 24 + r * DOT} fill={INK} />
+              </g>
+            ))}
+          </g>
+        </ScaleGroup>
       ))}
     </g>
   );
 }
 
-function ClawTripleFX({ targets }) {
+function ClawTripleFX({ targets, scale }) {
   const lines = [
     { ox: -8, oy: -8, delay: 0 },
     { ox: -8, oy: -4, delay: 50 },
@@ -820,7 +823,7 @@ function ClawTripleFX({ targets }) {
   return (
     <g>
       {targets.map((target, ti) => (
-        <g key={ti}>
+        <ScaleGroup key={ti} center={target} scale={scale}>
           {lines.map((line, li) => (
             <g
               key={li}
@@ -837,14 +840,14 @@ function ClawTripleFX({ targets }) {
               ))}
             </g>
           ))}
-        </g>
+        </ScaleGroup>
       ))}
     </g>
   );
 }
 
 // prefers-reduced-motion 環境下の代替表示：対象スロット上のシンプルなドット枠
-function TargetFrame({ targets }) {
+function TargetFrame({ targets, scale }) {
   const PERIMETER = [
     [-4, -4], [-2, -4], [0, -4], [2, -4],
     [-4, -2], [2, -2],
@@ -853,7 +856,7 @@ function TargetFrame({ targets }) {
   return (
     <g className="fx8-target-frame">
       {targets.map((target, ti) => (
-        <g key={ti}>
+        <ScaleGroup key={ti} center={target} scale={scale}>
           {PERIMETER.map(([ox, oy], i) => (
             <Dot
               key={i}
@@ -862,8 +865,22 @@ function TargetFrame({ targets }) {
               fill="var(--fx-glow)"
             />
           ))}
-        </g>
+        </ScaleGroup>
       ))}
+    </g>
+  );
+}
+
+// 絶対座標で描画するパーツを基準点（ターゲット中心・発射元中心）を基点にスケーリングし、
+// 位置ズレなく中心基準で縮小・拡大する。scale===1 は恒等変換のため素通し。
+function ScaleGroup({ center, scale, children }) {
+  if (scale === 1) return <g>{children}</g>;
+  const { x, y } = center;
+  return (
+    <g
+      transform={`translate(${x}, ${y}) scale(${scale}) translate(${-x}, ${-y})`}
+    >
+      {children}
     </g>
   );
 }
@@ -876,42 +893,43 @@ const PART_IDS = new Set(
   ].map((p) => p.id),
 );
 
-function renderLayerPart(partId, { origin, targets, isPlayerAttack }) {
+function renderLayerPart(partId, { origin, targets, isPlayerAttack, scale }) {
   switch (partId) {
     case "aura_rise":
-      return <AuraRiseFX origin={origin} />;
+      return <AuraRiseFX origin={origin} scale={scale} />;
     case "charge_orb":
-      return <ChargeOrbFX origin={origin} />;
+      return <ChargeOrbFX origin={origin} scale={scale} />;
     case "ground_stomp":
-      return <GroundStompFX origin={origin} />;
+      return <GroundStompFX origin={origin} scale={scale} />;
     case "dark_mist":
-      return <DarkMistFX origin={origin} />;
+      return <DarkMistFX origin={origin} scale={scale} />;
     case "beam_ray":
-      return <BeamRayFX origin={origin} targets={targets} />;
+      return <BeamRayFX origin={origin} targets={targets} scale={scale} />;
+    // 画面全体を覆うフィールド系（フラッシュ幕・波壁）はサイズをそのまま維持
     case "wind_storm":
       return <WindStormFX isPlayerAttack={isPlayerAttack} />;
     case "ground_wave":
-      return <GroundWaveFX origin={origin} targets={targets} />;
+      return <GroundWaveFX origin={origin} targets={targets} scale={scale} />;
     case "meteor_rain":
-      return <MeteorRainFX targets={targets} />;
+      return <MeteorRainFX targets={targets} scale={scale} />;
     case "wave_surge":
       return <WaveSurgeFX isPlayerAttack={isPlayerAttack} />;
     case "slash_cross":
-      return <SlashCrossFX targets={targets} />;
+      return <SlashCrossFX targets={targets} scale={scale} />;
     case "burst_ring":
-      return <BurstRingFX targets={targets} />;
+      return <BurstRingFX targets={targets} scale={scale} />;
     case "sparkle_star":
-      return <SparkleStarFX targets={targets} />;
+      return <SparkleStarFX targets={targets} scale={scale} />;
     case "ice_crystals":
-      return <IceCrystalsFX targets={targets} />;
+      return <IceCrystalsFX targets={targets} scale={scale} />;
     case "bolt_strike":
-      return <BoltStrikeFX targets={targets} />;
+      return <BoltStrikeFX targets={targets} scale={scale} />;
     case "rock_drop":
-      return <RockDropFX targets={targets} />;
+      return <RockDropFX targets={targets} scale={scale} />;
     case "pillar_erupt":
-      return <PillarEruptFX targets={targets} />;
+      return <PillarEruptFX targets={targets} scale={scale} />;
     case "claw_triple":
-      return <ClawTripleFX targets={targets} />;
+      return <ClawTripleFX targets={targets} scale={scale} />;
     default:
       return null;
   }
@@ -945,6 +963,13 @@ export default function AttackEffectOverlay({ animState }) {
     (themeType && TYPE_THEME_MAP[themeType]) ||
     resolveTheme(TEMPLATE_DEFAULT_TYPE[template] ?? themeType);
 
+  // 技ごとのサイズ倍率：エフェクトが画面に大きすぎる問題を解消するため、
+  // ターゲット中心・発射元中心基準で縮小・拡大する倍率を解決する。
+  const scale =
+    typeof animState.fxScale === "number" && animState.fxScale > 0
+      ? animState.fxScale
+      : 0.7;
+
   const origin = getSlot(animState.attackerSide, animState.attackerIndex);
   const targetList =
     Array.isArray(animState.targetIndices) && animState.targetIndices.length > 0
@@ -956,10 +981,12 @@ export default function AttackEffectOverlay({ animState }) {
     <div
       className="fx-overlay"
       data-fx-template={template}
+      data-fx-scale={scale}
       style={{
         "--fx-primary": theme.primary,
         "--fx-secondary": theme.secondary,
         "--fx-glow": theme.glow,
+        "--fx-scale": scale,
       }}
       aria-hidden="true"
     >
@@ -972,11 +999,21 @@ export default function AttackEffectOverlay({ animState }) {
         {isLayerMode
           ? fxLayers.map((partId, i) => (
               <g key={`${partId}-${i}`}>
-                {renderLayerPart(partId, { origin, targets, isPlayerAttack })}
+                {renderLayerPart(partId, {
+                  origin,
+                  targets,
+                  isPlayerAttack,
+                  scale,
+                })}
               </g>
             ))
-          : renderLayerPart(template, { origin, targets, isPlayerAttack })}
-        <TargetFrame targets={targets} />
+          : renderLayerPart(template, {
+              origin,
+              targets,
+              isPlayerAttack,
+              scale,
+            })}
+        <TargetFrame targets={targets} scale={scale} />
       </svg>
     </div>
   );
