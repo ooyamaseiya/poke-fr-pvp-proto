@@ -1,4 +1,5 @@
-/* 全アニメーションは delay 込み 440ms 以内で完走（effect フェーズ 450ms に収まる） */
+/* 全アニメーションは delay 込み 440ms 以内で完走（effect フェーズ 450ms に収まる）。
+   steps() によるコマ送り：ゲームボーイ実機のようなカクカク感を意図したもの */
 
 .fx-overlay {
   position: absolute;
@@ -14,40 +15,118 @@
   height: 100%;
 }
 
-/* 要素自身の中心基準でスケール・回転 */
-.fx-ring,
-.fx-slash,
-.fx-sparkle,
-.fx-dot,
-.fx-aura-ring,
-.fx-aura-particle {
+/* 中心基準でスケールするドット群グループ */
+.fx8-aura-row,
+.fx8-stomp-frame,
+.fx8-slash-x,
+.fx8-burst-frame,
+.fx8-crystal,
+.fx8-charge-core {
   transform-box: fill-box;
   transform-origin: center;
 }
 
-.fx-slash {
-  stroke: var(--fx-primary);
-  stroke-width: 2.4;
-  stroke-linecap: round;
+/* ---- aura_rise ---- */
+
+.fx8-aura-row {
   opacity: 0;
-  animation: fx-slash-pop 380ms ease-out forwards;
+  animation: fx8-aura-rise 300ms steps(4, end) forwards;
 }
 
-.fx-slash-b {
-  stroke: var(--fx-glow);
-  animation-delay: 50ms;
-}
-
-@keyframes fx-slash-pop {
+@keyframes fx8-aura-rise {
   0% {
     opacity: 0;
-    transform: scale(0.2);
+    transform: translateY(0) scale(0.7);
   }
-  35% {
+  50% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scale(1.3);
+  }
+}
+
+.fx8-aura-particle {
+  opacity: 0;
+  animation: fx8-aura-particle 260ms steps(4, end) forwards;
+}
+
+@keyframes fx8-aura-particle {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  25% {
     opacity: 1;
   }
-  60% {
-    transform: scale(1.15);
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+
+/* ---- charge_orb ---- */
+
+.fx8-charge-dot {
+  opacity: 0;
+  animation: fx8-charge-in 240ms steps(4, end) forwards;
+}
+
+@keyframes fx8-charge-in {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--charge-dx, 0px), var(--charge-dy, 0px));
+  }
+}
+
+.fx8-charge-core {
+  opacity: 0;
+  animation: fx8-charge-core-blink 360ms steps(4, end) 80ms forwards;
+}
+
+@keyframes fx8-charge-core-blink {
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---- ground_stomp ---- */
+
+.fx8-stomp-frame {
+  opacity: 0;
+  animation: fx8-stomp-grow 280ms steps(3, end) forwards;
+}
+
+@keyframes fx8-stomp-grow {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  40% {
+    opacity: 1;
   }
   100% {
     opacity: 0;
@@ -55,101 +134,406 @@
   }
 }
 
-.fx-ring {
-  fill: none;
-  stroke: var(--fx-primary);
-  stroke-width: 2;
+.fx8-stomp-dust {
   opacity: 0;
-  animation: fx-ring-burst 360ms ease-out forwards;
+  animation: fx8-stomp-dust 240ms steps(4, end) forwards;
 }
 
-.fx-ring-b {
-  stroke: var(--fx-glow);
-  animation-delay: 60ms;
-}
-
-@keyframes fx-ring-burst {
+@keyframes fx8-stomp-dust {
   0% {
-    opacity: 0.95;
-    transform: scale(0.2);
+    opacity: 0;
+    transform: translate(0, 0);
   }
-  70% {
-    opacity: 0.6;
+  30% {
+    opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: scale(2.2);
+    transform: translate(var(--dust-dx, 10px), var(--dust-dy, -4px));
   }
 }
 
-.fx-dot {
-  fill: var(--fx-glow);
+/* ---- dark_mist ---- */
+
+.fx8-mist-chunk {
   opacity: 0;
-  animation: fx-dot-fly 280ms ease-out forwards;
+  animation: fx8-mist-rise 240ms steps(4, end) forwards;
 }
 
-@keyframes fx-dot-fly {
+@keyframes fx8-mist-rise {
   0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  25% {
     opacity: 1;
-    transform: translate(0, 0) scale(0.4);
+    transform: translate(2px, -4px);
+  }
+  50% {
+    opacity: 0.8;
+    transform: translate(-2px, -8px);
+  }
+  75% {
+    opacity: 0.5;
+    transform: translate(2px, -12px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0, -14px);
+  }
+}
+
+/* ---- beam_ray ---- */
+
+.fx8-beam-dot {
+  opacity: 0;
+  animation: fx8-beam-flash 400ms steps(4, end) forwards;
+}
+
+@keyframes fx8-beam-flash {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
   }
   60% {
     opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: translate(var(--fx-dx, 10px), var(--fx-dy, -10px)) scale(1);
   }
 }
 
-.fx-beam-outer {
-  stroke: var(--fx-primary);
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-dasharray: 100;
-  stroke-dashoffset: 100;
+.fx8-beam-energy {
   opacity: 0;
-  animation: fx-beam-draw 420ms ease-out forwards;
+  animation: fx8-beam-energy-blink 360ms steps(4, end) 60ms forwards;
 }
 
-.fx-beam-core {
-  stroke: var(--fx-glow);
-  stroke-width: 1.2;
-  stroke-linecap: round;
-  stroke-dasharray: 100;
-  stroke-dashoffset: 100;
-  opacity: 0;
-  animation: fx-beam-draw 420ms ease-out forwards;
-}
-
-@keyframes fx-beam-draw {
+@keyframes fx8-beam-energy-blink {
   0% {
-    stroke-dashoffset: 100;
+    opacity: 0;
+  }
+  25% {
     opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---- wind_storm ---- */
+
+.fx8-wind-curtain {
+  opacity: 0;
+  animation: fx8-wind-curtain-flash 380ms steps(4, end) forwards;
+}
+
+@keyframes fx8-wind-curtain-flash {
+  0% {
+    opacity: 0;
   }
   30% {
-    stroke-dashoffset: 0;
+    opacity: 0.3;
+  }
+  70% {
+    opacity: 0.2;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.fx8-wind-streak {
+  opacity: 0;
+  animation: fx8-wind-rush 320ms steps(4, end) forwards;
+}
+
+@keyframes fx8-wind-rush {
+  0% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+  20% {
     opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(var(--wind-run, 100px));
+  }
+}
+
+/* ---- ground_wave ---- */
+
+.fx8-wave-edge {
+  fill: none;
+  stroke: #181818;
+  stroke-width: 3;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  animation: fx8-wave-draw 360ms steps(4, end) forwards;
+}
+
+.fx8-wave-body {
+  fill: none;
+  stroke: var(--fx-primary);
+  stroke-width: 2;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  animation: fx8-wave-draw 360ms steps(4, end) 40ms forwards;
+}
+
+@keyframes fx8-wave-draw {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 100;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ---- meteor_rain ---- */
+
+.fx8-meteor {
+  opacity: 0;
+  animation: fx8-meteor-fall 320ms steps(4, end) forwards;
+}
+
+@keyframes fx8-meteor-fall {
+  0% {
+    opacity: 0;
+    transform: translate(-12px, -20px);
+  }
+  20% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+}
+
+/* ---- wave_surge ---- */
+
+.fx8-surge-wall {
+  opacity: 0;
+  animation: fx8-surge-push 340ms steps(4, end) forwards;
+}
+
+@keyframes fx8-surge-push {
+  0% {
+    opacity: 0;
+    transform: translateY(var(--surge-dy, -10px));
+  }
+  30% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+
+/* ---- slash_cross ---- */
+
+.fx8-slash-x {
+  opacity: 0;
+  animation: fx8-slash-pop 340ms steps(4, end) forwards;
+}
+
+@keyframes fx8-slash-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+.fx8-slash-spark {
+  opacity: 0;
+  animation: fx8-slash-spark-pop 240ms steps(4, end) forwards;
+}
+
+@keyframes fx8-slash-spark-pop {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--spark-dx, 10px), var(--spark-dy, -10px))
+      scale(1);
+  }
+}
+
+/* ---- burst_ring ---- */
+
+.fx8-burst-frame {
+  opacity: 0;
+  animation: fx8-burst-grow 340ms steps(4, end) forwards;
+}
+
+@keyframes fx8-burst-grow {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+
+.fx8-burst-spark {
+  opacity: 0;
+  animation: fx8-burst-spark-fly 240ms steps(4, end) forwards;
+}
+
+@keyframes fx8-burst-spark-fly {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--spark-dx, 12px), var(--spark-dy, -12px));
+  }
+}
+
+/* ---- sparkle_star（＋と×の交互点滅） ---- */
+
+.fx8-star-plus {
+  opacity: 0;
+  animation: fx8-star-blink-a 340ms steps(3, end) forwards;
+}
+
+.fx8-star-x {
+  opacity: 0;
+  animation: fx8-star-blink-b 340ms steps(3, end) forwards;
+}
+
+@keyframes fx8-star-blink-a {
+  0% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fx8-star-blink-b {
+  0% {
+    opacity: 0;
+  }
+  45% {
+    opacity: 0;
   }
   55% {
     opacity: 1;
   }
   100% {
-    stroke-dashoffset: 0;
     opacity: 0;
   }
 }
 
-.fx-bolt {
-  fill: none;
-  stroke: var(--fx-glow);
-  stroke-width: 1.6;
-  stroke-linejoin: round;
+/* ---- ice_crystals ---- */
+
+.fx8-crystal {
   opacity: 0;
-  animation: fx-bolt-flash 420ms linear forwards;
+  animation: fx8-crystal-pop 280ms steps(4, end) forwards;
 }
 
-@keyframes fx-bolt-flash {
+@keyframes fx8-crystal-pop {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--crystal-dx, 6px), var(--crystal-dy, 8px))
+      scale(1.2);
+  }
+}
+
+/* ---- bolt_strike ---- */
+
+.fx8-bolt-edge {
+  fill: none;
+  stroke: #181818;
+  stroke-width: 3;
+  opacity: 0;
+  animation: fx8-bolt-flash 380ms steps(3, end) forwards;
+}
+
+.fx8-bolt-primary {
+  fill: none;
+  stroke: var(--fx-primary);
+  stroke-width: 2;
+  opacity: 0;
+  animation: fx8-bolt-flash 380ms steps(3, end) forwards;
+}
+
+.fx8-bolt-core {
+  fill: none;
+  stroke: var(--fx-glow);
+  stroke-width: 1;
+  opacity: 0;
+  animation: fx8-bolt-flash 380ms steps(3, end) forwards;
+}
+
+@keyframes fx8-bolt-flash {
   0% {
     opacity: 0;
   }
@@ -157,9 +541,9 @@
     opacity: 1;
   }
   45% {
-    opacity: 0.3;
+    opacity: 0.2;
   }
-  60% {
+  65% {
     opacity: 1;
   }
   100% {
@@ -167,333 +551,123 @@
   }
 }
 
-.fx-sparkle {
-  fill: var(--fx-glow);
+/* ---- rock_drop ---- */
+
+.fx8-rock {
   opacity: 0;
-  animation: fx-sparkle-pop 250ms ease-out forwards;
+  animation: fx8-rock-fall 260ms steps(4, end) forwards;
 }
 
-@keyframes fx-sparkle-pop {
+@keyframes fx8-rock-fall {
   0% {
     opacity: 0;
-    transform: scale(0) rotate(0deg);
+    transform: translateY(-18px);
   }
-  40% {
+  25% {
     opacity: 1;
   }
   70% {
-    opacity: 0.8;
-    transform: scale(1.2) rotate(60deg);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(0.4) rotate(90deg);
-  }
-}
-
-.fx-spark-flash {
-  stroke: var(--fx-glow);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  opacity: 0;
-  animation: fx-slash-pop 360ms ease-out forwards;
-}
-
-.fx-aura-ring {
-  fill: none;
-  stroke: var(--fx-primary);
-  stroke-width: 1.6;
-  opacity: 0;
-  animation: fx-aura-rise 250ms ease-out forwards;
-}
-
-.fx-aura-ring-b {
-  stroke: var(--fx-secondary);
-}
-
-.fx-aura-ring-c {
-  stroke: var(--fx-glow);
-}
-
-@keyframes fx-aura-rise {
-  0% {
-    opacity: 0.85;
-    transform: translateY(0) scale(0.7);
-  }
-  70% {
-    opacity: 0.4;
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-26px) scale(1.5);
-  }
-}
-
-.fx-aura-particle {
-  fill: var(--fx-glow);
-  opacity: 0;
-  animation: fx-aura-particle-rise 250ms ease-out forwards;
-}
-
-@keyframes fx-aura-particle-rise {
-  0% {
-    opacity: 0.9;
+    opacity: 1;
     transform: translateY(0);
   }
   100% {
     opacity: 0;
-    transform: translateY(-22px);
+    transform: translateY(0);
   }
 }
 
-/* blizzard（専用: ふぶき）：全アニメーションは 440ms 以内で完走 */
-
-.fx-blizzard-curtain {
-  fill: var(--fx-secondary);
+.fx8-rock-shard {
   opacity: 0;
-  animation: fx-blizzard-curtain-flash 400ms ease-out forwards;
+  animation: fx8-rock-shard-fly 240ms steps(4, end) 200ms forwards;
 }
 
-@keyframes fx-blizzard-curtain-flash {
+@keyframes fx8-rock-shard-fly {
   0% {
     opacity: 0;
+    transform: translate(0, 0);
   }
   30% {
-    opacity: 0.25;
-  }
-  65% {
-    opacity: 0.15;
+    opacity: 1;
   }
   100% {
     opacity: 0;
+    transform: translate(var(--shard-dx, 10px), var(--shard-dy, 6px));
   }
 }
 
-.fx-blizzard-streak {
-  stroke: var(--fx-primary);
-  stroke-linecap: round;
-  stroke-dasharray: 40 60;
-  stroke-dashoffset: 100;
+/* ---- pillar_erupt（下から上へ伸びる） ---- */
+
+.fx8-pillar {
   opacity: 0;
-  animation: fx-blizzard-streak-rush 320ms linear forwards;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: fx8-pillar-rise 320ms steps(4, end) forwards;
 }
 
-.fx-blizzard-streak-secondary {
-  stroke: var(--fx-secondary);
-}
-
-.fx-blizzard-streak-glow {
-  stroke: var(--fx-glow);
-}
-
-@keyframes fx-blizzard-streak-rush {
+@keyframes fx8-pillar-rise {
   0% {
     opacity: 0;
-    stroke-dashoffset: 100;
+    transform: scaleY(0);
   }
   30% {
-    opacity: 0.9;
-  }
-  70% {
-    opacity: 0.8;
-  }
-  100% {
-    opacity: 0;
-    stroke-dashoffset: -60;
-  }
-}
-
-.fx-blizzard-crystal {
-  fill: var(--fx-glow);
-  opacity: 0;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: fx-blizzard-crystal-drift 280ms ease-out forwards;
-}
-
-.fx-blizzard-crystal-primary {
-  fill: var(--fx-primary);
-}
-
-@keyframes fx-blizzard-crystal-drift {
-  0% {
-    opacity: 0;
-    transform: translate(0, 0) scale(0.3) rotate(0deg);
-  }
-  35% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(var(--fx-slip, 14px), var(--fx-drop, -6px))
-      scale(1.25) rotate(120deg);
-  }
-}
-
-.fx-charge-dot {
-  fill: var(--fx-glow);
-  opacity: 0;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: fx-charge-in 220ms ease-out forwards;
-}
-
-@keyframes fx-charge-in {
-  0% {
-    opacity: 0;
-    transform: translate(0, 0) scale(1);
-  }
-  60% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(var(--charge-dx, 0), var(--charge-dy, 0)) scale(0.2);
-  }
-}
-
-.fx-charge-core {
-  fill: var(--fx-primary);
-  opacity: 0;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: fx-charge-core 300ms ease-out forwards;
-}
-
-@keyframes fx-charge-core {
-  0% {
-    opacity: 0;
-    transform: scale(0);
-  }
-  40% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.6);
-  }
-}
-
-.fx-ground-wave {
-  fill: none;
-  stroke: var(--fx-primary);
-  stroke-width: 1.8;
-  opacity: 0;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: fx-ground-wave 360ms ease-out forwards;
-}
-
-.fx-ground-wave-b {
-  stroke: var(--fx-glow);
-}
-
-@keyframes fx-ground-wave {
-  0% {
-    opacity: 0;
-    transform: scale(0.2, 0.3);
-  }
-  40% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.6, 1);
-  }
-}
-
-.fx-ground-line {
-  stroke: var(--fx-secondary);
-  stroke-width: 1.2;
-  opacity: 0;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: fx-ground-line 380ms ease-out forwards;
-}
-
-@keyframes fx-ground-line {
-  0% {
-    opacity: 0;
-    transform: scaleX(0.1);
-  }
-  40% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0;
-    transform: scaleX(1);
-  }
-}
-
-.fx-ice-crystal {
-  fill: var(--fx-glow);
-  opacity: 0;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: fx-ice-drift 300ms ease-out forwards;
-}
-
-@keyframes fx-ice-drift {
-  0% {
-    opacity: 0;
-    transform: translate(0, 0) scale(0.3) rotate(0deg);
-  }
-  35% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(3px, 8px) scale(1.1) rotate(90deg);
-  }
-}
-
-.fx-bolt-strike {
-  fill: none;
-  stroke: var(--fx-glow);
-  stroke-width: 1.8;
-  stroke-linejoin: round;
-  opacity: 0;
-  animation: fx-bolt-strike-flash 320ms linear forwards;
-}
-
-@keyframes fx-bolt-strike-flash {
-  0% {
-    opacity: 0;
-  }
-  15% {
-    opacity: 1;
-  }
-  40% {
-    opacity: 0.2;
-  }
-  55% {
     opacity: 1;
   }
   80% {
-    opacity: 0.6;
+    opacity: 1;
+    transform: scaleY(1);
   }
   100% {
     opacity: 0;
+    transform: scaleY(1);
   }
 }
 
-/* prefers-reduced-motion：被弾点のシンプルなフェードリングのみにする */
+/* ---- claw_triple（左上→右下へ走る） ---- */
+
+.fx8-claw {
+  opacity: 0;
+  animation: fx8-claw-slash 300ms steps(4, end) forwards;
+}
+
+@keyframes fx8-claw-slash {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  30% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(12px, 12px);
+  }
+}
+
+/* prefers-reduced-motion：激しい移動・点滅を止め、対象スロット上の
+   シンプルなドット枠フェードのみにする */
+.fx8-target-frame {
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fx-overlay * {
     animation: none !important;
   }
 
-  .fx-overlay .fx-ring {
-    animation: fx-reduced-fade 420ms ease-in-out forwards !important;
+  .fx8-target-frame {
+    animation: fx8-reduced-fade 420ms steps(4, end) forwards !important;
   }
 }
 
-@keyframes fx-reduced-fade {
+@keyframes fx8-reduced-fade {
   0% {
     opacity: 0;
   }
   50% {
-    opacity: 0.5;
+    opacity: 0.6;
   }
   100% {
     opacity: 0;
