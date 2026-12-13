@@ -21,6 +21,8 @@ const CHROMIUM_PATH =
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.spec.js",
+  // 手動用ファイル（_screenshot-confirm.spec.js 等）は自動スイートに巻き込まない
+  testIgnore: ["**/_*.spec.js"],
   fullyParallel: false,
   workers: 1,
   retries: 0,

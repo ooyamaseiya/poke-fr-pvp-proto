@@ -9,7 +9,11 @@
 
 import express from "express";
 import http from "node:http";
-import { MOCK_POKEMONS, DEFAULT_RECOGNIZE_RESPONSE } from "./mockData.js";
+import {
+  MOCK_POKEMONS,
+  DEFAULT_RECOGNIZE_RESPONSE,
+  MOCK_MOVES,
+} from "./mockData.js";
 
 // ---------------------------------------------------------------------------
 // 定数
@@ -27,6 +31,7 @@ let roomCodeCounter = 1001;
 let mockConfig = {
   fixedDamage: DEFAULT_FIXED_DAMAGE,
   recognizeResponse: null,
+  movesResponse: null,
   forceErrors: {},
   delayMs: 0,
 };
@@ -43,7 +48,7 @@ function generateRoomCode() {
 }
 
 function isPlayer(player) {
-  return player === "P1" || "P2";
+  return player === "P1" || player === "P2";
 }
 
 function makePlayerState(joined) {
@@ -519,6 +524,20 @@ export function createMockBattleServer() {
     res.status(200).json(MOCK_POKEMONS);
   });
 
+  // --- 技マスタ（演出レシピ）取得 ---
+  // src/utils/moveApi.js がバトル画面マウント時に GET /api/moves を取得するため、
+  // デフォルトで MOCK_MOVES を 200 JSON で返す。
+  // /__mock/config の movesResponse で差し替え可能、forceErrors で強制エラーも可能。
+  app.get("/api/moves", async (_req, res) => {
+    await sleep(mockConfig.delayMs);
+    const forced = checkForceError("GET", "/api/moves");
+    if (forced) {
+      res.status(forced.status).json(forced.body || { error: "mock forced error" });
+      return;
+    }
+    res.status(200).json(mockConfig.movesResponse ?? MOCK_MOVES);
+  });
+
   // --- ピック認識 API ---
   app.post("/api/recognize-pick", async (req, res) => {
     await sleep(mockConfig.delayMs);
@@ -851,6 +870,7 @@ export function createMockBattleServer() {
     const body = req.body || {};
     if (body.fixedDamage !== undefined) mockConfig.fixedDamage = body.fixedDamage;
     if (body.recognizeResponse !== undefined) mockConfig.recognizeResponse = body.recognizeResponse;
+    if (body.movesResponse !== undefined) mockConfig.movesResponse = body.movesResponse;
     if (body.forceErrors !== undefined) mockConfig.forceErrors = body.forceErrors;
     if (body.delayMs !== undefined) mockConfig.delayMs = body.delayMs;
     res.status(200).json({ ok: true });
@@ -862,6 +882,7 @@ export function createMockBattleServer() {
     mockConfig = {
       fixedDamage: DEFAULT_FIXED_DAMAGE,
       recognizeResponse: null,
+      movesResponse: null,
       forceErrors: {},
       delayMs: 0,
     };

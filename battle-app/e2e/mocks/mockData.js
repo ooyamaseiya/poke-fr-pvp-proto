@@ -174,6 +174,98 @@ export const MOCK_POKEMONS = [
 ];
 
 // ---------------------------------------------------------------------------
+// 固定技マスタ（mock battle server の GET /api/moves 返却値）
+// ============================================================
+// src/utils/moveApi.js が期待するスキーマに準拠：
+//   name / fxColorType / fxLayers / fxDurationMs / sfxAttackId / sfxHitId
+// MOCK_POKEMONS の全 moveName を網羅することで、バトル演出時に
+// 必ず演出レシピが解決される（レイヤー演出の検証にも使える）。
+// 決定論的：Math.random() 不使用。
+// ---------------------------------------------------------------------------
+export const MOCK_MOVES = [
+  {
+    name: "だんがいのつるぎ",
+    fxColorType: "じめん",
+    fxLayers: ["aura_rise", "ground_wave", "burst_ring"],
+    fxDurationMs: 450,
+    sfxAttackId: "default",
+    sfxHitId: "default",
+  },
+  {
+    name: "ふぶき",
+    fxColorType: "こおり",
+    fxLayers: ["aura_rise", "wind_storm", "ice_crystals"],
+    fxDurationMs: 700,
+    sfxAttackId: "blizzard_wind",
+    sfxHitId: "ice_shatter",
+  },
+  {
+    name: "ダイアウール",
+    fxColorType: "",
+    fxLayers: ["charge_orb", "beam_ray", "burst_ring"],
+    fxDurationMs: 450,
+    sfxAttackId: "beam_laser",
+    sfxHitId: "impact_heavy",
+  },
+  {
+    name: "イワヤブ",
+    fxColorType: "",
+    fxLayers: ["charge_orb", "ground_wave", "slash_cross"],
+    fxDurationMs: 400,
+    sfxAttackId: "slash_sharp",
+    sfxHitId: "impact_heavy",
+  },
+  {
+    name: "かまあき",
+    fxColorType: "",
+    fxLayers: ["aura_rise", "ground_wave", "burst_ring"],
+    fxDurationMs: 450,
+    sfxAttackId: "default",
+    sfxHitId: "default",
+  },
+  {
+    name: "にわあひ",
+    fxColorType: "",
+    fxLayers: ["aura_rise", "beam_ray", "burst_ring"],
+    fxDurationMs: 450,
+    sfxAttackId: "default",
+    sfxHitId: "default",
+  },
+  {
+    name: "かべおろし",
+    fxColorType: "",
+    fxLayers: ["charge_orb", "ground_wave", "slash_cross"],
+    fxDurationMs: 400,
+    sfxAttackId: "slash_sharp",
+    sfxHitId: "impact_heavy",
+  },
+  {
+    name: "でんげきつは",
+    fxColorType: "",
+    fxLayers: ["charge_orb", "beam_ray", "bolt_strike"],
+    fxDurationMs: 450,
+    sfxAttackId: "thunder_zap",
+    sfxHitId: "impact_heavy",
+  },
+  {
+    name: "おはるはな",
+    fxColorType: "",
+    fxLayers: ["aura_rise", "beam_ray", "burst_ring"],
+    fxDurationMs: 450,
+    sfxAttackId: "aura_chime",
+    sfxHitId: "default",
+  },
+  {
+    name: "かまのつな",
+    fxColorType: "",
+    fxLayers: ["charge_orb", "ground_wave", "burst_ring"],
+    fxDurationMs: 400,
+    sfxAttackId: "default",
+    sfxHitId: "default",
+  },
+];
+
+// ---------------------------------------------------------------------------
 // デフォルトの OCR 抽出結果（ocr_server /extract ・ /ocr-upright の返却値）
 // ---------------------------------------------------------------------------
 export const DEFAULT_OCR_RESPONSE = {

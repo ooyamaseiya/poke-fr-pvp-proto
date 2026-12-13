@@ -13,8 +13,6 @@ import { test, expect } from "@playwright/test";
 const BATTLE_BASE = "http://127.0.0.1:13001";
 const OCR_BASE = "http://127.0.0.1:18001";
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 // 共通ヘルパー：pageerror（JS 未捕捉例外）を監視し、クラッシュ判定に使う
 function trackPageErrors(page) {
   const pageErrors = [];
@@ -30,7 +28,7 @@ async function gotoLobby(page) {
 }
 
 test.beforeEach(async ({ request }) => {
-  // 各テストケース開始前にモック状態を初期化
+  // 各テストケース開始前にモック状態を初期化（Battle / OCR 双方）
   await request.post(`${BATTLE_BASE}/__mock/reset`);
   await request.post(`${OCR_BASE}/__mock/reset`);
 });
@@ -70,6 +68,10 @@ test("POST /api/rooms 500 注入 → エラー表示（クラッシュしない�
   expect(pageErrors).toEqual([]);
 });
 
+// 完走テストは固定ダメージ（200）で4ターン決着：
+// ターンごとの演出（約5秒）＋リザルト＋再戦を合わせると60秒を超えるため
+// テスト単体のタイムアウトを緩和する。
+test.setTimeout(180_000);
 test("CPU対戦 1試合完走 → リザルト → 再戦", async ({ page, request }) => {
   const pageErrors = trackPageErrors(page);
 
@@ -92,77 +94,65 @@ test("CPU対戦 1試合完走 → リザルト → 再戦", async ({ page, reque
     await page.locator(".pokemon-card").nth(i).click();
   }
   expect(await page.locator(".slot-filled").count()).toBe(6);
-  await page.getByText("これで けつい！").click();
+  await page.getByRole("button", { name: "これで けつい！" }).click();
 
   // オンラインバトル画面到達（SELECT フェーズ）
   await expect(page.locator(".battle-message")).toBeVisible();
-  const turnText0 = (await page.locator(".battle-turn").innerText()).trim();
-  expect(turnText0).toContain("TURN 1/6");
+  await expect(page.locator(".battle-turn")).toContainText("TURN 1/6");
 
   // バトル進行ループ（安全ガード付き）
   // 1ターン：SELECT → カード選択 → OK → 演出 → （REPLACE / SELECT / RESULT）
   // 決定論的モック（fixedDamage=200）では P1 のみが行動し、CPU は自動応答。
+  const resultModal = page.locator(".result-modal");
+  const benchModal = page.locator(".bench-select-modal");
+  const selectable = page.locator(".battle-card-selectable");
+  const confirmOk = page.locator(".battle-confirm-ok");
+  // 状態遷移（リザルト / 控え交代 / 次ターン選択）を固定 sleep なしで待機する関数
+  const stateTransition = () => {
+    const result = document.querySelector(".result-modal");
+    const bench = document.querySelector(".bench-select-modal");
+    const cards = document.querySelectorAll(".battle-card-selectable");
+    return !!result || !!bench || cards.length > 0;
+  };
+
   const MAX_ITER = 40;
   for (let i = 0; i < MAX_ITER; i++) {
     // リザルト到達 → 終了
-    if (await page.locator(".result-modal").isVisible()) {
+    if (await resultModal.isVisible()) {
       break;
     }
 
     // 控え交代モーダル：先頭の控えで交代
-    const benchModal = page.locator(".bench-select-modal");
     if (await benchModal.isVisible()) {
       await benchModal.locator(".bench-select-modal-row").first().click();
-      // 交代完了（モーダル消滅）またはリザルト到達まで待機
-      await page
-        .waitForFunction(
-          () =>
-            !document.querySelector(".bench-select-modal") ||
-            !!document.querySelector(".result-modal"),
-          null,
-          { timeout: 10_000 },
-        )
-        .catch(() => {});
+      await expect(benchModal).toBeHidden({ timeout: 10_000 });
       continue;
     }
 
     // SELECT：選択可能なポケモンを選択し、攻撃を確定
-    const selectable = page.locator(".battle-card-selectable");
     if ((await selectable.count()) > 0) {
       await selectable.first().click();
-      await page.locator(".battle-confirm-ok").waitFor({ timeout: 5_000 });
-      await page.locator(".battle-confirm-ok").click();
+      await expect(confirmOk).toBeVisible({ timeout: 5_000 });
+      await confirmOk.click();
       // 攻撃演出完了 → 次ターン SELECT（選択カード出現）または RESULT まで待機
-      await page
-        .waitForFunction(
-          () => {
-            const result = document.querySelector(".result-modal");
-            const cards = document.querySelectorAll(".battle-card-selectable");
-            const confirm = document.querySelector(".battle-confirm-ok");
-            return !!result || (cards.length > 0 && !confirm);
-          },
-          null,
-          { timeout: 15_000 },
-        )
-        .catch(() => {});
+      await page.waitForFunction(stateTransition, null, { timeout: 30_000 });
       continue;
     }
 
-    // いずれの状態にもない（演出中など）：短待機して次ループへ
-    await sleep(500);
+    // いずれの状態にもない（演出中など）：状態遷移まで待機
+    await page.waitForFunction(stateTransition, null, { timeout: 30_000 });
   }
 
   // リザルト画面の検証
-  await expect(page.locator(".result-modal")).toBeVisible();
+  await expect(resultModal).toBeVisible();
   const resultTitle = (await page.locator(".result-modal-title").innerText()).trim();
   expect(["P1 の かち！", "P2 の かち！", "ひきわけ！"].some((t) => resultTitle.includes(t))).toBe(true);
   await expect(page.locator(".result-modal-score")).toBeVisible();
 
   // 再戦（rematch）の検証
   await page.getByRole("button", { name: "おなじ チームで もういちど" }).click();
-  await expect(page.locator(".result-modal")).toBeHidden();
-  const turnText1 = (await page.locator(".battle-turn").innerText()).trim();
-  expect(turnText1).toContain("TURN 1/6");
+  await expect(resultModal).toBeHidden();
+  await expect(page.locator(".battle-turn")).toContainText("TURN 1/6");
 
   // 全シナリオ通しで pageerror 0 件
   expect(pageErrors).toEqual([]);
