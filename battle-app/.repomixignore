@@ -8,7 +8,8 @@
 *.webp
 *.sqlite
 dist/**
-e2e/**
 instructions/
 human_todos
 README.md
+
+server/**
