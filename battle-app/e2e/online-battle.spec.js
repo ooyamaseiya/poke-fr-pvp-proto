@@ -220,15 +220,13 @@ test("攻撃実行：演出完了で TURN 2/6、疲労バッジ（💦2）と選
     timeout: 30_000,
   });
 
-  // 攻撃した2体（味方グラードン + 敵=CPUのグラードン）に疲労バッジ（💦2）：
+  // 攻撃した2体（味方グラードン + 敵=CPUのグラードン）のHUDに疲労マーク（💦2）：
   // 演出完了まで待機：演出中の表示フィールドはダメージのみで疲労は 0。
-  // 演出終了後の syncFieldsFromState で疲労付きフィールドが反映されバッジ出現。
-  await expect(page.locator(".battle-fatigue-badge")).toHaveCount(2, {
+  // 演出終了後の syncFieldsFromState で疲労付きフィールドが反映されマーク出現。
+  await expect(page.locator(".hud-fatigue")).toHaveCount(2, {
     timeout: 30_000,
   });
-  await expect(page.locator(".battle-fatigue-badge").first()).toHaveText("💦2");
-  await expect(page.locator(".hud-fatigue")).toHaveCount(1, { timeout: 30_000 });
-  await expect(page.locator(".hud-fatigue")).toHaveText("💦2");
+  await expect(page.locator(".hud-fatigue").first()).toHaveText("💦2");
 
   // 疲労中のカードが .battle-card-selectable / .hud-card-selectable から外れて選択不可
   await expect(page.locator(".battle-card-selectable")).toHaveCount(2, {

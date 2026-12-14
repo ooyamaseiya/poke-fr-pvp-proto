@@ -163,11 +163,9 @@ test("オフライン：P1選択 → 手渡し → P2選択 → TURN 2/6・疲�
     timeout: 30_000,
   });
 
-  // ---- 疲労：攻撃した2体（味方グラードン / 敵ディアルガ）に 💦2 ----
-  expect(await page.locator(".battle-fatigue-badge").count()).toBe(2);
-  await expect(page.locator(".battle-fatigue-badge").first()).toHaveText("💦2");
-  expect(await page.locator(".hud-fatigue").count()).toBe(1);
-  await expect(page.locator(".hud-fatigue")).toHaveText("💦2");
+  // ---- 疲労：攻撃した2体（味方グラードン / 敵ディアルガ）のHUDに 💦2 ----
+  expect(await page.locator(".hud-fatigue").count()).toBe(2);
+  await expect(page.locator(".hud-fatigue").first()).toHaveText("💦2");
 
   // ---- 疲労中のカードは選択不可 ----
   // SELECT_P1 フェーズでは味方側のみ選択可能（P2側は P2 のターンで有効）：
@@ -194,7 +192,7 @@ test("オフライン：HPリセット → TURN 1/6・疲労消滅・HP全回復
   await expect(page.locator(".battle-turn")).toContainText("TURN 2/6", {
     timeout: 30_000,
   });
-  expect(await page.locator(".battle-fatigue-badge").count()).toBe(2);
+  expect(await page.locator(".hud-fatigue").count()).toBe(2);
 
   // ---- HPリセット（ヘッダーボタン）----
   await page.getByRole("button", { name: "HPリセット" }).click();
@@ -202,8 +200,7 @@ test("オフライン：HPリセット → TURN 1/6・疲労消滅・HP全回復
   // TURN 1/6 復帰
   await expect(page.locator(".battle-turn")).toContainText("TURN 1/6");
 
-  // 疲労バッジ消滅
-  expect(await page.locator(".battle-fatigue-badge").count()).toBe(0);
+  // 疲労マーク消滅
   expect(await page.locator(".hud-fatigue").count()).toBe(0);
 
   // HP 全回復（先頭カード：180/180）

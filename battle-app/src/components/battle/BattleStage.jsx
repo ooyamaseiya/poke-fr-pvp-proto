@@ -66,14 +66,6 @@ function PokemonCard({
           src={isPlayerSide ? pokemon.sprites?.back : pokemon.sprites?.front}
           alt={pokemon.name}
         />
-        {pokemon.fatigueTurns > 0 && !pokemon.isFainted && (
-          <span
-            className="battle-fatigue-badge"
-            title={`疲労中（あと${pokemon.fatigueTurns}ターン）`}
-          >
-            💦{pokemon.fatigueTurns}
-          </span>
-        )}
       </div>
       {orderBadge && (
         <span
@@ -176,6 +168,14 @@ function HudCard({
           </div>
         )}
         <span className="hud-name">{pokemon.name}</span>
+        {!isPlayerSide && pokemon.fatigueTurns > 0 && !pokemon.isFainted && (
+          <span
+            className="hud-fatigue"
+            title={`疲労中（あと${pokemon.fatigueTurns}ターン）`}
+          >
+            💦{pokemon.fatigueTurns}
+          </span>
+        )}
       </div>
       <div className="hp-bar">
         <div

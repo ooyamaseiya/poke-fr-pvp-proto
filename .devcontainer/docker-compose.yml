@@ -30,8 +30,8 @@ services:
       XDG_RUNTIME_DIR: /tmp/runtime-${CONTAINER_USER:-root}
       HTTP_PROXY: http://egress-proxy:3128
       HTTPS_PROXY: http://egress-proxy:3128
-      NO_PROXY: localhost,127.0.0.1
-      no_proxy: localhost,127.0.0.1
+      NO_PROXY: localhost,127.0.0.1,voicevox-engine,172.30.10.4
+      no_proxy: localhost,127.0.0.1,voicevox-engine,172.30.10.4
     ports:
       - "${APP_PORT:-5173}:${APP_PORT:-5173}"
       - "${NOVNC_PORT:-6080}:${NOVNC_PORT:-6080}"
@@ -42,6 +42,7 @@ services:
     command: sleep infinity
     extra_hosts:
       - "${INFER_HOST:-dev-infer.local}:${DEV_INFER_IP:?DEV_INFER_IP must be set}"
+      - "voicevox-engine:172.30.10.4"
 
   egress-proxy:
     image: ubuntu/squid:latest
@@ -69,6 +70,12 @@ services:
     volumes:
       - /etc/devcon-egress/dnsmasq.conf:/etc/dnsmasq.conf:ro
       - /etc/devcon-egress/hosts.lan:/etc/dnsmasq.d/hosts.lan:ro
+
+  voicevox-engine:
+    image: voicevox/voicevox_engine:cpu-latest
+    networks:
+      ai_isolated:
+        ipv4_address: 172.30.10.4
 
 networks:
   ai_isolated:

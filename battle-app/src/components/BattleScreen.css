@@ -371,22 +371,6 @@
   );
 }
 
-.battle-fatigue-badge {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  z-index: 10;
-  font-size: 10px;
-  font-weight: bold;
-  line-height: 1.2;
-  white-space: nowrap;
-  background: #fff;
-  border: 2px solid var(--ink);
-  color: var(--ink);
-  padding: 0 3px;
-  box-shadow: 1px 1px 0 rgba(24, 24, 24, 0.4);
-}
-
 .battle-types {
   display: flex;
   align-items: center;
@@ -512,6 +496,8 @@
   background: #fff;
   border: 1.5px solid var(--ink);
   padding: 0 3px;
+  /* 敵HUDの .hud-card-top は縦3枚の紧凑レイアウトのため、名前を潰さないよう縮小禁止 */
+  flex-shrink: 0;
 }
 
 .hud-card-fainted {
