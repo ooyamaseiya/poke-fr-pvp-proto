@@ -59,14 +59,85 @@ export function determineTurnOrder(p1Pokemon, p2Pokemon) {
 // ③ ダメージ計算・全体攻撃（BattleScreen.jsx の calculateDamage と同一仕様）
 // ---------------------------------------------------------------------------
 
+const GIMMICK_ATK_BONUS = 20;
+const CRITICAL_RATE = 0.1;
+const CRITICAL_MULTIPLIER = 1.5;
+const MIN_DAMAGE = 10;
+
+const DEFAULT_TYPE = 'ノーマル';
+
+// タイプ相性表（BattleScreen.jsx の TYPE_CHART と同一）。
+// サーバー側の勝敗計算はフロントのダメージ計算と同一式でなければならない。
+const TYPE_CHART = {
+  'ノーマル': { 'いわ': 0.5, 'はがね': 0.5, 'ゴースト': 0 },
+  'ほのお': { 'くさ': 2, 'こおり': 2, 'むし': 2, 'はがね': 2, 'みず': 0.5, 'いわ': 0.5, 'ドラゴン': 0.5, 'ほのお': 0.5 },
+  'みず': { 'ほのお': 2, 'じめん': 2, 'いわ': 2, 'みず': 0.5, 'くさ': 0.5, 'でんき': 0.5, 'ドラゴン': 0.5 },
+  'でんき': { 'みず': 2, 'ひこう': 2, 'くさ': 0.5, 'じめん': 0, 'でんき': 0.5, 'ドラゴン': 0.5 },
+  'くさ': { 'みず': 2, 'じめん': 2, 'いわ': 2, 'ほのお': 0.5, 'みず': 0.5, 'くさ': 0.5, 'ドラゴン': 0.5, 'どく': 0.5, 'むし': 0.5, 'はがね': 0.5, 'ひこう': 0.5 },
+  'こおり': { 'くさ': 2, 'じめん': 2, 'ひこう': 2, 'ドラゴン': 2, 'ほのお': 0.5, 'みず': 0.5, 'こおり': 0.5, 'はがね': 0.5 },
+  'かくとう': { 'ノーマル': 2, 'こおり': 2, 'いわ': 2, 'あく': 2, 'はがね': 2, 'どく': 0.5, 'ひこう': 0.5, 'エスパー': 0.5, 'むし': 0.5, 'フェアリー': 0.5, 'ゴースト': 0 },
+  'どく': { 'くさ': 2, 'どく': 2, 'フェアリー': 2, 'じめん': 0.5, 'いわ': 0.5, 'はがね': 0.5, 'どく': 0.5, 'ゴースト': 0 },
+  'じめん': { 'ほのお': 2, 'いわ': 2, 'でんき': 2, 'はがね': 2, 'どく': 2, 'くさ': 0.5, 'むし': 0, 'ひこう': 0, 'じめん': 0.5 },
+  'ひこう': { 'くさ': 2, 'かくとう': 2, 'むし': 2, 'でんき': 0.5, 'いわ': 0.5, 'はがね': 0.5 },
+  'エスパー': { 'どく': 2, 'かくとう': 2, 'はがね': 0.5, 'エスパー': 0.5, 'あく': 0 },
+  'むし': { 'くさ': 2, 'エスパー': 2, 'あく': 2, 'ほのお': 0.5, 'かくとう': 0.5, 'どく': 0.5, 'ひこう': 0.5, 'はがね': 0.5, 'ゴースト': 0.5, 'いわ': 0.5, 'みず': 0.5 },
+  'いわ': { 'ほのお': 2, 'こおり': 2, 'むし': 2, 'ひこう': 2, 'かくとう': 0.5, 'じめん': 0.5, 'はがね': 0.5 },
+  'ゴースト': { 'エスパー': 2, 'ゴースト': 2, 'どく': 0.5, 'あく': 0.5, 'ノーマル': 0 },
+  'ドラゴン': { 'ドラゴン': 2, 'はがね': 0.5, 'こおり': 0, 'ドラゴン': 0.5 },
+  'あく': { 'エスパー': 2, 'ゴースト': 2, 'かくとう': 0.5, 'あく': 0.5, 'フェアリー': 0 },
+  'はがね': { 'こおり': 2, 'いわ': 2, 'はがね': 2, 'フェアリー': 2, 'ほのお': 0.5, 'みず': 0.5, 'でんき': 0.5, 'はがね': 0.5, 'いわ': 0.5 },
+  'フェアリー': { 'かくとう': 2, 'ドラゴン': 2, 'あく': 2, 'どく': 0.5, 'はがね': 0.5, 'フェアリー': 0.5 },
+};
+
+export function getTypeEffectiveness(moveType, targetType1, targetType2) {
+  const attackType = moveType || DEFAULT_TYPE;
+  const chartRow = TYPE_CHART[attackType];
+  if (!chartRow) return 1;
+  const defenderTypes = [targetType1, targetType2].filter(Boolean);
+  let multiplier = 1;
+  for (const t of defenderTypes) {
+    const m = chartRow[t];
+    if (m !== undefined) multiplier *= m;
+  }
+  return multiplier;
+}
+
+// 乱数・急所・相性倍率を掛ける前の基礎値（BattleScreen.jsx の calculateBaseDamage と同一）。
+export function calculateBaseDamage(attacker, defender) {
+  const rawAtk = Number(attacker?.atk) || 100;
+  const gimmickBonus = attacker?.gimmickType ? GIMMICK_ATK_BONUS : 0;
+  const effectiveAtk = rawAtk + gimmickBonus;
+
+  const defStat = Number(defender?.def) || 80;
+  const movePower = Number(attacker?.movePower) || 100;
+
+  const statDiff = effectiveAtk * 0.55 - defStat * 0.25;
+  return Math.max(1, statDiff * (movePower / 100));
+}
+
 /**
  * 攻撃側1体 → 防御側1体のダメージを計算する。
- * 最低保証 15 ダメージ。
+ * 相性が 0（こうかなし）のときは最低保証を適用せず damage 0 を返す。
+ * @returns {{damage: number, effectiveness: number, isCritical: boolean}}
  */
-export function calculateDamage(attacker, defender) {
-  const base = Math.floor(attacker.atk * 0.65 - defender.def * 0.25);
-  const variance = 0.9 + Math.random() * 0.2; // 0.9〜1.1倍の乱数
-  return Math.max(15, Math.floor(base * variance)); // 最低保証 15 ダメージ
+export function calculateDamage(attacker, defender, options = {}) {
+  const moveType = attacker?.moveType || DEFAULT_TYPE;
+  const targetType1 = defender?.type1 || defender?.type || DEFAULT_TYPE;
+  const targetType2 = defender?.type2 || null;
+  const effectiveness = getTypeEffectiveness(moveType, targetType1, targetType2);
+  if (effectiveness === 0) {
+    return { damage: 0, effectiveness: 0, isCritical: false };
+  }
+  const isCritical =
+    typeof options.isCritical === 'boolean'
+      ? options.isCritical
+      : Math.random() < CRITICAL_RATE;
+  const critMult = isCritical ? CRITICAL_MULTIPLIER : 1;
+  const variance =
+    typeof options.variance === 'number' ? options.variance : 0.9 + Math.random() * 0.2;
+  const baseDamage = calculateBaseDamage(attacker, defender);
+  const rawDamage = Math.floor(baseDamage * effectiveness * critMult * variance);
+  return { damage: Math.max(MIN_DAMAGE, rawDamage), effectiveness, isCritical };
 }
 
 /**
@@ -74,10 +145,12 @@ export function calculateDamage(attacker, defender) {
  *
  * @param {object} attacker - 攻撃側のポケモン
  * @param {Array} defenderField - 防御側のフィールド
- * @returns {{nextField: Array, perTargetDamages: Array<number>, totalDamage: number, newlyFaintedIndices: Array<number>}}
+ * @returns {{nextField: Array, perTargetDamages: Array<number>, totalDamage: number, effectiveness: number, isCritical: boolean, newlyFaintedIndices: Array<number>}}
  */
 export function applyAoeAttack(attacker, defenderField) {
   let totalDamage = 0;
+  let maxEffectiveness = 1;
+  let anyCritical = false;
   const perTargetDamages = [];
   const newlyFaintedIndices = [];
   const nextField = defenderField.map((p, i) => {
@@ -85,15 +158,24 @@ export function applyAoeAttack(attacker, defenderField) {
       perTargetDamages.push(0);
       return p;
     }
-    const dmg = calculateDamage(attacker, p);
-    const nextHp = Math.max(0, p.currentHp - dmg);
-    totalDamage += dmg;
-    perTargetDamages.push(dmg);
+    const { damage, effectiveness, isCritical } = calculateDamage(attacker, p);
+    const nextHp = Math.max(0, p.currentHp - damage);
+    totalDamage += damage;
+    perTargetDamages.push(damage);
+    maxEffectiveness = Math.max(maxEffectiveness, effectiveness);
+    anyCritical = anyCritical || isCritical;
     const fainted = nextHp <= 0;
     if (fainted) newlyFaintedIndices.push(i);
     return { ...p, currentHp: nextHp, isFainted: fainted };
   });
-  return { nextField, perTargetDamages, totalDamage, newlyFaintedIndices };
+  return {
+    nextField,
+    perTargetDamages,
+    totalDamage,
+    effectiveness: maxEffectiveness,
+    isCritical: anyCritical,
+    newlyFaintedIndices,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -225,7 +307,8 @@ function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defender
     moveCategory: pokemon.moveCategory || '物理',
     isSpecial: !!pokemon.isSpecial,
     gimmickType: pokemon.gimmickType || '',
-    effectiveness: 1,
+    effectiveness: res.effectiveness,
+    isCritical: res.isCritical,
     totalDamage: res.totalDamage,
     perTargetDamages: res.perTargetDamages,
     fieldAfterAttack: res.nextField, // アニメーションの hp_drop 反映用スナップショット

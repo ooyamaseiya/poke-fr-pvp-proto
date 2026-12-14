@@ -54,22 +54,22 @@ await waitForServer();
 console.log(`テストサーバー起動: ${base}`);
 
 // --- 固定パーティ（統計を固定して決定的なシミュレーションにする） ---
-// P1: 全6体「弱攻撃（15ダメージ）」。すばやさ5 で常に先攻。
+// P1: 全6体「弱攻撃（10ダメージ）」。すばやさ5 で常に先攻。
 const P1_TEAM = Array.from({ length: 6 }, (_, i) => ({
   id: `CPU-P1-${i}`,
   name: `CPU-P1-${i}`,
   maxHp: 180,
-  atk: 40, // base = floor(40*0.65 - 100*0.25) = 1 → ダメージは最低保証 15
+  atk: 40, // base = max(1, 40*0.55 - 100*0.25) = 1 → ダメージは最低保証 10
   def: 100,
   spd: 5,
   moveName: '弱打撃',
 }));
-// CPU (P2): フィールド3体は maxHp 15（P1 の 15 ダメージで必ずKO）、
+// CPU (P2): フィールド3体は maxHp 10（P1 の 10 ダメージで必ずKO）、
 //            控え3体は maxHp 180（弱攻撃に耐えて生存し続ける）。
 const CPU_TEAM = [
-  { id: 'CPU-0', name: 'CPU-0', maxHp: 15, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
-  { id: 'CPU-1', name: 'CPU-1', maxHp: 15, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
-  { id: 'CPU-2', name: 'CPU-2', maxHp: 15, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
+  { id: 'CPU-0', name: 'CPU-0', maxHp: 10, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
+  { id: 'CPU-1', name: 'CPU-1', maxHp: 10, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
+  { id: 'CPU-2', name: 'CPU-2', maxHp: 10, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
   { id: 'CPU-3', name: 'CPU-3', maxHp: 180, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
   { id: 'CPU-4', name: 'CPU-4', maxHp: 180, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
   { id: 'CPU-5', name: 'CPU-5', maxHp: 180, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
@@ -123,7 +123,7 @@ try {
     const a = r.data.state.lastTurnResult.attacks[0];
     assert.equal(a.attackerPlayer, 'P1');
     assert.equal(a.defenderPlayer, 'P2');
-    assert.ok(a.totalDamage >= 15);
+    assert.ok(a.totalDamage >= 10);
   });
   check('後攻（CPU）は先攻でひんしたためスキップログが記録される', () => {
     const s = r.data.state.lastTurnResult.skippedSecond;

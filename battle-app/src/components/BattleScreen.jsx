@@ -136,7 +136,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     attacker,
     defenderField,
   }) => {
-    const { nextField, totalDamage } = computeDamageResult(
+    const { nextField, totalDamage, effectiveness } = computeDamageResult(
       attacker,
       defenderField,
     );
@@ -154,7 +154,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       moveType: attacker.moveType || "",
       moveCategory: attacker.moveCategory || "",
       isSpecial: !!attacker.isSpecial,
-      effectiveness: 1,
+      effectiveness,
       damage: totalDamage,
       gimmickType: attacker.gimmickType || "",
       attackerName: attacker.name || "",

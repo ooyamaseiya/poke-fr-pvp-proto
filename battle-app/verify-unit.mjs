@@ -175,20 +175,91 @@ const T6 = 6;
   check("judge(G): 理由=たおした かずで しょうり！", r.reason === "たおした かずで しょうり！");
 }
 
-// ===================== calculateDamage（範囲チェック） =====================
+// ===================== calculateDamage（オブジェクト戻り値＋範囲チェック） =====================
 {
-  // T004(atk130,def40) vs T004(def40): base = floor(130*0.65 - 40*0.25) = floor(84.5-10) = 74
-  // dmg = max(15, floor(74 * (0.9~1.1))) = [66, 81]
-  const attacker = { atk: 130, def: 40 };
-  const defender = { def: 40 };
+  // T004(攻撃側: atk130, moveType こおり, movePower null) vs T004(防御側: def40, type いち)
+  // effectiveness=1（いち は こおり 行に無い）, base = max(1, 130*0.55 - 40*0.25) = 61.5
+  // 非急所: floor(61.5 * (0.9~1.1)) = 55..67 / 急所(×1.5): 83..101 → damage [55, 101]
+  const attacker = { atk: 130, moveType: "こおり", movePower: null };
+  const defender = { def: 40, type: "いち" };
   let min = Infinity;
   let max = -Infinity;
   for (let i = 0; i < 2000; i++) {
-    const d = calculateDamage(attacker, defender);
-    min = Math.min(min, d);
-    max = Math.max(max, d);
+    const r = calculateDamage(attacker, defender);
+    min = Math.min(min, r.damage);
+    max = Math.max(max, r.damage);
   }
-  check("calculateDamage: T004->T004 の範囲は [66,81]", min === 66 && max === 81);
+  check("calculateDamage: T004->T004 のdamage範囲は [55,101]", min === 55 && max === 101);
+}
+
+// オブジェクト戻り値 { damage, effectiveness, isCritical }
+{
+  const r = calculateDamage(
+    { atk: 130, moveType: "こおり" },
+    { def: 40, type: "いち" },
+    { isCritical: false, variance: 1 },
+  );
+  check(
+    "calculateDamage: 戻り値はオブジェクト {damage, effectiveness, isCritical}",
+    typeof r.damage === "number" &&
+      r.effectiveness === 1 &&
+      r.isCritical === false,
+  );
+  check("calculateDamage: base 61.5 → damage 61（variance=1・非急所）", r.damage === 61);
+}
+
+// 相性ばつぐん（×2）でダメージが2倍
+{
+  const atk = { atk: 100, moveType: "ほのお" };
+  const opts = { isCritical: false, variance: 1 };
+  const dGreat = calculateDamage(atk, { def: 100, type1: "くさ" }, opts);
+  const dNormal = calculateDamage(atk, { def: 100, type1: "ノーマル" }, opts);
+  check("calculateDamage: ばつぐん（×2）は effectiveness=2", dGreat.effectiveness === 2);
+  check(
+    "calculateDamage: ばつぐん（×2）でダメージは2倍（60 = 2*30）",
+    dGreat.damage === 2 * dNormal.damage && dNormal.damage === 30,
+  );
+}
+
+// 相性こうかなし（×0）：damage 0（最低保証10は適用されない）
+{
+  const r = calculateDamage(
+    { atk: 100, moveType: "でんき" },
+    { def: 100, type1: "じめん" },
+    { isCritical: true, variance: 1 },
+  );
+  check("calculateDamage: こうかなし（×0）は damage=0", r.damage === 0);
+  check(
+    "calculateDamage: こうかなし（×0）は effectiveness=0 / isCritical=false",
+    r.effectiveness === 0 && r.isCritical === false,
+  );
+}
+
+// ギミックあり（gimmickType）で atk に +20 補正が入る
+{
+  const opts = { isCritical: false, variance: 1 };
+  const withGimmick = calculateDamage(
+    { atk: 100, gimmickType: "MEGA" },
+    { def: 100, type1: "ノーマル" },
+    opts,
+  );
+  const withoutGimmick = calculateDamage({ atk: 100 }, { def: 100, type1: "ノーマル" }, opts);
+  check(
+    "calculateDamage: ギミックありは base=41（無し=30）",
+    withGimmick.damage === 41 && withoutGimmick.damage === 30,
+  );
+}
+
+// 急所（isCritical: true, variance: 1.0）で 1.5 倍
+{
+  const atk = { atk: 100 };
+  const def = { def: 100, type1: "ノーマル" };
+  const crit = calculateDamage(atk, def, { isCritical: true, variance: 1.0 });
+  const nonCrit = calculateDamage(atk, def, { isCritical: false, variance: 1.0 });
+  check(
+    "calculateDamage: 急所は 1.5 倍（45 = 30*1.5）",
+    crit.damage === 45 && crit.isCritical === true && nonCrit.damage === 30,
+  );
 }
 
 // ===================== updateFatigue（攻撃者に疲労2、他は減算） =====================

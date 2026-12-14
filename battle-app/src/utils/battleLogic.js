@@ -42,23 +42,69 @@ export function makeField(team) {
   }));
 }
 
-// 攻撃側1体 → 防御側1体のダメージ計算（最低保証 15）
-export function calculateDamage(attacker, defender) {
-  const base = Math.floor(attacker.atk * 0.65 - defender.def * 0.25);
-  const variance = 0.9 + Math.random() * 0.2;
-  return Math.max(15, Math.floor(base * variance));
+export const GIMMICK_ATK_BONUS = 20;
+export const CRITICAL_RATE = 0.1;
+export const CRITICAL_MULTIPLIER = 1.5;
+export const MIN_DAMAGE = 10;
+
+// 乱数・急所・相性倍率を掛ける前の基礎値。
+// 防御が攻撃を上回る弱攻撃でも 1 以上を確保し、後段の最低保証（MIN_DAMAGE）と急所倍率の
+// 掛け算を壊さない。
+export function calculateBaseDamage(attacker, defender) {
+  const rawAtk = Number(attacker?.atk) || 100;
+  const gimmickBonus = attacker?.gimmickType ? GIMMICK_ATK_BONUS : 0;
+  const effectiveAtk = rawAtk + gimmickBonus;
+
+  const defStat = Number(defender?.def) || 80;
+  const movePower = Number(attacker?.movePower) || 100;
+
+  const statDiff = effectiveAtk * 0.55 - defStat * 0.25;
+  return Math.max(1, statDiff * (movePower / 100));
+}
+
+// 攻撃側1体 → 防御側1体のダメージ計算。
+// 相性が 0（こうかなし）のときは最低保証を適用せず 0 ダメージで即時返す。
+export function calculateDamage(attacker, defender, options = {}) {
+  const moveType = attacker?.moveType || DEFAULT_TYPE;
+  const targetType1 = defender?.type1 || defender?.type || DEFAULT_TYPE;
+  const targetType2 = defender?.type2 || null;
+  const effectiveness = getTypeEffectiveness(moveType, targetType1, targetType2);
+  if (effectiveness === 0) {
+    return { damage: 0, effectiveness: 0, isCritical: false };
+  }
+  const isCritical =
+    typeof options.isCritical === "boolean"
+      ? options.isCritical
+      : Math.random() < CRITICAL_RATE;
+  const critMult = isCritical ? CRITICAL_MULTIPLIER : 1;
+  const variance =
+    typeof options.variance === "number"
+      ? options.variance
+      : 0.9 + Math.random() * 0.2;
+  const baseDamage = calculateBaseDamage(attacker, defender);
+  const rawDamage = Math.floor(baseDamage * effectiveness * critMult * variance);
+  return { damage: Math.max(MIN_DAMAGE, rawDamage), effectiveness, isCritical };
 }
 
 export function computeDamageResult(attacker, defenderField) {
   let totalDamage = 0;
+  let maxEffectiveness = 1;
+  let anyCritical = false;
   const nextField = defenderField.map((p) => {
     if (p.isFainted) return p;
-    const dmg = calculateDamage(attacker, p);
-    const nextHp = Math.max(0, p.currentHp - dmg);
-    totalDamage += dmg;
+    const { damage, effectiveness, isCritical } = calculateDamage(attacker, p);
+    const nextHp = Math.max(0, p.currentHp - damage);
+    totalDamage += damage;
+    maxEffectiveness = Math.max(maxEffectiveness, effectiveness);
+    anyCritical = anyCritical || isCritical;
     return { ...p, currentHp: nextHp, isFainted: nextHp <= 0 };
   });
-  return { nextField, totalDamage };
+  return {
+    nextField,
+    totalDamage,
+    effectiveness: maxEffectiveness,
+    isCritical: anyCritical,
+  };
 }
 
 // 詰み防止ルール：生存ポケモン全員が疲労中なら最小疲労値を差し引く
@@ -234,10 +280,9 @@ export function evaluateAttackTarget(attacker, defender) {
     atkSpd > defSpd ? "せんこう有利" : atkSpd === defSpd ? "どうそく" : "こうこう";
   const speedTier = atkSpd > defSpd ? "fast" : atkSpd === defSpd ? "tie" : "slow";
 
-  const atkStat = Number(atk.atk) || 100;
-  const defStat = Number(def.def) || 100;
-  const base = Math.floor(atkStat * 0.65 - defStat * 0.25);
-  const estDamage = Math.max(0, base) * effectiveness;
+  const base = calculateBaseDamage(atk, def);
+  const estDamage =
+    effectiveness === 0 ? 0 : Math.max(MIN_DAMAGE, base * effectiveness);
   const maxHp = Number(def.maxHp) || 100;
   const ratio = maxHp > 0 ? estDamage / maxHp : 0;
   const damageHint =
