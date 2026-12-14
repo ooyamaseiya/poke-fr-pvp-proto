@@ -169,6 +169,28 @@
   text-shadow: 0 0 4px #fff;
 }
 
+/* ギミック目押し PERFECT：虹色〜金色の強いグロー枠で
+   大成功を視覚的に盛り上げる */
+.scutin-perfect {
+  border: 4px solid transparent;
+  border-image: linear-gradient(100deg, #ff2d95, #ffd700, #2de2ff) 1;
+  box-shadow:
+    0 0 30px rgba(255, 215, 0, 0.95),
+    0 0 60px rgba(255, 45, 149, 0.65);
+}
+
+.scutin-perfect-label {
+  margin-top: 2px;
+  padding: 1px 10px;
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #111;
+  background: linear-gradient(100deg, #ffd700, #ff9a3b, #ff2d95);
+  border: 2px solid #111;
+  border-radius: 6px;
+}
+
 /* prefers-reduced-motion：シンプルな暗転＋バナーのフェード表示のみにする */
 @media (prefers-reduced-motion: reduce) {
   .scutin-slines {

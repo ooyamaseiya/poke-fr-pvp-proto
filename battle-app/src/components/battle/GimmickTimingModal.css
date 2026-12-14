@@ -1,0 +1,140 @@
+/* ギミック目押しミニゲーム：タップ判定まで約1800ms、結果表示 550ms */
+
+.gimmick-timing-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 24, 0.78);
+}
+
+.gimmick-timing-window {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 28px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1b2140, #10142c);
+  border: 2px solid rgba(255, 215, 0, 0.55);
+  box-shadow: 0 0 26px rgba(255, 215, 0, 0.28);
+  animation: gtm-pop 260ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+@keyframes gtm-pop {
+  0% {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.gimmick-timing-title {
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #ffd700;
+  text-shadow: 0 0 8px rgba(255, 215, 0, 0.6);
+}
+
+.gimmick-timing-hint {
+  margin: 0;
+  font-size: 13px;
+  color: #cfd6ff;
+}
+
+.gimmick-timing-rings {
+  position: relative;
+  width: 240px;
+  height: 240px;
+}
+
+.gimmick-timing-target {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  border-radius: 50%;
+  border: 4px solid #ffd700;
+  box-shadow:
+    0 0 14px rgba(255, 215, 0, 0.8),
+    inset 0 0 10px rgba(255, 215, 0, 0.5);
+}
+
+.gimmick-timing-shrink {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 4px solid rgba(125, 227, 240, 0.95);
+  box-shadow:
+    0 0 12px rgba(125, 227, 240, 0.7),
+    inset 0 0 8px rgba(125, 227, 240, 0.45);
+}
+
+.gimmick-timing-btn {
+  min-width: 200px;
+  padding: 14px 26px;
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #111;
+  background: linear-gradient(180deg, #ffe93b, #ffd700);
+  border: 3px solid #111;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.gimmick-timing-btn:active {
+  transform: translateY(2px);
+}
+
+.gimmick-timing-badge {
+  min-width: 200px;
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
+  border-radius: 14px;
+  border: 3px solid #ffd700;
+  background: rgba(17, 17, 17, 0.85);
+  animation: gtm-badge 550ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+@keyframes gtm-badge {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.gimmick-timing-badge-text {
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #ffd700;
+  text-shadow: 0 0 10px rgba(255, 215, 0, 0.7);
+}
+
+/* reduced-motion：収縮リングの動きを止め、静的なリング表示のみにする
+   （判定は経過時間ベースなので操作に影響しない） */
+@media (prefers-reduced-motion: reduce) {
+  .gimmick-timing-window,
+  .gimmick-timing-badge {
+    animation: none;
+  }
+}

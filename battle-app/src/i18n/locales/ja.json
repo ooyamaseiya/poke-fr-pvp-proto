@@ -151,6 +151,14 @@
     "gimmickToggleOn": "ギミック ON",
     "gimmickUsesLabel": "ギミック残り: {count}"
   },
+  "gimmickTiming": {
+    "title": "Zパワー チューニング！",
+    "hint": "リングが ちかいときに タップしてね！",
+    "tapBtn": "タップ！",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
   "benchModal": {
     "title": "{player} の こうたい",
     "sub": "つぎに だす ポケモンを えらんでね！",

@@ -3,6 +3,7 @@ import { useBattleAudio } from "../hooks/useBattleAudio.js";
 import { playAttackSequence } from "../utils/battleAnimation.js";
 import { playBgm, stopBgm } from "../utils/battleBgm.js";
 import {
+  GIMMICK_TIMING_RESULTS,
   INITIAL_ANIM_STATE,
   MAX_TURNS,
   calcTotalRemainingHp,
@@ -10,6 +11,7 @@ import {
   computeDamageResult,
   countAlive,
   determineTurnOrder,
+  evaluateGimmickTiming,
   judgeBattleResult,
   makeField,
   normalizeTeam,
@@ -22,17 +24,20 @@ import { useI18n } from "../i18n/i18n.jsx";
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
+import GimmickTimingModal from "./battle/GimmickTimingModal.jsx";
 import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
 import ResultModal from "./ResultModal.jsx";
 
 // 既存単体テスト（test-fatigue.mjs / verify-unit.mjs）互換のための re-export
 export {
+  GIMMICK_TIMING_RESULTS,
   MAX_TURNS,
   calcTotalRemainingHp,
   calculateDamage,
   computeDamageResult,
   countAlive,
+  evaluateGimmickTiming,
   judgeBattleResult,
   preventSoftlock,
   updateFatigue,
@@ -72,7 +77,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const [p1GimmickUses, setP1GimmickUses] = useState(2);
   const [p2GimmickUses, setP2GimmickUses] = useState(2);
   const [useGimmick, setUseGimmick] = useState(false);
+  const [timingTarget, setTimingTarget] = useState(null);
   const p1UseGimmickRef = useRef(false);
+  const p1GimmickResultRef = useRef(null);
+  const p2GimmickResultRef = useRef(null);
 
   const {
     sfxMuted,
@@ -130,8 +138,33 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     if (pendingIndex === null) return;
     const chosen = pendingIndex;
     setPendingIndex(null);
+    // ギミック ON：即座にフェーズを進めず、目押しミニゲームを先に判定する
+    if (useGimmick) {
+      setTimingTarget({
+        player: turnPhase === PHASE_SELECT_P1 ? "P1" : "P2",
+        index: chosen,
+      });
+      return;
+    }
     if (turnPhase === PHASE_SELECT_P1) selectP1(chosen);
     else if (turnPhase === PHASE_SELECT_P2) selectP2(chosen);
+  };
+
+  const handleTimingComplete = (result) => {
+    const target = timingTarget;
+    setTimingTarget(null);
+    if (!target) return;
+    setUseGimmick(false);
+    if (target.player === "P1") {
+      p1UseGimmickRef.current = true;
+      p1GimmickResultRef.current = result;
+      setP1SelectedIndex(target.index);
+      setTurnPhase(PHASE_HANDOVER_TO_P2);
+    } else {
+      // P2：既存の selectP2 経路（useGimmick はこの closure で true）
+      p2GimmickResultRef.current = result;
+      selectP2(target.index);
+    }
   };
 
   const executeSingleAttack = async ({
@@ -143,6 +176,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     attacker,
     defenderField,
     useGimmick: atkUseGimmick = false,
+    gimmickChargeMult = 1.0,
+    gimmickRank = "",
   }) => {
     const didUseGimmick =
       atkUseGimmick &&
@@ -151,7 +186,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     const { nextField, totalDamage, effectiveness } = computeDamageResult(
       attacker,
       defenderField,
-      { useGimmick: didUseGimmick },
+      {
+        useGimmick: didUseGimmick,
+        gimmickChargeMult: didUseGimmick ? gimmickChargeMult : 1.0,
+      },
     );
     const targetIndices = defenderField
       .map((p, i) => (p.isFainted ? null : i))
@@ -170,6 +208,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       effectiveness,
       damage: totalDamage,
       gimmickType: attacker.gimmickType || "",
+      gimmickRank: didUseGimmick ? gimmickRank : "",
       attackerName: attacker.name || "",
       fxColorType: recipe ? recipe.fxColorType : "",
       fxLayers: recipe ? recipe.fxLayers : [],
@@ -237,6 +276,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       order.first === "P1" ? p1UseGimmickRef.current : useGimmick;
     const secondUseGimmick =
       order.second === "P1" ? p1UseGimmickRef.current : useGimmick;
+    const firstGimmickResult =
+      order.first === "P1" ? p1GimmickResultRef.current : p2GimmickResultRef.current;
+    const secondGimmickResult =
+      order.second === "P1" ? p1GimmickResultRef.current : p2GimmickResultRef.current;
 
     try {
       if (!(await waitStep(1200, seqId))) return;
@@ -261,6 +304,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         attacker: firstPokemon,
         defenderField: secondPlayer === "P1" ? p1F : p2F,
         useGimmick: firstUseGimmick,
+        gimmickChargeMult: firstGimmickResult?.multiplier ?? 1.0,
+        gimmickRank: firstGimmickResult?.rank ?? "",
       });
       if (firstResult.canceled) return;
       if (secondPlayer === "P1") p1F = firstResult.nextDefenderField;
@@ -295,6 +340,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           attacker: secondPokemon,
           defenderField: firstPlayer === "P1" ? p1F : p2F,
           useGimmick: secondUseGimmick,
+          gimmickChargeMult: secondGimmickResult?.multiplier ?? 1.0,
+          gimmickRank: secondGimmickResult?.rank ?? "",
         });
         if (secondResult.canceled) return;
         if (firstPlayer === "P1") p1F = secondResult.nextDefenderField;
@@ -322,7 +369,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       setTurnOrder(null);
       setPendingIndex(null);
       setUseGimmick(false);
+      setTimingTarget(null);
       p1UseGimmickRef.current = false;
+      p1GimmickResultRef.current = null;
+      p2GimmickResultRef.current = null;
 
       const isBattleOver =
         countAlive(p1F, p1Bench) === 0 ||
@@ -409,6 +459,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setP2SelectedIndex(null);
     setTurnOrder(null);
     setPendingIndex(null);
+    setTimingTarget(null);
+    p1GimmickResultRef.current = null;
+    p2GimmickResultRef.current = null;
     setTurnPhase(PHASE_SELECT_P1);
   };
 
@@ -425,12 +478,15 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setP2SelectedIndex(null);
     setTurnOrder(null);
     setPendingIndex(null);
+    setTimingTarget(null);
     setTurnPhase(PHASE_SELECT_P1);
     setBattleResult(null);
     setP1GimmickUses(2);
     setP2GimmickUses(2);
     setUseGimmick(false);
     p1UseGimmickRef.current = false;
+    p1GimmickResultRef.current = null;
+    p2GimmickResultRef.current = null;
   };
 
   const p1Selected = p1SelectedIndex !== null ? p1Field[p1SelectedIndex] : null;
@@ -717,6 +773,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           </div>
         </div>
       )}
+
+      <GimmickTimingModal
+        isOpen={timingTarget !== null}
+        onComplete={handleTimingComplete}
+      />
 
       <BenchSelectModal
         isOpen={turnPhase === PHASE_REPLACE_P1}

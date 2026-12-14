@@ -36,6 +36,7 @@ const {
   calculateDamage,
   computeDamageResult,
   updateFatigue,
+  evaluateGimmickTiming,
   MAX_TURNS,
 } = mod;
 
@@ -265,6 +266,46 @@ const T6 = 6;
   check(
     "calculateDamage: useGimmick=true だが gimmickType なしは加算されない（30）",
     noType.damage === 30,
+  );
+}
+
+// evaluateGimmickTiming：ジャスト(0.75)でPERFECT、0.85でGOOD、0.2でMISS
+{
+  const perfect = evaluateGimmickTiming(0.75);
+  const good = evaluateGimmickTiming(0.85);
+  const miss = evaluateGimmickTiming(0.2);
+  check(
+    "evaluateGimmickTiming: 0.75（ジャスト）= PERFECT（1.25）",
+    perfect.rank === "PERFECT" && perfect.multiplier === 1.25,
+  );
+  check(
+    "evaluateGimmickTiming: 0.85 = GOOD（1.1）",
+    good.rank === "GOOD" && good.multiplier === 1.1,
+  );
+  check(
+    "evaluateGimmickTiming: 0.2 = MISS（1.0）",
+    miss.rank === "MISS" && miss.multiplier === 1.0,
+  );
+}
+
+// 目押し追加倍率（gimmickChargeMult）：useGimmick=true のときのみ有効
+{
+  const atk = { atk: 100, gimmickType: "MEGA" };
+  const def = { def: 100, type1: "ノーマル" };
+  const opts = { isCritical: false, variance: 1 };
+  // useGimmick=true + chargeMult 1.0 → base 41 → damage 41
+  const baseGimmick = calculateDamage(atk, def, { ...opts, useGimmick: true, gimmickChargeMult: 1.0 });
+  // useGimmick=true + chargeMult 1.25 → floor(41 * 1.25) = 51
+  const charged = calculateDamage(atk, def, { ...opts, useGimmick: true, gimmickChargeMult: 1.25 });
+  check(
+    "calculateDamage: useGimmick=true + gimmickChargeMult=1.25 は通常ギミック(1.0)の 1.25 倍（51 vs 41）",
+    charged.damage === 51 && baseGimmick.damage === 41,
+  );
+  // useGimmick=false → gimmickChargeMult は無視される（base 30 → damage 30）
+  const ignored = calculateDamage(atk, def, { ...opts, useGimmick: false, gimmickChargeMult: 1.25 });
+  check(
+    "calculateDamage: useGimmick=false のときは gimmickChargeMult=1.25 が無視される（30）",
+    ignored.damage === 30,
   );
 }
 

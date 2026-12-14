@@ -151,6 +151,14 @@
     "gimmickToggleOn": "Gimmick ON",
     "gimmickUsesLabel": "Gimmick left: {count}"
   },
+  "gimmickTiming": {
+    "title": "Z-Power Tuning!",
+    "hint": "Tap when the rings line up!",
+    "tapBtn": "TAP!",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
   "benchModal": {
     "title": "{player}'s replace",
     "sub": "Choose the next Pokemon!",

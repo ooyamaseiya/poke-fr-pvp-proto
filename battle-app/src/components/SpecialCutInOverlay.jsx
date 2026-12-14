@@ -29,6 +29,7 @@ export default function SpecialCutInOverlay({ animState }) {
   const gimmick = animState.gimmickType || "SPECIAL";
   const name = animState.attackerName || "";
   const moveName = animState.moveName || "";
+  const isPerfect = animState.gimmickRank === "PERFECT";
 
   return (
     <div
@@ -40,11 +41,12 @@ export default function SpecialCutInOverlay({ animState }) {
     >
       <div className="scutin-dim" />
       <div className="scutin-slines" />
-      <div className="scutin-band">
+      <div className={`scutin-band ${isPerfect ? "scutin-perfect" : ""}`}>
         <span className="scutin-gimmick">{gimmick}</span>
         <div className="scutin-banner">
           <span className="scutin-poke-name">{name}</span>
           <span className="scutin-move-name">「{moveName}！」</span>
+          {isPerfect && <span className="scutin-perfect-label">PERFECT!!</span>}
         </div>
       </div>
     </div>

@@ -19,6 +19,7 @@ export const INITIAL_ANIM_STATE = {
   effectiveness: 1,
   damage: 0,
   gimmickType: "",
+  gimmickRank: "",
   attackerName: "",
   fxColorType: "",
   fxLayers: [],
@@ -29,6 +30,24 @@ export const INITIAL_ANIM_STATE = {
   sfxAttackId: "",
   sfxHitId: "",
 };
+
+// 目押しミニゲームの判定ランクと追加倍率。
+// MISS・時間切れでも 1.0 倍で保証し、入力が苦手でも通常ギミック発動と
+// 同じダメージを保つバランスにする。
+export const GIMMICK_TIMING_RESULTS = {
+  PERFECT: { rank: "PERFECT", label: "パーフェクト！", multiplier: 1.25 },
+  GOOD: { rank: "GOOD", label: "グッド！", multiplier: 1.1 },
+  MISS: { rank: "MISS", label: "ミス…", multiplier: 1.0 },
+};
+
+// ジャスト位置（0.75）からのズレ幅で判定する純粋関数
+export function evaluateGimmickTiming(progress) {
+  const p = typeof progress === "number" ? progress : 0;
+  const diff = Math.abs(p - 0.75);
+  if (diff <= 0.06) return GIMMICK_TIMING_RESULTS.PERFECT;
+  if (diff <= 0.16) return GIMMICK_TIMING_RESULTS.GOOD;
+  return GIMMICK_TIMING_RESULTS.MISS;
+}
 
 export function normalizeTeam(team) {
   if (!Array.isArray(team) || team.length === 0) return FALLBACK_TEAM;
@@ -105,7 +124,12 @@ export function calculateDamage(attacker, defender, options = {}) {
   const guardBroken = Boolean(defender?.hasSwitchInGuard);
   const guardMult = guardBroken ? SWITCH_IN_GUARD_MULTIPLIER : 1.0;
   const critMult = isCritical ? CRITICAL_MULTIPLIER : 1.0;
-  const rawDamage = Math.floor(base * effectiveness * spreadMult * guardMult * critMult * variance);
+  // 目押し結果の追加倍率：useGimmick が false のときは常に 1.0
+  const chargeMult =
+    options.useGimmick === true
+      ? Number(options.gimmickChargeMult) || 1.0
+      : 1.0;
+  const rawDamage = Math.floor(base * effectiveness * spreadMult * guardMult * critMult * chargeMult * variance);
   return {
     damage: Math.max(MIN_DAMAGE, rawDamage),
     effectiveness,
@@ -126,7 +150,11 @@ export function computeDamageResult(attacker, defenderField, options = {}) {
     const { damage, effectiveness, isCritical, guardBroken } = calculateDamage(
       attacker,
       p,
-      { spreadCount: aliveCount, useGimmick: options.useGimmick },
+      {
+        spreadCount: aliveCount,
+        useGimmick: options.useGimmick,
+        gimmickChargeMult: options.gimmickChargeMult,
+      },
     );
     const nextHp = Math.max(0, p.currentHp - damage);
     totalDamage += damage;

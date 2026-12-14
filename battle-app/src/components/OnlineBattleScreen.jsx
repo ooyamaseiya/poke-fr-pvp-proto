@@ -15,6 +15,7 @@ import {
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
+import GimmickTimingModal from "./battle/GimmickTimingModal.jsx";
 import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
 import ResultModal from "./ResultModal.jsx";
@@ -51,6 +52,7 @@ export default function OnlineBattleScreen({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [useGimmick, setUseGimmick] = useState(false);
+  const [timingTarget, setTimingTarget] = useState(null);
 
   const {
     sfxMuted,
@@ -133,6 +135,7 @@ export default function OnlineBattleScreen({
           moveCategory: atk.moveCategory,
           isSpecial: !!atk.isSpecial,
           gimmickType: atk.gimmickType || "",
+          gimmickRank: atk.gimmickRank || "",
           attackerName: atk.attackerName,
           effectiveness: atk.effectiveness,
           damage: atk.totalDamage,
@@ -253,16 +256,50 @@ export default function OnlineBattleScreen({
     if (pendingIndex === null || isSubmitting) return;
     const idx = pendingIndex;
     const gim = useGimmick;
+    // ギミック ON：即座に送信せず、目押しミニゲームを先に判定する
+    if (gim) {
+      setPendingIndex(null);
+      setTimingTarget(idx);
+      return;
+    }
     setIsSubmitting(true);
     setError("");
     try {
       const state = unwrapState(
-        await submitSelect(roomCode, myPlayer, idx, gim),
+        await submitSelect(roomCode, myPlayer, idx, { useGimmick: gim }),
       );
       latestStateRef.current = state;
       setRoomState(state);
       setPendingIndex(null);
       setUseGimmick(false);
+      checkNewTurnResult(state);
+      if (!isAnimatingRef.current) {
+        syncFieldsFromState(state);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleTimingComplete = async (result) => {
+    const idx = timingTarget;
+    setTimingTarget(null);
+    if (idx === null) return;
+    setUseGimmick(false);
+    setIsSubmitting(true);
+    setError("");
+    try {
+      const state = unwrapState(
+        await submitSelect(roomCode, myPlayer, idx, {
+          useGimmick: true,
+          gimmickChargeMult: result.multiplier,
+          gimmickRank: result.rank,
+        }),
+      );
+      latestStateRef.current = state;
+      setRoomState(state);
       checkNewTurnResult(state);
       if (!isAnimatingRef.current) {
         syncFieldsFromState(state);
@@ -305,6 +342,7 @@ export default function OnlineBattleScreen({
       sequenceIdRef.current += 1;
       lastPlayedTurnRef.current = 0;
       setPendingIndex(null);
+      setTimingTarget(null);
       setAnimState(INITIAL_ANIM_STATE);
       setIsAnimating(false);
       isAnimatingRef.current = false;
@@ -512,6 +550,11 @@ export default function OnlineBattleScreen({
           </div>
         )}
       </div>
+
+      <GimmickTimingModal
+        isOpen={timingTarget !== null}
+        onComplete={handleTimingComplete}
+      />
 
       <BenchSelectModal
         isOpen={showMyReplaceModal}

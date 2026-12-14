@@ -307,6 +307,10 @@ function resolveCurrentTurn(room) {
   const p2Sel = room.P2.selectedIndex;
   const p1UseGimmick = Boolean(room.P1.useGimmick);
   const p2UseGimmick = Boolean(room.P2.useGimmick);
+  const p1GimmickChargeMult = room.P1.gimmickChargeMult ?? 1;
+  const p2GimmickChargeMult = room.P2.gimmickChargeMult ?? 1;
+  const p1GimmickRank = room.P1.gimmickRank ?? '';
+  const p2GimmickRank = room.P2.gimmickRank ?? '';
   const res = resolveTurn(
     {
       p1Field: room.P1.field,
@@ -321,6 +325,10 @@ function resolveCurrentTurn(room) {
     p2Sel,
     p1UseGimmick,
     p2UseGimmick,
+    p1GimmickChargeMult,
+    p2GimmickChargeMult,
+    p1GimmickRank,
+    p2GimmickRank,
   );
   room.P1.field = res.p1Field;
   room.P2.field = res.p2Field;
@@ -329,6 +337,10 @@ function resolveCurrentTurn(room) {
   room.P2.selectedIndex = null;
   room.P1.useGimmick = false;
   room.P2.useGimmick = false;
+  room.P1.gimmickChargeMult = 1;
+  room.P2.gimmickChargeMult = 1;
+  room.P1.gimmickRank = '';
+  room.P2.gimmickRank = '';
   room.pendingReplaces = res.turnResult.pendingReplaces;
   room.turn = res.nextTurn;
   // ギミック使用数の減算（実際に発動した側のみに適用）
@@ -349,7 +361,21 @@ function resolveCurrentTurn(room) {
   room.updatedAt = Date.now();
 }
 
-export function selectPokemon(code, player, index, useGimmick = false) {
+// 目押し追加倍率は 1.0 / 1.1 / 1.25 のみ許可（不正値は 1.0 に丸める）
+const GIMMICK_CHARGE_MULTS = [1, 1.1, 1.25];
+const GIMMICK_RANKS = ['PERFECT', 'GOOD', 'MISS'];
+
+function normalizeGimmickCharge(mult) {
+  const n = Number(mult);
+  if (!Number.isFinite(n)) return 1;
+  return GIMMICK_CHARGE_MULTS.find((m) => Math.abs(n - m) < 1e-9) ?? 1;
+}
+
+function normalizeGimmickRank(rank) {
+  return GIMMICK_RANKS.includes(rank) ? rank : '';
+}
+
+export function selectPokemon(code, player, index, useGimmick = false, gimmickChargeMult = 1, gimmickRank = '') {
   const room = getRoom(code);
   if (!room) throw new RoomError(404, 'ルームが見つかりません');
   if (!isPlayer(player)) throw new RoomError(400, 'player は P1 または P2 である必要があります');
@@ -382,6 +408,8 @@ export function selectPokemon(code, player, index, useGimmick = false) {
 
   side.selectedIndex = idx;
   side.useGimmick = validUseGimmick;
+  side.gimmickChargeMult = validUseGimmick ? normalizeGimmickCharge(gimmickChargeMult) : 1;
+  side.gimmickRank = validUseGimmick ? normalizeGimmickRank(gimmickRank) : '';
   room.updatedAt = Date.now();
 
   // CPU モード：P1 の選択保存直後、サーバー内で P2（CPU）の行動を自動解決
@@ -454,13 +482,24 @@ export function runCpuAutoActions(room) {
     const cpuIdx = chooseAttackIndex(room, 'P2', room.aiLevel);
     if (cpuIdx !== null) {
       room.P2.selectedIndex = cpuIdx;
-      // CPU ギミック判定：残り使用数あり + gimmickType 持有 で約30%の確率で発動
+      // CPU ギミック判定：残り使用数あり + gimmickType 持有 で約30%の確率で発動。
+      // 発動時は MISS(40%) / GOOD(40%) / PERFECT(20%) を抽選して
+      // 追加倍率・判定ランクを設定する
       const cpuPoke = room.P2.field[cpuIdx];
-      room.P2.useGimmick =
+      const cpuUseGimmick =
         Number(room.P2.gimmickUses) > 0 &&
         Boolean(cpuPoke?.gimmickType) &&
         !cpuPoke?.hasUsedGimmick &&
         Math.random() < 0.3;
+      room.P2.useGimmick = cpuUseGimmick;
+      if (cpuUseGimmick) {
+        const roll = Math.random();
+        const rank =
+          roll < 0.2 ? 'PERFECT' : roll < 0.6 ? 'GOOD' : 'MISS';
+        room.P2.gimmickChargeMult =
+          rank === 'PERFECT' ? 1.25 : rank === 'GOOD' ? 1.1 : 1;
+        room.P2.gimmickRank = rank;
+      }
       resolveCurrentTurn(room);
     }
   }
@@ -560,6 +599,8 @@ export function rematch(code, player) {
     p.selectedIndex = null;
     p.gimmickUses = 2;
     p.useGimmick = false;
+    p.gimmickChargeMult = 1;
+    p.gimmickRank = '';
   }
   room.turn = 1;
   room.pendingReplaces = { P1: false, P2: false };

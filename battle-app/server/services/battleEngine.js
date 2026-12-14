@@ -151,7 +151,10 @@ export function calculateDamage(attacker, defender, options = {}) {
   const guardBroken = Boolean(defender?.hasSwitchInGuard);
   const guardMult = guardBroken ? SWITCH_IN_GUARD_MULTIPLIER : 1.0;
   const critMult = isCritical ? CRITICAL_MULTIPLIER : 1;
-  const rawDamage = Math.floor(baseDamage * effectiveness * spreadMult * guardMult * critMult * variance);
+  // 目押し結果の追加倍率：useGimmick が false のときは常に 1
+  const chargeMult =
+    options.useGimmick === true ? Number(options.gimmickChargeMult) || 1 : 1;
+  const rawDamage = Math.floor(baseDamage * effectiveness * spreadMult * guardMult * critMult * chargeMult * variance);
   return { damage: Math.max(MIN_DAMAGE, rawDamage), effectiveness, isCritical, guardBroken };
 }
 
@@ -179,6 +182,7 @@ export function applyAoeAttack(attacker, defenderField, options = {}) {
     const { damage, effectiveness, isCritical, guardBroken } = calculateDamage(attacker, p, {
       spreadCount: aliveCount,
       useGimmick: options.useGimmick,
+      gimmickChargeMult: options.gimmickChargeMult,
     });
     const nextHp = Math.max(0, p.currentHp - damage);
     totalDamage += damage;
@@ -321,7 +325,7 @@ export function judgeBattleResult(
 // ---------------------------------------------------------------------------
 
 /** 攻撃イベント（フロントのアニメーション再生用）を生成する */
-function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res, didUseGimmick) {
+function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res, didUseGimmick, gimmickRank = '') {
   return {
     attackerPlayer,
     defenderPlayer,
@@ -333,6 +337,7 @@ function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defender
     moveCategory: pokemon.moveCategory || '物理',
     isSpecial: !!didUseGimmick,
     gimmickType: pokemon.gimmickType || '',
+    gimmickRank: didUseGimmick ? gimmickRank : '',
     effectiveness: res.effectiveness,
     isCritical: res.isCritical,
     totalDamage: res.totalDamage,
@@ -352,9 +357,23 @@ function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defender
  * @param {number} p2Sel - P2 の選択インデックス
  * @param {boolean} [p1UseGimmick] - P1 がギミックを発動するかどうか
  * @param {boolean} [p2UseGimmick] - P2 がギミックを発動するかどうか
+ * @param {number} [p1GimmickChargeMult] - P1 の目押し追加倍率（1.0 / 1.1 / 1.25）
+ * @param {number} [p2GimmickChargeMult] - P2 の目押し追加倍率（1.0 / 1.1 / 1.25）
+ * @param {string} [p1GimmickRank] - P1 の目押し判定ランク（PERFECT / GOOD / MISS）
+ * @param {string} [p2GimmickRank] - P2 の目押し判定ランク（PERFECT / GOOD / MISS）
  * @returns {{p1Field: Array, p2Field: Array, turnResult: object, nextTurn: number}}
  */
-export function resolveTurn(roomState, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = false) {
+export function resolveTurn(
+  roomState,
+  p1Sel,
+  p2Sel,
+  p1UseGimmick = false,
+  p2UseGimmick = false,
+  p1GimmickChargeMult = 1,
+  p2GimmickChargeMult = 1,
+  p1GimmickRank = '',
+  p2GimmickRank = '',
+) {
   let p1Field = roomState.p1Field;
   let p2Field = roomState.p2Field;
   const p1Bench = roomState.p1Bench;
@@ -389,11 +408,14 @@ export function resolveTurn(roomState, p1Sel, p2Sel, p1UseGimmick = false, p2Use
   if (firstPlayer === 'P1') p1Attacked.add(p1Sel);
   else p2Attacked.add(p2Sel);
   const firstDefenderField = secondPlayer === 'P1' ? p1Field : p2Field;
+  const firstGimmickMult = firstPlayer === 'P1' ? p1GimmickChargeMult : p2GimmickChargeMult;
+  const firstGimmickRank = firstPlayer === 'P1' ? p1GimmickRank : p2GimmickRank;
   const firstAttackRes = applyAoeAttack(firstPokemon, firstDefenderField, {
     useGimmick: firstDidUseGimmick,
+    gimmickChargeMult: firstDidUseGimmick ? firstGimmickMult : 1,
   });
   attacks.push(
-    makeAttackEvent(firstPlayer, secondPlayer, firstSel, secondSel, firstPokemon, firstAttackRes, firstDidUseGimmick),
+    makeAttackEvent(firstPlayer, secondPlayer, firstSel, secondSel, firstPokemon, firstAttackRes, firstDidUseGimmick, firstGimmickRank),
   );
   if (secondPlayer === 'P1') p1Field = firstAttackRes.nextField;
   else p2Field = firstAttackRes.nextField;
@@ -419,11 +441,14 @@ export function resolveTurn(roomState, p1Sel, p2Sel, p1UseGimmick = false, p2Use
     if (secondPlayer === 'P1') p1Attacked.add(p1Sel);
     else p2Attacked.add(p2Sel);
     const secondDefenderField = firstPlayer === 'P1' ? p1Field : p2Field;
+    const secondGimmickMult = secondPlayer === 'P1' ? p1GimmickChargeMult : p2GimmickChargeMult;
+    const secondGimmickRank = secondPlayer === 'P1' ? p1GimmickRank : p2GimmickRank;
     const secondAttackRes = applyAoeAttack(secondPokemon, secondDefenderField, {
       useGimmick: secondDidUseGimmick,
+      gimmickChargeMult: secondDidUseGimmick ? secondGimmickMult : 1,
     });
     attacks.push(
-      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondPokemon, secondAttackRes, secondDidUseGimmick),
+      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondPokemon, secondAttackRes, secondDidUseGimmick, secondGimmickRank),
     );
     if (firstPlayer === 'P1') p1Field = secondAttackRes.nextField;
     else p2Field = secondAttackRes.nextField;

@@ -131,14 +131,22 @@ router.post('/:code/team', (req, res) => {
 });
 
 // POST /api/rooms/:code/select — 攻撃ポケモンの選択確定
-// リクエストボディ：{ player: 'P1'|'P2', index: number, useGimmick?: boolean }
+// リクエストボディ：{ player: 'P1'|'P2', index: number, useGimmick?: boolean,
+//   gimmickChargeMult?: number, gimmickRank?: string }
 router.post('/:code/select', (req, res) => {
   try {
     const body = req.body || {};
     if (!isPlayer(body.player)) {
       throw new RoomError(400, 'player は P1 または P2 である必要があります');
     }
-    const room = selectPokemon(req.params.code, body.player, body.index, body.useGimmick === true);
+    const room = selectPokemon(
+      req.params.code,
+      body.player,
+      body.index,
+      body.useGimmick === true,
+      body.gimmickChargeMult,
+      body.gimmickRank,
+    );
     res.status(200).json({
       roomCode: room.code,
       player: body.player,

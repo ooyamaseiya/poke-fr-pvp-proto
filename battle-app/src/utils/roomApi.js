@@ -57,11 +57,18 @@ export function submitRoomTeam(roomCode, player, team) {
   return postJson(`/${encodeURIComponent(roomCode)}/team`, { player, team });
 }
 
-export function submitSelect(roomCode, player, index, useGimmick = false) {
+// 第4引数は boolean（旧呼び出し互換）または
+// { useGimmick, gimmickChargeMult, gimmickRank } オブジェクト
+export function submitSelect(roomCode, player, index, options = {}) {
+  const opts =
+    typeof options === "boolean" ? { useGimmick: options } : options;
+  const { useGimmick = false, gimmickChargeMult, gimmickRank } = opts;
   return postJson(`/${encodeURIComponent(roomCode)}/select`, {
     player,
     index,
     useGimmick,
+    ...(gimmickChargeMult !== undefined ? { gimmickChargeMult } : {}),
+    ...(gimmickRank !== undefined ? { gimmickRank } : {}),
   });
 }
 
