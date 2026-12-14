@@ -21,7 +21,7 @@
   "entry": {
     "titleSingle": "{player} の パーティとうろく（つうしんたいせん）",
     "titleMulti": "プレイヤー{player} の選び方",
-    "subtitle": "ポケモンのカードをタップして追加する（重複もOK）",
+    "subtitle": "ポケモンのカードをタップして追加する（同じポケモンは1体まで）",
     "scanBtn": "📷 ピックを スキャン",
     "scanAria": "カメラでピックをスキャン",
     "scanNotice": "{name} を スキャンで とうろくした！",
@@ -44,6 +44,7 @@
     "statusRecognizing": "ピックを にんしき ちゅう...",
     "statusNotFound": "ポケモンが みつかりませんでした。もういちど ためしてね！",
     "statusFull": "すでに えらばれている ポケモンだよ！",
+    "statusDuplicate": "その ポケモンは すでに チームに いるよ！",
     "statusNetError": "つうしんエラー。もういちど ためしてね！",
     "statusSubmitting": "サーバーへ そうしんちゅう...",
     "statusDetected": "ピックを はっけん！ そのまま まってね！",

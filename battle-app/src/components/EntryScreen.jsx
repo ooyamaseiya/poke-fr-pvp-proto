@@ -28,6 +28,14 @@ export default function EntryScreen({
 
   const isComplete = team.length === TEAM_SIZE;
 
+  // 同一ポケモン（同ID/同名）は1体まで（スキャン・手動選択・おまかせ選出の共通判定）
+  const isAlreadyInTeam = (team, candidate) =>
+    team.some((p) =>
+      p.id && candidate.id
+        ? String(p.id) === String(candidate.id)
+        : p.name === candidate.name,
+    );
+
   // 最後に読み上げたモードのキー（重複読み上げ防止）
   const lastSpokenKeyRef = useRef("");
   // 6体達成を 1 回だけ読み上げるためのフラグ
@@ -54,33 +62,29 @@ export default function EntryScreen({
 
   const addPokemon = (pokemon) => {
     unlockTts();
-    setTeam((t) => (t.length < TEAM_SIZE ? [...t, pokemon] : t));
+    setTeam((t) =>
+      t.length < TEAM_SIZE && !isAlreadyInTeam(t, pokemon)
+        ? [...t, pokemon]
+        : t,
+    );
   };
 
   const removePokemon = (index) => {
     setTeam((t) => t.filter((_, i) => i !== index));
   };
 
+  // POKEMON_MASTER は固有ポケモンのみの配列のため、シャッフル先頭6体で重複なし。
+  // マスタ総数が6未満のときは重複なしで選べる最大数まで選出する。
   const randomSelect = () => {
     unlockTts();
     const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
-    setTeam(shuffled.slice(0, TEAM_SIZE));
+    setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
 
   const randomSix = () => {
     unlockTts();
-    if (POKEMON_MASTER.length >= TEAM_SIZE) {
-      const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
-      setTeam(shuffled.slice(0, TEAM_SIZE));
-    } else {
-      setTeam(
-        Array.from({ length: TEAM_SIZE }, () =>
-          POKEMON_MASTER[
-            Math.floor(Math.random() * POKEMON_MASTER.length)
-          ]
-        )
-      );
-    }
+    const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
+    setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
 
   const handleOpenCamera = async () => {
@@ -146,6 +150,12 @@ export default function EntryScreen({
       if (!resolvedPokemon) {
         setScanStatusMessage(t("camera.statusNotFound"));
         return; // モダルは開いたまま
+      }
+
+      // 既にチームにいるポケモンの再スキャンは登録せず、モダル内に留まる
+      if (isAlreadyInTeam(team, resolvedPokemon)) {
+        setScanStatusMessage(t("camera.statusDuplicate"));
+        return;
       }
 
       // 既存の手動選択と同じルール（6体枠の上限）に従う
@@ -236,7 +246,7 @@ export default function EntryScreen({
             key={p.id}
             className="pokemon-card"
             onClick={() => addPokemon(p)}
-            disabled={isComplete}
+            disabled={isComplete || isAlreadyInTeam(team, p)}
             aria-label={t("entry.cardAddAria", { name: p.name })}
           >
             <img

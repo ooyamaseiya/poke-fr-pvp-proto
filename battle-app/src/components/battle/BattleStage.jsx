@@ -260,7 +260,9 @@ export default function BattleStage({
           const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
           const evaluation =
             pendingPokemon && pendingSide === "player"
-              ? evaluateAttackTarget(pendingPokemon, p)
+              ? evaluateAttackTarget(pendingPokemon, p, {
+                  spreadCount: topField.filter((x) => !x.isFainted).length,
+                })
               : null;
           return (
             <HudCard
@@ -327,7 +329,9 @@ export default function BattleStage({
           const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
           const evaluation =
             pendingPokemon && pendingSide === "enemy"
-              ? evaluateAttackTarget(pendingPokemon, p)
+              ? evaluateAttackTarget(pendingPokemon, p, {
+                  spreadCount: bottomField.filter((x) => !x.isFainted).length,
+                })
               : null;
           return (
             <HudCard

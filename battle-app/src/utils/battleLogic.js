@@ -39,65 +39,92 @@ export function makeField(team) {
     currentHp: p.maxHp,
     isFainted: false,
     fatigueTurns: 0,
+    // 試合開始時の先発3体には交代保護を付与しない
+    hasSwitchInGuard: false,
   }));
 }
 
-export const GIMMICK_ATK_BONUS = 20;
 export const CRITICAL_RATE = 0.1;
 export const CRITICAL_MULTIPLIER = 1.5;
 export const MIN_DAMAGE = 10;
+export const SPREAD_MULTIPLIERS = {
+  1: 1.0,
+  2: 0.85,
+  3: 0.7,
+};
+export const SWITCH_IN_GUARD_MULTIPLIER = 0.75;
 
 // 乱数・急所・相性倍率を掛ける前の基礎値。
 // 防御が攻撃を上回る弱攻撃でも 1 以上を確保し、後段の最低保証（MIN_DAMAGE）と急所倍率の
 // 掛け算を壊さない。
 export function calculateBaseDamage(attacker, defender) {
-  const rawAtk = Number(attacker?.atk) || 100;
-  const gimmickBonus = attacker?.gimmickType ? GIMMICK_ATK_BONUS : 0;
-  const effectiveAtk = rawAtk + gimmickBonus;
-
+  const atkStat = Number(attacker?.atk) || 100;
   const defStat = Number(defender?.def) || 80;
   const movePower = Number(attacker?.movePower) || 100;
 
-  const statDiff = effectiveAtk * 0.55 - defStat * 0.25;
+  const statDiff = atkStat * 0.55 - defStat * 0.25;
   return Math.max(1, statDiff * (movePower / 100));
 }
 
 // 攻撃側1体 → 防御側1体のダメージ計算。
-// 相性が 0（こうかなし）のときは最低保証を適用せず 0 ダメージで即時返す。
+// 相性が 0（こうかなし）のときは最低保証を適用せず 0 ダメージで即時返す
+// （交代保護 hasSwitchInGuard も消費しない）。
 export function calculateDamage(attacker, defender, options = {}) {
   const moveType = attacker?.moveType || DEFAULT_TYPE;
   const targetType1 = defender?.type1 || defender?.type || DEFAULT_TYPE;
   const targetType2 = defender?.type2 || null;
   const effectiveness = getTypeEffectiveness(moveType, targetType1, targetType2);
   if (effectiveness === 0) {
-    return { damage: 0, effectiveness: 0, isCritical: false };
+    return { damage: 0, effectiveness: 0, isCritical: false, guardBroken: false };
   }
   const isCritical =
     typeof options.isCritical === "boolean"
       ? options.isCritical
       : Math.random() < CRITICAL_RATE;
-  const critMult = isCritical ? CRITICAL_MULTIPLIER : 1;
   const variance =
     typeof options.variance === "number"
       ? options.variance
       : 0.9 + Math.random() * 0.2;
-  const baseDamage = calculateBaseDamage(attacker, defender);
-  const rawDamage = Math.floor(baseDamage * effectiveness * critMult * variance);
-  return { damage: Math.max(MIN_DAMAGE, rawDamage), effectiveness, isCritical };
+  const base = calculateBaseDamage(attacker, defender);
+  // 全体攻撃の分散補正：相手の生存数が多いほど一撃あたりのダメージを減衰させる
+  const spreadMult = SPREAD_MULTIPLIERS[options.spreadCount] ?? 1.0;
+  // 交代出しの初回被弾軽減（被弾後に hasSwitchInGuard は消費される）
+  const guardBroken = Boolean(defender?.hasSwitchInGuard);
+  const guardMult = guardBroken ? SWITCH_IN_GUARD_MULTIPLIER : 1.0;
+  const critMult = isCritical ? CRITICAL_MULTIPLIER : 1.0;
+  const rawDamage = Math.floor(base * effectiveness * spreadMult * guardMult * critMult * variance);
+  return {
+    damage: Math.max(MIN_DAMAGE, rawDamage),
+    effectiveness,
+    isCritical,
+    guardBroken,
+  };
 }
 
+// 全体攻撃：相手の生存ポケモン全員に calculateDamage を適用し、
+// 生存数に応じた分散補正を各被弾に反映する。
 export function computeDamageResult(attacker, defenderField) {
+  const aliveCount = defenderField.filter((p) => !p.isFainted).length;
   let totalDamage = 0;
   let maxEffectiveness = 1;
   let anyCritical = false;
   const nextField = defenderField.map((p) => {
     if (p.isFainted) return p;
-    const { damage, effectiveness, isCritical } = calculateDamage(attacker, p);
+    const { damage, effectiveness, isCritical, guardBroken } = calculateDamage(
+      attacker,
+      p,
+      { spreadCount: aliveCount },
+    );
     const nextHp = Math.max(0, p.currentHp - damage);
     totalDamage += damage;
     maxEffectiveness = Math.max(maxEffectiveness, effectiveness);
     anyCritical = anyCritical || isCritical;
-    return { ...p, currentHp: nextHp, isFainted: nextHp <= 0 };
+    return {
+      ...p,
+      currentHp: nextHp,
+      isFainted: nextHp <= 0,
+      hasSwitchInGuard: guardBroken ? false : p.hasSwitchInGuard,
+    };
   });
   return {
     nextField,
@@ -248,7 +275,7 @@ export function getTypeEffectiveness(moveType, targetType1, targetType2) {
   return multiplier;
 }
 
-export function evaluateAttackTarget(attacker, defender) {
+export function evaluateAttackTarget(attacker, defender, options = {}) {
   const atk = attacker || {};
   const def = defender || {};
 
@@ -280,9 +307,14 @@ export function evaluateAttackTarget(attacker, defender) {
     atkSpd > defSpd ? "せんこう有利" : atkSpd === defSpd ? "どうそく" : "こうこう";
   const speedTier = atkSpd > defSpd ? "fast" : atkSpd === defSpd ? "tie" : "slow";
 
+  // UI予測値は calculateDamage と同一の基礎式（分散・交代保護の倍率込み）を使う
   const base = calculateBaseDamage(atk, def);
+  const spreadMult = SPREAD_MULTIPLIERS[options.spreadCount] ?? 1.0;
+  const guardMult = def?.hasSwitchInGuard ? SWITCH_IN_GUARD_MULTIPLIER : 1.0;
   const estDamage =
-    effectiveness === 0 ? 0 : Math.max(MIN_DAMAGE, base * effectiveness);
+    effectiveness === 0
+      ? 0
+      : Math.max(MIN_DAMAGE, Math.floor(base * effectiveness * spreadMult * guardMult));
   const maxHp = Number(def.maxHp) || 100;
   const ratio = maxHp > 0 ? estDamage / maxHp : 0;
   const damageHint =

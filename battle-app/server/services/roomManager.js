@@ -86,6 +86,18 @@ function validateTeam(team) {
       throw new RoomError(400, '各ポケモンに正の整数の maxHp が必要です');
     }
   }
+  // 重複禁止：同一ポケモン（同ID/同名）は1体まで。フロントの EntryScreen と同一ルール。
+  for (let i = 0; i < team.length; i++) {
+    for (let j = i + 1; j < team.length; j++) {
+      const a = team[i];
+      const b = team[j];
+      const isDuplicate =
+        a.id && b.id ? String(a.id) === String(b.id) : a.name === b.name;
+      if (isDuplicate) {
+        throw new RoomError(400, 'team に同じポケモンが含まれています（重複不可）');
+      }
+    }
+  }
 }
 
 /** 両者のパーティが揃った（または再戦時）SELECT 初期状態を適用する */
@@ -380,6 +392,8 @@ function performReplace(room, player, benchIndex) {
     currentHp: benchPokemon.maxHp,
     isFainted: false,
     fatigueTurns: 0,
+    // 控えから出たポケモンの初回被弾は軽減される（被弾後に消費）
+    hasSwitchInGuard: true,
   };
   side.field = side.field.map((p, i) => (i === faintedIndex ? freshPokemon : p));
   side.bench = side.bench.filter((_, i) => i !== benchIndex);

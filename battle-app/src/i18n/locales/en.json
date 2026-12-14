@@ -21,7 +21,7 @@
   "entry": {
     "titleSingle": "Team registration for {player} (online battle)",
     "titleMulti": "How to choose for Player {player}",
-    "subtitle": "Tap a Pokemon card to add it (duplicates OK)",
+    "subtitle": "Tap a Pokemon card to add it (no duplicates)",
     "scanBtn": "📷 Scan a Pick",
     "scanAria": "Scan a Pick with the camera",
     "scanNotice": "{name} registered by scan!",
@@ -44,6 +44,7 @@
     "statusRecognizing": "Recognizing Pick...",
     "statusNotFound": "No Pokemon found. Try again!",
     "statusFull": "That Pokemon is already selected!",
+    "statusDuplicate": "That Pokemon is already in your team!",
     "statusNetError": "Network error. Try again!",
     "statusSubmitting": "Submitting to server...",
     "statusDetected": "Pick detected! Hold still!",

@@ -34,6 +34,7 @@ const {
   calcTotalRemainingHp,
   judgeBattleResult,
   calculateDamage,
+  computeDamageResult,
   updateFatigue,
   MAX_TURNS,
 } = mod;
@@ -184,7 +185,7 @@ const T6 = 6;
   const defender = { def: 40, type: "いち" };
   let min = Infinity;
   let max = -Infinity;
-  for (let i = 0; i < 2000; i++) {
+  for (let i = 0; i < 20000; i++) {
     const r = calculateDamage(attacker, defender);
     min = Math.min(min, r.damage);
     max = Math.max(max, r.damage);
@@ -192,7 +193,7 @@ const T6 = 6;
   check("calculateDamage: T004->T004 のdamage範囲は [55,101]", min === 55 && max === 101);
 }
 
-// オブジェクト戻り値 { damage, effectiveness, isCritical }
+// オブジェクト戻り値 { damage, effectiveness, isCritical, guardBroken }
 {
   const r = calculateDamage(
     { atk: 130, moveType: "こおり" },
@@ -200,10 +201,11 @@ const T6 = 6;
     { isCritical: false, variance: 1 },
   );
   check(
-    "calculateDamage: 戻り値はオブジェクト {damage, effectiveness, isCritical}",
+    "calculateDamage: 戻り値はオブジェクト {damage, effectiveness, isCritical, guardBroken}",
     typeof r.damage === "number" &&
       r.effectiveness === 1 &&
-      r.isCritical === false,
+      r.isCritical === false &&
+      r.guardBroken === false,
   );
   check("calculateDamage: base 61.5 → damage 61（variance=1・非急所）", r.damage === 61);
 }
@@ -221,21 +223,21 @@ const T6 = 6;
   );
 }
 
-// 相性こうかなし（×0）：damage 0（最低保証10は適用されない）
+// 相性こうかなし（×0）：damage 0（最低保証10は適用されない・交代保護も消費されない）
 {
   const r = calculateDamage(
     { atk: 100, moveType: "でんき" },
-    { def: 100, type1: "じめん" },
+    { def: 100, type1: "じめん", hasSwitchInGuard: true },
     { isCritical: true, variance: 1 },
   );
   check("calculateDamage: こうかなし（×0）は damage=0", r.damage === 0);
   check(
-    "calculateDamage: こうかなし（×0）は effectiveness=0 / isCritical=false",
-    r.effectiveness === 0 && r.isCritical === false,
+    "calculateDamage: こうかなし（×0）は effectiveness=0 / isCritical=false / guardBroken=false",
+    r.effectiveness === 0 && r.isCritical === false && r.guardBroken === false,
   );
 }
 
-// ギミックあり（gimmickType）で atk に +20 補正が入る
+// ギミック常時加算はフェーズ2で実装するため、本フェーズではダメージに影響しない
 {
   const opts = { isCritical: false, variance: 1 };
   const withGimmick = calculateDamage(
@@ -245,9 +247,22 @@ const T6 = 6;
   );
   const withoutGimmick = calculateDamage({ atk: 100 }, { def: 100, type1: "ノーマル" }, opts);
   check(
-    "calculateDamage: ギミックありは base=41（無し=30）",
-    withGimmick.damage === 41 && withoutGimmick.damage === 30,
+    "calculateDamage: gimmickType は本フェーズではダメージに影響しない（both 30）",
+    withGimmick.damage === 30 && withoutGimmick.damage === 30,
   );
+}
+
+// 分散補正（spreadCount）：生存数 3=0.7 / 2=0.85 / 1=1.0
+{
+  const atk = { atk: 100 };
+  const def = { def: 100, type1: "ノーマル" }; // base = 30
+  const opts = { isCritical: false, variance: 1 };
+  const d3 = calculateDamage(atk, def, { ...opts, spreadCount: 3 });
+  const d2 = calculateDamage(atk, def, { ...opts, spreadCount: 2 });
+  const d1 = calculateDamage(atk, def, { ...opts, spreadCount: 1 });
+  check("calculateDamage: spreadCount=3 で 0.7 倍（21 = floor(30*0.7)）", d3.damage === 21);
+  check("calculateDamage: spreadCount=2 で 0.85 倍（25 = floor(30*0.85)）", d2.damage === 25);
+  check("calculateDamage: spreadCount=1 で 1.0 倍（30）", d1.damage === 30);
 }
 
 // 急所（isCritical: true, variance: 1.0）で 1.5 倍
@@ -260,6 +275,55 @@ const T6 = 6;
     "calculateDamage: 急所は 1.5 倍（45 = 30*1.5）",
     crit.damage === 45 && crit.isCritical === true && nonCrit.damage === 30,
   );
+}
+
+// 交代出しの受け保護（hasSwitchInGuard: true）で 0.75 倍
+{
+  const atk = { atk: 100 };
+  const defGuarded = { def: 100, type1: "ノーマル", hasSwitchInGuard: true };
+  const defUnguarded = { def: 100, type1: "ノーマル", hasSwitchInGuard: false };
+  const opts = { isCritical: false, variance: 1 };
+  const dGuarded = calculateDamage(atk, defGuarded, opts);
+  const dUnguarded = calculateDamage(atk, defUnguarded, opts);
+  check(
+    "calculateDamage: 交代保護中は 0.75 倍（22 = floor(30*0.75)）",
+    dGuarded.damage === 22 && dGuarded.guardBroken === true && dUnguarded.damage === 30,
+  );
+}
+
+// computeDamageResult：全体攻撃の分散補正と交代保護の消費
+{
+  const atk = { atk: 100 };
+  // 生存3体：中央1体のみ交代保護中（hasSwitchInGuard: true）
+  const field = [
+    { name: "A", currentHp: 100, maxHp: 100, isFainted: false, type1: "ノーマル", def: 100, hasSwitchInGuard: false },
+    { name: "B", currentHp: 100, maxHp: 100, isFainted: false, type1: "ノーマル", def: 100, hasSwitchInGuard: true },
+    { name: "C", currentHp: 100, maxHp: 100, isFainted: false, type1: "ノーマル", def: 100, hasSwitchInGuard: false },
+  ];
+  const result = computeDamageResult(atk, field);
+  // 生存数3 → 分散0.7 倍: A/C = floor(30*0.7*crit*variance) = 18..34 /
+  // B = floor(30*0.7*0.75*crit*variance) = 14..26
+  // （crit 1.5 倍が10%、variance 0.9〜1.1 の乱数）
+  const a = result.nextField[0].currentHp;
+  const b = result.nextField[1].currentHp;
+  const c = result.nextField[2].currentHp;
+  check(
+    "computeDamageResult: 生存3体で分散0.7倍+中央0.75倍（A/C=18..34 / B=14..26）",
+    a >= 66 && a <= 82 && b >= 74 && b <= 86 && c >= 66 && c <= 82,
+  );
+  check(
+    "computeDamageResult: totalDamage は [50, 63]（= (100-a)+(100-b)+(100-c)）",
+    result.totalDamage === (100 - a) + (100 - b) + (100 - c),
+  );
+  check("computeDamageResult: 被弾した交代保護は hasSwitchInGuard=false に消費される", result.nextField[1].hasSwitchInGuard === false);
+  check("computeDamageResult: 非被弾対象（ひんし）の hasSwitchInGuard は維持される", (() => {
+    const faintedField = [
+      { name: "X", currentHp: 0, maxHp: 100, isFainted: true, hasSwitchInGuard: true },
+      { name: "Y", currentHp: 100, maxHp: 100, isFainted: false, type1: "ノーマル", def: 100, hasSwitchInGuard: false },
+    ];
+    const r2 = computeDamageResult(atk, faintedField);
+    return r2.nextField[0].hasSwitchInGuard === true;
+  })());
 }
 
 // ===================== updateFatigue（攻撃者に疲労2、他は減算） =====================

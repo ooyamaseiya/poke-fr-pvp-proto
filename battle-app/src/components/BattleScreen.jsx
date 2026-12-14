@@ -322,6 +322,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       currentHp: benchPokemon.maxHp,
       isFainted: false,
       fatigueTurns: 0,
+      // 控えから出たポケモンの初回被弾は軽減される（被弾後に消費）
+      hasSwitchInGuard: true,
     };
     const nextField = field.map((p, i) =>
       i === faintedIndex ? freshPokemon : p,
