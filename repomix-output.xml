@@ -160,102 +160,6 @@ unpack.py
 <files>
 This section contains the contents of the repository's files.
 
-<file path="battle-app/screenshot-responsive-check.mjs">
-import { chromium } from "playwright";
-import { mkdir } from "node:fs/promises";
-const BASE = "http://127.0.0.1:4174";
-const OUT_DIR = "/tmp/opencode/responsive-check";
-async function waitReady(url) {
-  for (let i = 0; i < 60; i++) {
-    try {
-      await fetch(url);
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 500));
-    }
-  }
-  throw new Error(`server not ready: ${url}`);
-}
-async function gotoOfflineBattle(page) {
-  await page.goto(BASE, { waitUntil: "networkidle" });
-  await page.getByText("1だいで たいせん（オフライン）").click();
-  for (let i = 0; i < 6; i++) {
-    await page.locator(".pokemon-card").nth(i).click();
-  }
-  await page.getByRole("button", { name: "これで けつい！" }).click();
-  await page.locator(".slot").first().waitFor({ timeout: 15_000 });
-  for (let i = 0; i < 6; i++) {
-    await page.locator(".pokemon-card").nth(i).click();
-  }
-  await page.getByRole("button", { name: "これで けつい！" }).click();
-  await page.locator(".battle-turn").waitFor({ timeout: 15_000 });
-}
-const VIEWPORTS = [
-  [360, 640, "small-phone"],
-  [375, 667, "small-phone-375"],
-  [420, 900, "std-phone"],
-  [768, 1024, "tablet"],
-  [820, 1180, "tablet-820"],
-];
-await mkdir(OUT_DIR, { recursive: true });
-await waitReady("http://127.0.0.1:13001/api/health");
-await waitReady("http://127.0.0.1:18001/health");
-await waitReady(`${BASE}`);
-const browser = await chromium.launch({
-  executablePath:
-    process.env.PLAYWRIGHT_CHROMIUM_PATH ||
-    "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
-  args: ["--no-sandbox", "--disable-dev-shm-usage"],
-});
-for (const [w, h, tag] of VIEWPORTS) {
-  const context = await browser.newContext({ viewport: { width: w, height: h } });
-  const page = await context.newPage();
-  const pageErrors = [];
-  page.on("pageerror", (e) => pageErrors.push(e.message));
-  await gotoOfflineBattle(page);
-  const metrics = await page.evaluate(() => {
-    const cs = (sel) => getComputedStyle(document.querySelector(sel));
-    const field = cs(".battle-field");
-    const screen = document.querySelector(".battle-screen");
-    const fieldEl = document.querySelector(".battle-field");
-    const enemyCard = document.querySelector('.battle-card[data-side="enemy"]');
-    const playerCard = document.querySelector('.battle-card[data-side="player"]');
-    const hudEnemy = document.querySelector(".hud-enemy");
-    const hudSprite = document.querySelector(".hud-sprite");
-    const turn = document.querySelector(".battle-turn");
-    const msg = document.querySelector(".battle-message p");
-    const hudName = document.querySelector(".hud-name");
-    return {
-      screenWidth: screen.getBoundingClientRect().width,
-      fieldWidth: fieldEl.getBoundingClientRect().width,
-      fieldHeight: fieldEl.getBoundingClientRect().height,
-      enemySize: field.getPropertyValue("--enemy-size"),
-      playerSize: field.getPropertyValue("--player-size"),
-      enemyCardW: enemyCard.getBoundingClientRect().width,
-      playerCardW: playerCard.getBoundingClientRect().width,
-      hudEnemyW: hudEnemy.getBoundingClientRect().width,
-      hudSpriteW: hudSprite ? hudSprite.getBoundingClientRect().width : null,
-      turnFont: turn.fontSize,
-      msgFont: msg.fontSize,
-      hudNameFont: hudName.fontSize,
-      playerHudAreaPadding: cs(".battle-player-hud-area").padding,
-    };
-  });
-  await page.screenshot({ path: `${OUT_DIR}/${tag}.png` });
-  const cards = page.locator(".battle-card");
-  const counts = {};
-  for (let i = 0; i < 6; i++) {
-    const box = await cards.nth(i).boundingBox();
-    counts[i] = box
-      ? { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) }
-      : null;
-  }
-  console.log(`[${tag} ${w}x${h}]`, JSON.stringify({ ...metrics, cardBoxes: counts, pageErrors }));
-  await context.close();
-}
-await browser.close();
-</file>
-
 <file path=".devcontainer/.env.example">
 # 必須: dockerfiles/のDockerfileを指定
 DOCKERFILE_NAME=Dockerfile
@@ -497,6 +401,102 @@ export const FX_LAYER_CATALOG = {
     },
   ],
 };
+</file>
+
+<file path="battle-app/screenshot-responsive-check.mjs">
+import { chromium } from "playwright";
+import { mkdir } from "node:fs/promises";
+const BASE = "http://127.0.0.1:4174";
+const OUT_DIR = "/tmp/opencode/responsive-check";
+async function waitReady(url) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      await fetch(url);
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  throw new Error(`server not ready: ${url}`);
+}
+async function gotoOfflineBattle(page) {
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.getByText("1だいで たいせん（オフライン）").click();
+  for (let i = 0; i < 6; i++) {
+    await page.locator(".pokemon-card").nth(i).click();
+  }
+  await page.getByRole("button", { name: "これで けつい！" }).click();
+  await page.locator(".slot").first().waitFor({ timeout: 15_000 });
+  for (let i = 0; i < 6; i++) {
+    await page.locator(".pokemon-card").nth(i).click();
+  }
+  await page.getByRole("button", { name: "これで けつい！" }).click();
+  await page.locator(".battle-turn").waitFor({ timeout: 15_000 });
+}
+const VIEWPORTS = [
+  [360, 640, "small-phone"],
+  [375, 667, "small-phone-375"],
+  [420, 900, "std-phone"],
+  [768, 1024, "tablet"],
+  [820, 1180, "tablet-820"],
+];
+await mkdir(OUT_DIR, { recursive: true });
+await waitReady("http://127.0.0.1:13001/api/health");
+await waitReady("http://127.0.0.1:18001/health");
+await waitReady(`${BASE}`);
+const browser = await chromium.launch({
+  executablePath:
+    process.env.PLAYWRIGHT_CHROMIUM_PATH ||
+    "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
+  args: ["--no-sandbox", "--disable-dev-shm-usage"],
+});
+for (const [w, h, tag] of VIEWPORTS) {
+  const context = await browser.newContext({ viewport: { width: w, height: h } });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (e) => pageErrors.push(e.message));
+  await gotoOfflineBattle(page);
+  const metrics = await page.evaluate(() => {
+    const cs = (sel) => getComputedStyle(document.querySelector(sel));
+    const field = cs(".battle-field");
+    const screen = document.querySelector(".battle-screen");
+    const fieldEl = document.querySelector(".battle-field");
+    const enemyCard = document.querySelector('.battle-card[data-side="enemy"]');
+    const playerCard = document.querySelector('.battle-card[data-side="player"]');
+    const hudEnemy = document.querySelector(".hud-enemy");
+    const hudSprite = document.querySelector(".hud-sprite");
+    const turn = document.querySelector(".battle-turn");
+    const msg = document.querySelector(".battle-message p");
+    const hudName = document.querySelector(".hud-name");
+    return {
+      screenWidth: screen.getBoundingClientRect().width,
+      fieldWidth: fieldEl.getBoundingClientRect().width,
+      fieldHeight: fieldEl.getBoundingClientRect().height,
+      enemySize: field.getPropertyValue("--enemy-size"),
+      playerSize: field.getPropertyValue("--player-size"),
+      enemyCardW: enemyCard.getBoundingClientRect().width,
+      playerCardW: playerCard.getBoundingClientRect().width,
+      hudEnemyW: hudEnemy.getBoundingClientRect().width,
+      hudSpriteW: hudSprite ? hudSprite.getBoundingClientRect().width : null,
+      turnFont: turn.fontSize,
+      msgFont: msg.fontSize,
+      hudNameFont: hudName.fontSize,
+      playerHudAreaPadding: cs(".battle-player-hud-area").padding,
+    };
+  });
+  await page.screenshot({ path: `${OUT_DIR}/${tag}.png` });
+  const cards = page.locator(".battle-card");
+  const counts = {};
+  for (let i = 0; i < 6; i++) {
+    const box = await cards.nth(i).boundingBox();
+    counts[i] = box
+      ? { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) }
+      : null;
+  }
+  console.log(`[${tag} ${w}x${h}]`, JSON.stringify({ ...metrics, cardBoxes: counts, pageErrors }));
+  await context.close();
+}
+await browser.close();
 </file>
 
 <file path="battle-app/test-fatigue.mjs">
@@ -2523,144 +2523,6 @@ export default defineConfig({
 2. Opencode + Qwen3.8 27bを使ってエージェントコーディングしています。指示書の生成を指示された場合は、このレベルのモデルでも開発できる指示書を生成してください。
 </file>
 
-<file path="battle-app/src/components/BenchSelectModal.css">
-.bench-select-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.65);
-}
-.bench-select-modal-window {
-  width: 92%;
-  max-width: 540px;
-  background: #F8F8F8;
-  color: #181818;
-  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
-    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
-    sans-serif;
-  border: 4px solid #181818;
-  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #181818;
-  padding: 16px;
-  user-select: none;
-}
-.bench-select-modal-header {
-  background: #fff;
-  border-bottom: 3px solid #181818;
-  padding: 10px 8px 8px;
-  margin-bottom: 10px;
-  text-align: center;
-}
-.bench-select-modal-header-p1 {
-  background: #2860D8;
-  color: #fff;
-}
-.bench-select-modal-header-p2 {
-  background: #D82828;
-  color: #fff;
-}
-.bench-select-modal-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: bold;
-  letter-spacing: 1px;
-  line-height: 1.4;
-}
-.bench-select-modal-sub {
-  margin: 4px 0 0;
-  font-size: 11px;
-  font-weight: bold;
-  line-height: 1.3;
-}
-.bench-select-modal-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.bench-select-modal-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: #fff;
-  border: 3px solid #181818;
-  box-shadow: 2px 2px 0 #181818;
-  padding: 8px;
-  font-family: inherit;
-  color: #181818;
-  cursor: pointer;
-  text-align: left;
-}
-.bench-select-modal-row:hover {
-  background: #e8e8e8;
-}
-.bench-select-modal-row:active {
-  transform: translate(2px, 2px);
-  box-shadow: 0 0 0 #181818;
-  background: #ffe13b;
-}
-.bench-select-modal-sprite {
-  flex: 0 0 auto;
-  width: 48px;
-  height: 48px;
-  image-rendering: pixelated;
-  image-rendering: -moz-crisp-edges;
-  border: 2px solid #181818;
-  background: #fff;
-}
-.bench-select-modal-info {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.bench-select-modal-name {
-  font-size: 11px;
-  font-weight: bold;
-  line-height: 1.1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.bench-select-modal-move {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.bench-select-modal-stats {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-}
-.bench-select-modal-hp {
-  font-size: 10px;
-  font-weight: bold;
-  line-height: 1.1;
-  white-space: nowrap;
-}
-.bench-select-modal-speed {
-  font-size: 9px;
-  font-weight: bold;
-  line-height: 1.1;
-  white-space: nowrap;
-}
-.bench-select-modal-empty {
-  margin: 16px 8px;
-  text-align: center;
-  font-size: 12px;
-  font-weight: bold;
-  line-height: 1.4;
-  color: #999;
-}
-</file>
-
 <file path="battle-app/src/components/BenchSelectModal.jsx">
 import "./BenchSelectModal.css";
 export default function BenchSelectModal({
@@ -2734,137 +2596,6 @@ export default function BenchSelectModal({
       </div>
     </div>
   );
-}
-</file>
-
-<file path="battle-app/src/components/ResultModal.css">
-.result-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.7);
-}
-.result-modal-window {
-  width: 92%;
-  max-width: 540px;
-  background: #F8F8F8;
-  color: #181818;
-  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
-    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
-    sans-serif;
-  border: 4px solid #181818;
-  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #181818;
-  padding: 16px;
-  user-select: none;
-}
-.result-modal-header {
-  background: #fff;
-  border-bottom: 3px solid #181818;
-  padding: 10px 8px 8px;
-  margin-bottom: 10px;
-  text-align: center;
-}
-.result-modal-header-p1 {
-  background: #2860D8;
-  color: #fff;
-}
-.result-modal-header-p2 {
-  background: #D82828;
-  color: #fff;
-}
-.result-modal-header-draw {
-  background: #585858;
-  color: #fff;
-}
-.result-modal-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: bold;
-  letter-spacing: 1px;
-  line-height: 1.4;
-}
-.result-modal-reason {
-  margin: 4px 0 0;
-  font-size: 11px;
-  font-weight: bold;
-  line-height: 1.3;
-}
-.result-modal-score {
-  background: #fff;
-  border: 3px solid #181818;
-  box-shadow: 2px 2px 0 #181818;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.result-modal-score-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.result-modal-score-label {
-  font-size: 10px;
-  font-weight: bold;
-  letter-spacing: 1px;
-}
-.result-modal-score-values {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: bold;
-}
-.result-modal-score-vs {
-  font-size: 11px;
-  font-weight: bold;
-}
-.result-modal-score-value-p1 {
-  color: #2860D8;
-}
-.result-modal-score-value-p2 {
-  color: #D82828;
-}
-.result-modal-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.result-modal-button {
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: bold;
-  letter-spacing: 1px;
-  background: #fff;
-  color: #181818;
-  border: 3px solid #181818;
-  box-shadow: 2px 2px 0 #181818;
-  padding: 10px 8px;
-  cursor: pointer;
-}
-.result-modal-button:hover {
-  background: #e8e8e8;
-}
-.result-modal-button:active {
-  transform: translate(2px, 2px);
-  box-shadow: 0 0 0 #181818;
-  background: #ffe13b;
-}
-.result-modal-button-main {
-  background: #2860D8;
-  color: #fff;
-}
-.result-modal-button-main:hover {
-  background: #1e4cc0;
-}
-.result-modal-button-sub {
-  background: #fff;
-  color: #181818;
 }
 </file>
 
@@ -3340,17 +3071,17 @@ if __name__ == "__main__":
     main()
 </file>
 
-<file path="battle-app/src/components/CameraScanModal.css">
-.camera-scan-modal {
+<file path="battle-app/src/components/BenchSelectModal.css">
+.bench-select-modal {
   position: fixed;
   inset: 0;
-  z-index: 130;
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.75);
+  background: rgba(0, 0, 0, 0.65);
 }
-.camera-scan-modal-window {
+.bench-select-modal-window {
   width: 92%;
   max-width: 540px;
   background: #F8F8F8;
@@ -3363,119 +3094,220 @@ if __name__ == "__main__":
   padding: 16px;
   user-select: none;
 }
-.camera-scan-modal-header {
+.bench-select-modal-header {
   background: #fff;
   border-bottom: 3px solid #181818;
   padding: 10px 8px 8px;
   margin-bottom: 10px;
   text-align: center;
 }
-.camera-scan-modal-title {
+.bench-select-modal-header-p1 {
+  background: #2860D8;
+  color: #fff;
+}
+.bench-select-modal-header-p2 {
+  background: #D82828;
+  color: #fff;
+}
+.bench-select-modal-title {
   margin: 0;
   font-size: 16px;
   font-weight: bold;
   letter-spacing: 1px;
   line-height: 1.4;
 }
-.camera-scan-modal-status {
+.bench-select-modal-sub {
   margin: 4px 0 0;
   font-size: 11px;
   font-weight: bold;
   line-height: 1.3;
 }
-.camera-scan-modal-viewfinder {
-  position: relative;
-  overflow: hidden;
-  width: 100%;
-  height: 300px;
-  background: #000;
-  border: 3px solid #181818;
-}
-.camera-scan-modal-video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.camera-scan-modal-guide {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 55%;
-  height: 75%;
-  pointer-events: none;
-}
-.camera-scan-modal-guide-scanning {
-  border: 3px dashed #F8C028;
-}
-.camera-scan-modal-guide-detected {
-  border: 4px solid #30B830;
-}
-.camera-scan-modal-guide-submitting {
-  border: 4px solid #2860D8;
-}
-.camera-scan-modal-submit-overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(40, 96, 216, 0.18);
-  pointer-events: none;
-}
-.camera-scan-modal-debug-toggle {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  z-index: 20;
-  font-family: monospace;
-  font-size: 11px;
-  font-weight: bold;
-  line-height: 1.2;
-  padding: 3px 6px;
-  color: #00ff88;
-  background: rgba(0, 0, 0, 0.75);
-  border: 1px solid #00ff88;
-  border-radius: 4px;
-  cursor: pointer;
-}
-.camera-scan-modal-debug-toggle:active {
-  transform: translate(1px, 1px);
-}
-.camera-scan-modal-debug-panel {
-  position: absolute;
-  bottom: 80px;
-  left: 8px;
-  z-index: 20;
-  padding: 6px;
-  background: rgba(0, 0, 0, 0.75);
-  color: #00ff88;
-  border-radius: 6px;
-  font-family: monospace;
-  font-size: 11px;
-  line-height: 1.4;
-  pointer-events: none;
-}
-.camera-scan-modal-error {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 16px;
-  font-size: 12px;
-  font-weight: bold;
-  line-height: 1.6;
-  color: #fff;
-}
-.camera-scan-modal-canvas {
-  display: none;
-}
-.camera-scan-modal-actions {
+.bench-select-modal-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 12px;
 }
-.camera-scan-modal-button {
+.bench-select-modal-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  border: 3px solid #181818;
+  box-shadow: 2px 2px 0 #181818;
+  padding: 8px;
+  font-family: inherit;
+  color: #181818;
+  cursor: pointer;
+  text-align: left;
+}
+.bench-select-modal-row:hover {
+  background: #e8e8e8;
+}
+.bench-select-modal-row:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 #181818;
+  background: #ffe13b;
+}
+.bench-select-modal-sprite {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+  border: 2px solid #181818;
+  background: #fff;
+}
+.bench-select-modal-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bench-select-modal-name {
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bench-select-modal-move {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bench-select-modal-stats {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.bench-select-modal-hp {
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.bench-select-modal-speed {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.bench-select-modal-empty {
+  margin: 16px 8px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 1.4;
+  color: #999;
+}
+</file>
+
+<file path="battle-app/src/components/ResultModal.css">
+.result-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.7);
+}
+.result-modal-window {
+  width: 92%;
+  max-width: 540px;
+  background: #F8F8F8;
+  color: #181818;
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
+    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
+    sans-serif;
+  border: 4px solid #181818;
+  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #181818;
+  padding: 16px;
+  user-select: none;
+}
+.result-modal-header {
+  background: #fff;
+  border-bottom: 3px solid #181818;
+  padding: 10px 8px 8px;
+  margin-bottom: 10px;
+  text-align: center;
+}
+.result-modal-header-p1 {
+  background: #2860D8;
+  color: #fff;
+}
+.result-modal-header-p2 {
+  background: #D82828;
+  color: #fff;
+}
+.result-modal-header-draw {
+  background: #585858;
+  color: #fff;
+}
+.result-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  line-height: 1.4;
+}
+.result-modal-reason {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1.3;
+}
+.result-modal-score {
+  background: #fff;
+  border: 3px solid #181818;
+  box-shadow: 2px 2px 0 #181818;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.result-modal-score-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.result-modal-score-label {
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+.result-modal-score-values {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: bold;
+}
+.result-modal-score-vs {
+  font-size: 11px;
+  font-weight: bold;
+}
+.result-modal-score-value-p1 {
+  color: #2860D8;
+}
+.result-modal-score-value-p2 {
+  color: #D82828;
+}
+.result-modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.result-modal-button {
   font-family: inherit;
   font-size: 12px;
   font-weight: bold;
@@ -3487,195 +3319,24 @@ if __name__ == "__main__":
   padding: 10px 8px;
   cursor: pointer;
 }
-.camera-scan-modal-button:hover {
+.result-modal-button:hover {
   background: #e8e8e8;
 }
-.camera-scan-modal-button:active {
+.result-modal-button:active {
   transform: translate(2px, 2px);
   box-shadow: 0 0 0 #181818;
   background: #ffe13b;
 }
-.camera-scan-modal-button-main {
+.result-modal-button-main {
   background: #2860D8;
   color: #fff;
 }
-.camera-scan-modal-button-main:hover {
+.result-modal-button-main:hover {
   background: #1e4cc0;
 }
-.camera-scan-modal-button-sub {
+.result-modal-button-sub {
   background: #fff;
   color: #181818;
-}
-.camera-scan-modal-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-</file>
-
-<file path="battle-app/src/components/OnlineLobbyScreen.css">
-.lobby-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.lobby-join {
-  border: 3px solid var(--ink);
-  box-shadow: 3px 3px 0 var(--ink);
-  padding: 10px;
-  margin-bottom: 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-.lobby-join-label {
-  font-size: 13px;
-  font-weight: bold;
-  text-align: center;
-  margin: 0;
-}
-.lobby-code-input {
-  font-family: inherit;
-  font-size: 32px;
-  font-weight: bold;
-  letter-spacing: 10px;
-  text-align: center;
-  width: 100%;
-  padding: 8px 0 8px 10px;
-  border: 3px solid var(--ink);
-  background: #fff;
-  color: var(--ink);
-  outline: none;
-}
-.lobby-code-input::placeholder {
-  font-size: 14px;
-  letter-spacing: 4px;
-  color: #b5b5b5;
-}
-.lobby-cpu {
-  border: 3px solid var(--ink);
-  box-shadow: 3px 3px 0 var(--ink);
-  border-top: 4px dashed #b5b5b5;
-  padding: 10px;
-  margin-bottom: 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-.lobby-cpu-label {
-  font-size: 13px;
-  font-weight: bold;
-  text-align: center;
-  margin: 0;
-}
-.lobby-ai-toggle {
-  display: flex;
-  gap: 12px;
-  font-size: 12px;
-  font-weight: bold;
-}
-.lobby-ai-toggle label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-}
-.lobby-ai-toggle input[type="radio"] {
-  margin: 0;
-}
-.lobby-error {
-  font-size: 12px;
-  font-weight: bold;
-  text-align: center;
-  color: #fff;
-  background: var(--p2);
-  border: 2px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
-  padding: 6px 8px;
-  margin: 0 0 12px;
-}
-.lobby-info-bar {
-  border: 3px solid var(--ink);
-  background: #efefef;
-  padding: 8px;
-  margin-bottom: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.lobby-info-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.lobby-room-code {
-  font-size: 22px;
-  font-weight: bold;
-  letter-spacing: 3px;
-}
-.lobby-badge {
-  font-size: 12px;
-  font-weight: bold;
-  background: var(--ink);
-  color: #fff;
-  padding: 2px 8px;
-}
-.lobby-ready {
-  font-size: 11px;
-  font-weight: bold;
-}
-.lobby-my-team {
-  border: 3px solid var(--ink);
-  box-shadow: 3px 3px 0 var(--ink);
-  padding: 8px;
-  margin-bottom: 12px;
-}
-.lobby-my-team-title {
-  font-size: 12px;
-  font-weight: bold;
-  text-align: center;
-  margin: 0 0 8px;
-}
-.lobby-team-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-  font-size: 11px;
-  font-weight: bold;
-}
-.lobby-team-row:last-child {
-  margin-bottom: 0;
-}
-.lobby-team-label {
-  font-size: 9px;
-  font-weight: bold;
-  background: var(--ink);
-  color: #fff;
-  padding: 1px 4px;
-}
-.lobby-team-img {
-  width: 28px;
-  height: 28px;
-}
-.lobby-wait-msg {
-  font-size: 12px;
-  font-weight: bold;
-  text-align: center;
-  color: var(--ink);
-  background: #ffe9a3;
-  border: 2px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
-  padding: 8px;
-  margin: 0 0 12px;
-}
-.lobby-note {
-  font-size: 11px;
-  text-align: center;
-  margin: 0 0 12px;
 }
 </file>
 
@@ -4917,6 +4578,345 @@ export default function BattleConfirmBox({ pokemon, onConfirm, disabled }) {
 }
 </file>
 
+<file path="battle-app/src/components/CameraScanModal.css">
+.camera-scan-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.75);
+}
+.camera-scan-modal-window {
+  width: 92%;
+  max-width: 540px;
+  background: #F8F8F8;
+  color: #181818;
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
+    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
+    sans-serif;
+  border: 4px solid #181818;
+  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #181818;
+  padding: 16px;
+  user-select: none;
+}
+.camera-scan-modal-header {
+  background: #fff;
+  border-bottom: 3px solid #181818;
+  padding: 10px 8px 8px;
+  margin-bottom: 10px;
+  text-align: center;
+}
+.camera-scan-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  line-height: 1.4;
+}
+.camera-scan-modal-status {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1.3;
+}
+.camera-scan-modal-viewfinder {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 300px;
+  background: #000;
+  border: 3px solid #181818;
+}
+.camera-scan-modal-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.camera-scan-modal-guide {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 55%;
+  height: 75%;
+  pointer-events: none;
+}
+.camera-scan-modal-guide-scanning {
+  border: 3px dashed #F8C028;
+}
+.camera-scan-modal-guide-detected {
+  border: 4px solid #30B830;
+}
+.camera-scan-modal-guide-submitting {
+  border: 4px solid #2860D8;
+}
+.camera-scan-modal-submit-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(40, 96, 216, 0.18);
+  pointer-events: none;
+}
+.camera-scan-modal-debug-toggle {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 20;
+  font-family: monospace;
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1.2;
+  padding: 3px 6px;
+  color: #00ff88;
+  background: rgba(0, 0, 0, 0.75);
+  border: 1px solid #00ff88;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.camera-scan-modal-debug-toggle:active {
+  transform: translate(1px, 1px);
+}
+.camera-scan-modal-debug-panel {
+  position: absolute;
+  bottom: 80px;
+  left: 8px;
+  z-index: 20;
+  padding: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #00ff88;
+  border-radius: 6px;
+  font-family: monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.camera-scan-modal-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 16px;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 1.6;
+  color: #fff;
+}
+.camera-scan-modal-canvas {
+  display: none;
+}
+.camera-scan-modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.camera-scan-modal-button {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  background: #fff;
+  color: #181818;
+  border: 3px solid #181818;
+  box-shadow: 2px 2px 0 #181818;
+  padding: 10px 8px;
+  cursor: pointer;
+}
+.camera-scan-modal-button:hover {
+  background: #e8e8e8;
+}
+.camera-scan-modal-button:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 #181818;
+  background: #ffe13b;
+}
+.camera-scan-modal-button-main {
+  background: #2860D8;
+  color: #fff;
+}
+.camera-scan-modal-button-main:hover {
+  background: #1e4cc0;
+}
+.camera-scan-modal-button-sub {
+  background: #fff;
+  color: #181818;
+}
+.camera-scan-modal-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+</file>
+
+<file path="battle-app/src/components/OnlineLobbyScreen.css">
+.lobby-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.lobby-join {
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 10px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.lobby-join-label {
+  font-size: 13px;
+  font-weight: bold;
+  text-align: center;
+  margin: 0;
+}
+.lobby-code-input {
+  font-family: inherit;
+  font-size: 32px;
+  font-weight: bold;
+  letter-spacing: 10px;
+  text-align: center;
+  width: 100%;
+  padding: 8px 0 8px 10px;
+  border: 3px solid var(--ink);
+  background: #fff;
+  color: var(--ink);
+  outline: none;
+}
+.lobby-code-input::placeholder {
+  font-size: 14px;
+  letter-spacing: 4px;
+  color: #b5b5b5;
+}
+.lobby-cpu {
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  border-top: 4px dashed #b5b5b5;
+  padding: 10px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.lobby-cpu-label {
+  font-size: 13px;
+  font-weight: bold;
+  text-align: center;
+  margin: 0;
+}
+.lobby-ai-toggle {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  font-weight: bold;
+}
+.lobby-ai-toggle label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.lobby-ai-toggle input[type="radio"] {
+  margin: 0;
+}
+.lobby-error {
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  color: #fff;
+  background: var(--p2);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 6px 8px;
+  margin: 0 0 12px;
+}
+.lobby-info-bar {
+  border: 3px solid var(--ink);
+  background: #efefef;
+  padding: 8px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lobby-info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.lobby-room-code {
+  font-size: 22px;
+  font-weight: bold;
+  letter-spacing: 3px;
+}
+.lobby-badge {
+  font-size: 12px;
+  font-weight: bold;
+  background: var(--ink);
+  color: #fff;
+  padding: 2px 8px;
+}
+.lobby-ready {
+  font-size: 11px;
+  font-weight: bold;
+}
+.lobby-my-team {
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 8px;
+  margin-bottom: 12px;
+}
+.lobby-my-team-title {
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  margin: 0 0 8px;
+}
+.lobby-team-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: bold;
+}
+.lobby-team-row:last-child {
+  margin-bottom: 0;
+}
+.lobby-team-label {
+  font-size: 9px;
+  font-weight: bold;
+  background: var(--ink);
+  color: #fff;
+  padding: 1px 4px;
+}
+.lobby-team-img {
+  width: 28px;
+  height: 28px;
+}
+.lobby-wait-msg {
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  color: var(--ink);
+  background: #ffe9a3;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 8px;
+  margin: 0 0 12px;
+}
+.lobby-note {
+  font-size: 11px;
+  text-align: center;
+  margin: 0 0 12px;
+}
+</file>
+
 <file path="ocr_server/app.py">
 import logging
 import os
@@ -5210,30 +5210,6 @@ if __name__ == "__main__":
     import uvicorn
     port = int(os.environ.get("OCR_PORT", "8001"))
     uvicorn.run(app, host="127.0.0.1", port=port)
-</file>
-
-<file path=".repomixignore">
-_.png
-_.jpeg
-_.jpg
-_.wasm
-_.onnx
-_.mp3
-_.wav
-_.webp
-\*.sqlite
-battle-app/dist/**
-battle-app/e2e/**
-instructions/
-human_todos
-README.md
-audit.md
-
-# 一時デバッグ・スクショ用ディレクトリ
-
-output/**
-playwright-report/**
-test-results/\*\*
 </file>
 
 <file path="battle-app/src/components/CameraScanModal.jsx">
@@ -5853,6 +5829,30 @@ export default defineConfig({
     },
   },
 });
+</file>
+
+<file path=".repomixignore">
+_.png
+_.jpeg
+_.jpg
+_.wasm
+_.onnx
+_.mp3
+_.wav
+_.webp
+\*.sqlite
+battle-app/dist/**
+battle-app/e2e/**
+instructions/
+human_todos
+README.md
+audit.md
+
+# 一時デバッグ・スクショ用ディレクトリ
+
+output/**
+playwright-report/**
+test-results/\*\*
 </file>
 
 <file path="battle-app/src/components/OnlineLobbyScreen.jsx">
@@ -7195,235 +7195,6 @@ export default function AttackEffectOverlay({ animState }) {
 }
 </file>
 
-<file path="battle-app/src/index.css">
-:root {
-  --bg: #f8f8f8;
-  --ink: #181818;
-  --p1: #2860d8;
-  --p2: #d82828;
-}
-* {
-  box-sizing: border-box;
-}
-html,
-body,
-#root {
-  margin: 0;
-  padding: 0;
-}
-body {
-  background: var(--bg);
-  color: var(--ink);
-  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
-    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-img {
-  image-rendering: pixelated;
-  image-rendering: -moz-crisp-edges;
-}
-.pixel-img {
-  image-rendering: pixelated;
-  image-rendering: -moz-crisp-edges;
-}
-.app-shell {
-  max-width: 820px;
-  margin: 0 auto;
-  padding: 12px;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.app-shell-battle {
-  padding: 0;
-  min-height: 100vh;
-  min-height: 100dvh;
-  height: 100vh;
-  height: 100dvh;
-  overflow: hidden;
-}
-.window {
-  background: #fff;
-  border: 4px solid var(--ink);
-  box-shadow: 6px 6px 0 rgba(24, 24, 24, 0.25);
-  padding: 16px;
-  width: 100%;
-}
-.window-title {
-  font-size: 16px;
-  font-weight: bold;
-  text-align: center;
-  border-bottom: 3px solid var(--ink);
-  padding-bottom: 8px;
-  margin-bottom: 12px;
-  letter-spacing: 1px;
-}
-.window-subtitle {
-  font-size: 11px;
-  text-align: center;
-  margin: 0 0 12px;
-}
-.btn {
-  background: #fff;
-  border: 3px solid var(--ink);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: bold;
-  padding: 10px 14px;
-  cursor: pointer;
-  box-shadow: 3px 3px 0 var(--ink);
-  color: var(--ink);
-  user-select: none;
-}
-.btn:active:not(:disabled) {
-  transform: translate(3px, 3px);
-  box-shadow: 0 0 0 var(--ink);
-}
-.btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-  box-shadow: none;
-}
-.btn-primary {
-  background: var(--ink);
-  color: #fff;
-}
-.slot-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.slot {
-  background: #fff;
-  border: 3px dashed var(--ink);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  min-height: 100px;
-  font-family: inherit;
-  color: var(--ink);
-  cursor: default;
-}
-.slot-filled {
-  border-style: solid;
-  cursor: pointer;
-}
-.slot-filled:active {
-  transform: translate(1px, 1px);
-}
-.slot-label {
-  font-size: 10px;
-  font-weight: bold;
-  background: var(--ink);
-  color: #fff;
-  padding: 1px 6px;
-}
-.slot-img {
-  width: 56px;
-  height: 56px;
-}
-.slot-name {
-  font-size: 11px;
-  font-weight: bold;
-  line-height: 1.2;
-}
-.slot-placeholder {
-  font-size: 14px;
-  color: #999;
-  margin-top: auto;
-}
-.pokemon-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  margin-bottom: 12px;
-}
-@media (min-width: 600px) {
-  .pokemon-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .slot {
-    min-height: 132px;
-  }
-  .slot-img {
-    width: 72px;
-    height: 72px;
-  }
-}
-.pokemon-card {
-  background: #fff;
-  border: 3px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  font-family: inherit;
-  color: var(--ink);
-  cursor: pointer;
-}
-.pokemon-card:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 0 0 0 var(--ink);
-}
-.pokemon-card:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-.pokemon-img {
-  width: 48px;
-  height: 48px;
-}
-.pokemon-name {
-  font-size: 11px;
-  font-weight: bold;
-}
-.pokemon-meta {
-  font-size: 10px;
-}
-.speed-arrows {
-  color: var(--ink);
-}
-.entry-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.scan-bar {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 12px;
-}
-.btn-scan {
-  background: #ffd93b;
-}
-.entry-notice {
-  font-size: 12px;
-  font-weight: bold;
-  text-align: center;
-  color: var(--ink);
-  background: #ffe9a3;
-  border: 2px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
-  padding: 4px 8px;
-  margin: 0 0 12px;
-}
-.handover-message {
-  font-size: 20px;
-  font-weight: bold;
-  text-align: center;
-  margin: 0;
-  padding: 24px 0;
-}
-</file>
-
 <file path="battle-app/package.json">
 {
   "name": "battle-app",
@@ -7685,6 +7456,235 @@ export default function App() {
       {screen}
     </div>
   );
+}
+</file>
+
+<file path="battle-app/src/index.css">
+:root {
+  --bg: #f8f8f8;
+  --ink: #181818;
+  --p1: #2860d8;
+  --p2: #d82828;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+}
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
+    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+img {
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+}
+.pixel-img {
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+}
+.app-shell {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 12px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.app-shell-battle {
+  padding: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+.window {
+  background: #fff;
+  border: 4px solid var(--ink);
+  box-shadow: 6px 6px 0 rgba(24, 24, 24, 0.25);
+  padding: 16px;
+  width: 100%;
+}
+.window-title {
+  font-size: 16px;
+  font-weight: bold;
+  text-align: center;
+  border-bottom: 3px solid var(--ink);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+  letter-spacing: 1px;
+}
+.window-subtitle {
+  font-size: 11px;
+  text-align: center;
+  margin: 0 0 12px;
+}
+.btn {
+  background: #fff;
+  border: 3px solid var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: bold;
+  padding: 10px 14px;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 var(--ink);
+  color: var(--ink);
+  user-select: none;
+}
+.btn:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 var(--ink);
+}
+.btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.btn-primary {
+  background: var(--ink);
+  color: #fff;
+}
+.slot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.slot {
+  background: #fff;
+  border: 3px dashed var(--ink);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 100px;
+  font-family: inherit;
+  color: var(--ink);
+  cursor: default;
+}
+.slot-filled {
+  border-style: solid;
+  cursor: pointer;
+}
+.slot-filled:active {
+  transform: translate(1px, 1px);
+}
+.slot-label {
+  font-size: 10px;
+  font-weight: bold;
+  background: var(--ink);
+  color: #fff;
+  padding: 1px 6px;
+}
+.slot-img {
+  width: 56px;
+  height: 56px;
+}
+.slot-name {
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1.2;
+}
+.slot-placeholder {
+  font-size: 14px;
+  color: #999;
+  margin-top: auto;
+}
+.pokemon-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+@media (min-width: 600px) {
+  .pokemon-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .slot {
+    min-height: 132px;
+  }
+  .slot-img {
+    width: 72px;
+    height: 72px;
+  }
+}
+.pokemon-card {
+  background: #fff;
+  border: 3px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-family: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.pokemon-card:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--ink);
+}
+.pokemon-card:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pokemon-img {
+  width: 48px;
+  height: 48px;
+}
+.pokemon-name {
+  font-size: 11px;
+  font-weight: bold;
+}
+.pokemon-meta {
+  font-size: 10px;
+}
+.speed-arrows {
+  color: var(--ink);
+}
+.entry-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.scan-bar {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.btn-scan {
+  background: #ffd93b;
+}
+.entry-notice {
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  color: var(--ink);
+  background: #ffe9a3;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 4px 8px;
+  margin: 0 0 12px;
+}
+.handover-message {
+  font-size: 20px;
+  font-weight: bold;
+  text-align: center;
+  margin: 0;
+  padding: 24px 0;
 }
 </file>
 
