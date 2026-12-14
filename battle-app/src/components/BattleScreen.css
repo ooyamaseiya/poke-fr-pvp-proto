@@ -1058,3 +1058,39 @@
   color: #fff;
   padding: 1px 6px;
 }
+
+.battle-gimmick-uses-header {
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 0.5px;
+  color: var(--ink);
+}
+
+.battle-gimmick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.battle-gimmick-toggle {
+  font-size: 12px;
+  font-weight: bold;
+  padding: 4px 10px;
+  border: 2px solid var(--ink);
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  letter-spacing: 0.5px;
+}
+
+.battle-gimmick-toggle-on {
+  background: var(--ink);
+  color: #fff;
+}
+
+.battle-gimmick-uses {
+  font-size: 11px;
+  font-weight: bold;
+  color: var(--ink);
+}

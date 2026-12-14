@@ -59,6 +59,7 @@ function makePlayerState(joined) {
     bench: null,
     initialTotal: null,
     selectedIndex: null,
+    gimmickUses: 2,
   };
 }
 
@@ -81,6 +82,7 @@ function initSideState(team) {
     currentHp: p.maxHp,
     isFainted: false,
     fatigueTurns: 0,
+    hasUsedGimmick: false,
   }));
   const bench = team.slice(3, 6);
   return { field, bench, initialTotal: field.length + bench.length };
@@ -179,7 +181,7 @@ function judgeBattleResult(p1Field, p1Bench, p2Field, p2Bench, p1InitialTotal, p
 /**
  * 攻撃イベント生成（フロントエンド演出用）。
  */
-function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res) {
+function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res, didUseGimmick) {
   return {
     attackerPlayer,
     defenderPlayer,
@@ -189,7 +191,7 @@ function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defender
     moveName: pokemon.moveName || "たいあたり",
     moveType: pokemon.moveType || "ノーマル",
     moveCategory: pokemon.moveCategory || "物理",
-    isSpecial: !!pokemon.isSpecial,
+    isSpecial: !!didUseGimmick,
     gimmickType: pokemon.gimmickType || "",
     effectiveness: 1,
     totalDamage: res.totalDamage,
@@ -202,7 +204,7 @@ function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defender
 /**
  * 1ターンの解決（決定論的：同速は常に P1 先攻、固定ダメージ）。
  */
-function resolveTurn(room, p1Sel, p2Sel) {
+function resolveTurn(room, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = false) {
   // 呼び出し元（resolveCurrentTurn）はフラットなオブジェクト
   // { p1Field, p2Field, p1Bench, p2Bench, p1InitialTotal, p2InitialTotal, turn } を渡す。
   let p1Field = room.p1Field;
@@ -234,6 +236,16 @@ function resolveTurn(room, p1Sel, p2Sel) {
   const p1Attacked = new Set();
   const p2Attacked = new Set();
 
+  // ギミック発動の有効性判定
+  const firstDidUseGimmick =
+    firstPlayer === "P1"
+      ? Boolean(p1UseGimmick && p1Field[p1Sel].gimmickType && !p1Field[p1Sel].hasUsedGimmick)
+      : Boolean(p2UseGimmick && p2Field[p2Sel].gimmickType && !p2Field[p2Sel].hasUsedGimmick);
+  const secondDidUseGimmick =
+    secondPlayer === "P1"
+      ? Boolean(p1UseGimmick && p1Field[p1Sel].gimmickType && !p1Field[p1Sel].hasUsedGimmick)
+      : Boolean(p2UseGimmick && p2Field[p2Sel].gimmickType && !p2Field[p2Sel].hasUsedGimmick);
+
   // 2. 先攻の攻撃
   const firstPokemon = firstPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
   if (firstPlayer === "P1") p1Attacked.add(p1Sel);
@@ -241,10 +253,17 @@ function resolveTurn(room, p1Sel, p2Sel) {
   const firstDefenderField = secondPlayer === "P1" ? p1Field : p2Field;
   const firstAttackRes = applyFixedDamageAttack(firstPokemon, firstDefenderField);
   attacks.push(
-    makeAttackEvent(firstPlayer, secondPlayer, firstSel, secondSel, firstPokemon, firstAttackRes)
+    makeAttackEvent(firstPlayer, secondPlayer, firstSel, secondSel, firstPokemon, firstAttackRes, firstDidUseGimmick)
   );
   if (secondPlayer === "P1") p1Field = firstAttackRes.nextField;
   else p2Field = firstAttackRes.nextField;
+
+  // ギミック消費
+  if (firstDidUseGimmick) {
+    const firstField = firstPlayer === "P1" ? p1Field : p2Field;
+    const idx = firstPlayer === "P1" ? p1Sel : p2Sel;
+    firstField[idx] = { ...firstField[idx], hasUsedGimmick: true };
+  }
 
   // 3. 後攻のひんしチェック＆後攻の攻撃
   const secondPokemon = secondPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
@@ -261,10 +280,16 @@ function resolveTurn(room, p1Sel, p2Sel) {
     const secondDefenderField = firstPlayer === "P1" ? p1Field : p2Field;
     const secondAttackRes = applyFixedDamageAttack(secondPokemon, secondDefenderField);
     attacks.push(
-      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondPokemon, secondAttackRes)
+      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondPokemon, secondAttackRes, secondDidUseGimmick)
     );
     if (firstPlayer === "P1") p1Field = secondAttackRes.nextField;
     else p2Field = secondAttackRes.nextField;
+
+    if (secondDidUseGimmick) {
+      const secondField = secondPlayer === "P1" ? p1Field : p2Field;
+      const idx = secondPlayer === "P1" ? p1Sel : p2Sel;
+      secondField[idx] = { ...secondField[idx], hasUsedGimmick: true };
+    }
   }
 
   // 4. 疲労更新
@@ -349,6 +374,12 @@ function runCpuAutoActions(room) {
     const cpuIdx = cpuChooseAttackIndex(room, "P2");
     if (cpuIdx !== null) {
       room.P2.selectedIndex = cpuIdx;
+      const cpuPoke = room.P2.field[cpuIdx];
+      room.P2.useGimmick =
+        Number(room.P2.gimmickUses) > 0 &&
+        Boolean(cpuPoke?.gimmickType) &&
+        !cpuPoke?.hasUsedGimmick &&
+        Math.random() < 0.3;
       resolveCurrentTurn(room);
     }
   }
@@ -376,6 +407,8 @@ function runCpuAutoActions(room) {
 function resolveCurrentTurn(room) {
   const p1Sel = room.P1.selectedIndex;
   const p2Sel = room.P2.selectedIndex;
+  const p1UseGimmick = Boolean(room.P1.useGimmick);
+  const p2UseGimmick = Boolean(room.P2.useGimmick);
   const res = resolveTurn(
     {
       p1Field: room.P1.field,
@@ -387,15 +420,25 @@ function resolveCurrentTurn(room) {
       turn: room.turn,
     },
     p1Sel,
-    p2Sel
+    p2Sel,
+    p1UseGimmick,
+    p2UseGimmick
   );
   room.P1.field = res.p1Field;
   room.P2.field = res.p2Field;
   room.lastTurnResult = res.turnResult;
   room.P1.selectedIndex = null;
   room.P2.selectedIndex = null;
+  room.P1.useGimmick = false;
+  room.P2.useGimmick = false;
   room.pendingReplaces = res.turnResult.pendingReplaces;
   room.turn = res.nextTurn;
+  if (p1UseGimmick && room.P1.field[p1Sel]?.hasUsedGimmick) {
+    room.P1.gimmickUses = Math.max(0, (room.P1.gimmickUses ?? 2) - 1);
+  }
+  if (p2UseGimmick && room.P2.field[p2Sel]?.hasUsedGimmick) {
+    room.P2.gimmickUses = Math.max(0, (room.P2.gimmickUses ?? 2) - 1);
+  }
   if (res.turnResult.nextStatus === "RESULT") {
     room.status = "RESULT";
     room.battleResult = res.turnResult.battleResult;
@@ -419,6 +462,7 @@ function performReplace(room, player, benchIndex) {
     currentHp: benchPokemon.maxHp,
     isFainted: false,
     fatigueTurns: 0,
+    hasUsedGimmick: false,
   };
   side.field = side.field.map((p, i) => (i === faintedIndex ? freshPokemon : p));
   side.bench = side.bench.filter((_, i) => i !== benchIndex);
@@ -453,6 +497,7 @@ function serializeRoomForPlayer(room, viewer) {
           ? Math.max(0, opp.initialTotal - countAlive(opp.field, opp.bench))
           : 0,
       benchCount: side.bench ? side.bench.length : 0,
+      gimmickUses: side.gimmickUses ?? 2,
       field: isBattlePhase && side.field ? side.field : [],
       bench: viewer === key && side.bench ? side.bench : [],
     };
@@ -728,7 +773,15 @@ export function createMockBattleServer() {
         throw { status: 400, message: "疲労中のポケモンは選択できません" };
       }
 
+      // ギミック有効性チェック
+      const validUseGimmick =
+        body.useGimmick === true &&
+        Number(side.gimmickUses) > 0 &&
+        Boolean(pokemon.gimmickType) &&
+        !pokemon.hasUsedGimmick;
+
       side.selectedIndex = idx;
+      side.useGimmick = validUseGimmick;
       room.updatedAt = Date.now();
 
       // CPU モード：P1 の選択保存直後、P2（CPU）の行動を自動解決
@@ -823,6 +876,8 @@ export function createMockBattleServer() {
         p.bench = side.bench;
         p.initialTotal = side.initialTotal;
         p.selectedIndex = null;
+        p.gimmickUses = 2;
+        p.useGimmick = false;
       }
       room.turn = 1;
       room.pendingReplaces = { P1: false, P2: false };

@@ -5,6 +5,8 @@
 
 // 最大ターン数（BattleScreen.jsx の MAX_TURNS と同一）
 export const MAX_TURNS = 6;
+export const MAX_GIMMICK_USES = 2;
+export const GIMMICK_ATK_BONUS = 20;
 
 // ---------------------------------------------------------------------------
 // ① チーム初期化
@@ -28,8 +30,8 @@ export function initSideState(team6) {
     currentHp: p.maxHp,
     isFainted: false,
     fatigueTurns: 0,
-    // 試合開始時の先発3体には交代保護を付与しない
     hasSwitchInGuard: false,
+    hasUsedGimmick: false,
   }));
   const bench = team6.slice(3, 6);
   return { field, bench, initialTotal: field.length + bench.length };
@@ -110,12 +112,13 @@ export function getTypeEffectiveness(moveType, targetType1, targetType2) {
 }
 
 // 乱数・急所・相性倍率を掛ける前の基礎値（BattleScreen.jsx の calculateBaseDamage と同一）。
-export function calculateBaseDamage(attacker, defender) {
+export function calculateBaseDamage(attacker, defender, options = {}) {
   const atkStat = Number(attacker?.atk) || 100;
   const defStat = Number(defender?.def) || 80;
   const movePower = Number(attacker?.movePower) || 100;
-
-  const statDiff = atkStat * 0.55 - defStat * 0.25;
+  const gimmickBonus =
+    options.useGimmick && attacker?.gimmickType ? GIMMICK_ATK_BONUS : 0;
+  const statDiff = (atkStat + gimmickBonus) * 0.55 - defStat * 0.25;
   return Math.max(1, statDiff * (movePower / 100));
 }
 
@@ -139,7 +142,9 @@ export function calculateDamage(attacker, defender, options = {}) {
       : Math.random() < CRITICAL_RATE;
   const variance =
     typeof options.variance === 'number' ? options.variance : 0.9 + Math.random() * 0.2;
-  const baseDamage = calculateBaseDamage(attacker, defender);
+  const baseDamage = calculateBaseDamage(attacker, defender, {
+    useGimmick: options.useGimmick,
+  });
   // 全体攻撃の分散補正：相手の生存数が多いほど一撃あたりのダメージを減衰させる
   const spreadMult = SPREAD_MULTIPLIERS[options.spreadCount] ?? 1.0;
   // 交代出しの初回被弾軽減（被弾後に hasSwitchInGuard は消費される）
@@ -156,9 +161,10 @@ export function calculateDamage(attacker, defender, options = {}) {
  *
  * @param {object} attacker - 攻撃側のポケモン
  * @param {Array} defenderField - 防御側のフィールド
+ * @param {object} [options] - { useGimmick?: boolean }
  * @returns {{nextField: Array, perTargetDamages: Array<number>, totalDamage: number, effectiveness: number, isCritical: boolean, newlyFaintedIndices: Array<number>}}
  */
-export function applyAoeAttack(attacker, defenderField) {
+export function applyAoeAttack(attacker, defenderField, options = {}) {
   const aliveCount = defenderField.filter((p) => !p.isFainted).length;
   let totalDamage = 0;
   let maxEffectiveness = 1;
@@ -172,6 +178,7 @@ export function applyAoeAttack(attacker, defenderField) {
     }
     const { damage, effectiveness, isCritical, guardBroken } = calculateDamage(attacker, p, {
       spreadCount: aliveCount,
+      useGimmick: options.useGimmick,
     });
     const nextHp = Math.max(0, p.currentHp - damage);
     totalDamage += damage;
@@ -314,7 +321,7 @@ export function judgeBattleResult(
 // ---------------------------------------------------------------------------
 
 /** 攻撃イベント（フロントのアニメーション再生用）を生成する */
-function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res) {
+function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res, didUseGimmick) {
   return {
     attackerPlayer,
     defenderPlayer,
@@ -324,7 +331,7 @@ function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defender
     moveName: pokemon.moveName || 'たいあたり',
     moveType: pokemon.moveType || 'ノーマル',
     moveCategory: pokemon.moveCategory || '物理',
-    isSpecial: !!pokemon.isSpecial,
+    isSpecial: !!didUseGimmick,
     gimmickType: pokemon.gimmickType || '',
     effectiveness: res.effectiveness,
     isCritical: res.isCritical,
@@ -343,9 +350,11 @@ function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defender
  * @param {object} roomState - { p1Field, p2Field, p1Bench, p2Bench, p1InitialTotal, p2InitialTotal, turn }
  * @param {number} p1Sel - P1 の選択インデックス
  * @param {number} p2Sel - P2 の選択インデックス
+ * @param {boolean} [p1UseGimmick] - P1 がギミックを発動するかどうか
+ * @param {boolean} [p2UseGimmick] - P2 がギミックを発動するかどうか
  * @returns {{p1Field: Array, p2Field: Array, turnResult: object, nextTurn: number}}
  */
-export function resolveTurn(roomState, p1Sel, p2Sel) {
+export function resolveTurn(roomState, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = false) {
   let p1Field = roomState.p1Field;
   let p2Field = roomState.p2Field;
   const p1Bench = roomState.p1Bench;
@@ -365,23 +374,42 @@ export function resolveTurn(roomState, p1Sel, p2Sel) {
   const p1Attacked = new Set();
   const p2Attacked = new Set();
 
+  // ギミック発動の有効性判定（gimmickType 持有 + 未使用）
+  const firstDidUseGimmick =
+    firstPlayer === 'P1'
+      ? Boolean(p1UseGimmick && p1Field[p1Sel].gimmickType && !p1Field[p1Sel].hasUsedGimmick)
+      : Boolean(p2UseGimmick && p2Field[p2Sel].gimmickType && !p2Field[p2Sel].hasUsedGimmick);
+  const secondDidUseGimmick =
+    secondPlayer === 'P1'
+      ? Boolean(p1UseGimmick && p1Field[p1Sel].gimmickType && !p1Field[p1Sel].hasUsedGimmick)
+      : Boolean(p2UseGimmick && p2Field[p2Sel].gimmickType && !p2Field[p2Sel].hasUsedGimmick);
+
   // 2. 先攻の攻撃
   const firstPokemon = firstPlayer === 'P1' ? p1Field[p1Sel] : p2Field[p2Sel];
   if (firstPlayer === 'P1') p1Attacked.add(p1Sel);
   else p2Attacked.add(p2Sel);
   const firstDefenderField = secondPlayer === 'P1' ? p1Field : p2Field;
-  const firstAttackRes = applyAoeAttack(firstPokemon, firstDefenderField);
+  const firstAttackRes = applyAoeAttack(firstPokemon, firstDefenderField, {
+    useGimmick: firstDidUseGimmick,
+  });
   attacks.push(
-    makeAttackEvent(firstPlayer, secondPlayer, firstSel, secondSel, firstPokemon, firstAttackRes),
+    makeAttackEvent(firstPlayer, secondPlayer, firstSel, secondSel, firstPokemon, firstAttackRes, firstDidUseGimmick),
   );
   if (secondPlayer === 'P1') p1Field = firstAttackRes.nextField;
   else p2Field = firstAttackRes.nextField;
+
+  // ギミック消費（先攻が実際に攻撃した場合は消費）
+  if (firstDidUseGimmick) {
+    const firstField = firstPlayer === 'P1' ? p1Field : p2Field;
+    const idx = firstPlayer === 'P1' ? p1Sel : p2Sel;
+    firstField[idx] = { ...firstField[idx], hasUsedGimmick: true };
+  }
 
   // 3. 後攻のひんしチェック＆後攻の攻撃
   const secondPokemon = secondPlayer === 'P1' ? p1Field[p1Sel] : p2Field[p2Sel];
   let skippedSecond = null;
   if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
-    // たおれている：後攻の攻撃をスキップ
+    // たおれている：後攻の攻撃をスキップ（ギミックは消費されない）
     skippedSecond = {
       player: secondPlayer,
       pokemonName: secondPokemon.name,
@@ -391,12 +419,21 @@ export function resolveTurn(roomState, p1Sel, p2Sel) {
     if (secondPlayer === 'P1') p1Attacked.add(p1Sel);
     else p2Attacked.add(p2Sel);
     const secondDefenderField = firstPlayer === 'P1' ? p1Field : p2Field;
-    const secondAttackRes = applyAoeAttack(secondPokemon, secondDefenderField);
+    const secondAttackRes = applyAoeAttack(secondPokemon, secondDefenderField, {
+      useGimmick: secondDidUseGimmick,
+    });
     attacks.push(
-      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondPokemon, secondAttackRes),
+      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondPokemon, secondAttackRes, secondDidUseGimmick),
     );
     if (firstPlayer === 'P1') p1Field = secondAttackRes.nextField;
     else p2Field = secondAttackRes.nextField;
+
+    // ギミック消費（後攻が実際に攻撃した場合は消費）
+    if (secondDidUseGimmick) {
+      const secondField = secondPlayer === 'P1' ? p1Field : p2Field;
+      const idx = secondPlayer === 'P1' ? p1Sel : p2Sel;
+      secondField[idx] = { ...secondField[idx], hasUsedGimmick: true };
+    }
   }
 
   // 4. 疲労更新（実際に攻撃した側のみ attackedSet に追加）

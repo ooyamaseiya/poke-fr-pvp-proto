@@ -65,6 +65,7 @@ function makePlayerState(joined) {
     bench: null,
     initialTotal: null,
     selectedIndex: null,
+    gimmickUses: 2,
   };
 }
 
@@ -267,6 +268,7 @@ export function serializeRoomForPlayer(room, viewer) {
           ? Math.max(0, opp.initialTotal - countAlive(opp.field, opp.bench))
           : 0,
       benchCount: side.bench ? side.bench.length : 0,
+      gimmickUses: side.gimmickUses ?? 2,
       field: isBattlePhase && side.field ? side.field : [],
       bench: viewer === key && side.bench ? side.bench : [],
     };
@@ -303,6 +305,8 @@ export function serializeRoomForPlayer(room, viewer) {
 function resolveCurrentTurn(room) {
   const p1Sel = room.P1.selectedIndex;
   const p2Sel = room.P2.selectedIndex;
+  const p1UseGimmick = Boolean(room.P1.useGimmick);
+  const p2UseGimmick = Boolean(room.P2.useGimmick);
   const res = resolveTurn(
     {
       p1Field: room.P1.field,
@@ -315,14 +319,25 @@ function resolveCurrentTurn(room) {
     },
     p1Sel,
     p2Sel,
+    p1UseGimmick,
+    p2UseGimmick,
   );
   room.P1.field = res.p1Field;
   room.P2.field = res.p2Field;
   room.lastTurnResult = res.turnResult;
   room.P1.selectedIndex = null;
   room.P2.selectedIndex = null;
+  room.P1.useGimmick = false;
+  room.P2.useGimmick = false;
   room.pendingReplaces = res.turnResult.pendingReplaces;
   room.turn = res.nextTurn;
+  // ギミック使用数の減算（実際に発動した側のみに適用）
+  if (p1UseGimmick && room.P1.field[p1Sel]?.hasUsedGimmick) {
+    room.P1.gimmickUses = Math.max(0, (room.P1.gimmickUses ?? 2) - 1);
+  }
+  if (p2UseGimmick && room.P2.field[p2Sel]?.hasUsedGimmick) {
+    room.P2.gimmickUses = Math.max(0, (room.P2.gimmickUses ?? 2) - 1);
+  }
   if (res.turnResult.nextStatus === 'RESULT') {
     room.status = 'RESULT';
     room.battleResult = res.turnResult.battleResult;
@@ -334,7 +349,7 @@ function resolveCurrentTurn(room) {
   room.updatedAt = Date.now();
 }
 
-export function selectPokemon(code, player, index) {
+export function selectPokemon(code, player, index, useGimmick = false) {
   const room = getRoom(code);
   if (!room) throw new RoomError(404, 'ルームが見つかりません');
   if (!isPlayer(player)) throw new RoomError(400, 'player は P1 または P2 である必要があります');
@@ -358,7 +373,15 @@ export function selectPokemon(code, player, index) {
     throw new RoomError(400, '疲労中のポケモンは選択できません');
   }
 
+  // ギミック有効性チェック：不正な useGimmick は false にフォールバック
+  const validUseGimmick =
+    useGimmick === true &&
+    Number(side.gimmickUses) > 0 &&
+    Boolean(pokemon.gimmickType) &&
+    !pokemon.hasUsedGimmick;
+
   side.selectedIndex = idx;
+  side.useGimmick = validUseGimmick;
   room.updatedAt = Date.now();
 
   // CPU モード：P1 の選択保存直後、サーバー内で P2（CPU）の行動を自動解決
@@ -392,8 +415,8 @@ function performReplace(room, player, benchIndex) {
     currentHp: benchPokemon.maxHp,
     isFainted: false,
     fatigueTurns: 0,
-    // 控えから出たポケモンの初回被弾は軽減される（被弾後に消費）
     hasSwitchInGuard: true,
+    hasUsedGimmick: false,
   };
   side.field = side.field.map((p, i) => (i === faintedIndex ? freshPokemon : p));
   side.bench = side.bench.filter((_, i) => i !== benchIndex);
@@ -431,6 +454,13 @@ export function runCpuAutoActions(room) {
     const cpuIdx = chooseAttackIndex(room, 'P2', room.aiLevel);
     if (cpuIdx !== null) {
       room.P2.selectedIndex = cpuIdx;
+      // CPU ギミック判定：残り使用数あり + gimmickType 持有 で約30%の確率で発動
+      const cpuPoke = room.P2.field[cpuIdx];
+      room.P2.useGimmick =
+        Number(room.P2.gimmickUses) > 0 &&
+        Boolean(cpuPoke?.gimmickType) &&
+        !cpuPoke?.hasUsedGimmick &&
+        Math.random() < 0.3;
       resolveCurrentTurn(room);
     }
   }
@@ -528,6 +558,8 @@ export function rematch(code, player) {
     p.bench = side.bench;
     p.initialTotal = side.initialTotal;
     p.selectedIndex = null;
+    p.gimmickUses = 2;
+    p.useGimmick = false;
   }
   room.turn = 1;
   room.pendingReplaces = { P1: false, P2: false };

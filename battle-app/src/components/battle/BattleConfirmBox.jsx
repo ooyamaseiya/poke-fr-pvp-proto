@@ -1,8 +1,20 @@
 import TypeBadge from "../TypeBadge.jsx";
 import { useI18n } from "../../i18n/i18n.jsx";
 
-export default function BattleConfirmBox({ pokemon, onConfirm, disabled }) {
+export default function BattleConfirmBox({
+  pokemon,
+  onConfirm,
+  disabled,
+  remainingGimmickUses = 0,
+  useGimmick = false,
+  onToggleGimmick,
+}) {
   const { t } = useI18n();
+  const canGimmick =
+    remainingGimmickUses > 0 &&
+    Boolean(pokemon?.gimmickType) &&
+    !pokemon?.hasUsedGimmick;
+
   return (
     <div className="battle-confirm-box">
       <div className="battle-confirm-main">
@@ -33,6 +45,24 @@ export default function BattleConfirmBox({ pokemon, onConfirm, disabled }) {
             {t("battle.confirmSpd", { spd: pokemon.spd ?? 0 })}
           </span>
         </div>
+        {canGimmick && (
+          <div className="battle-gimmick-row">
+            <button
+              type="button"
+              className={`battle-gimmick-toggle ${useGimmick ? "battle-gimmick-toggle-on" : ""}`}
+              aria-pressed={useGimmick}
+              onClick={onToggleGimmick}
+              disabled={disabled}
+            >
+              {useGimmick
+                ? t("battle.gimmickToggleOn")
+                : t("battle.gimmickToggleOff")}
+            </button>
+            <span className="battle-gimmick-uses">
+              {t("battle.gimmickUsesLabel", { count: remainingGimmickUses })}
+            </span>
+          </div>
+        )}
       </div>
 
       <button

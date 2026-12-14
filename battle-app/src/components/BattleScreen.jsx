@@ -69,6 +69,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const [battleResult, setBattleResult] = useState(null);
   const [animState, setAnimState] = useState(INITIAL_ANIM_STATE);
   const [isAnimating, setIsAnimating] = useState(false);
+  const [p1GimmickUses, setP1GimmickUses] = useState(2);
+  const [p2GimmickUses, setP2GimmickUses] = useState(2);
+  const [useGimmick, setUseGimmick] = useState(false);
+  const p1UseGimmickRef = useRef(false);
 
   const {
     sfxMuted,
@@ -108,11 +112,14 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
 
   const selectP1 = (i) => {
     setP1SelectedIndex(i);
+    p1UseGimmickRef.current = useGimmick;
+    setUseGimmick(false);
     setTurnPhase(PHASE_HANDOVER_TO_P2);
   };
 
   const selectP2 = (i) => {
     setP2SelectedIndex(i);
+    setUseGimmick(false);
     const result = determineTurnOrder(p1Field[p1SelectedIndex], p2Field[i]);
     setTurnOrder(result);
     setTurnPhase(PHASE_SPEED_RESULT);
@@ -135,10 +142,16 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     defenderIndex,
     attacker,
     defenderField,
+    useGimmick: atkUseGimmick = false,
   }) => {
+    const didUseGimmick =
+      atkUseGimmick &&
+      Boolean(attacker?.gimmickType) &&
+      !attacker?.hasUsedGimmick;
     const { nextField, totalDamage, effectiveness } = computeDamageResult(
       attacker,
       defenderField,
+      { useGimmick: didUseGimmick },
     );
     const targetIndices = defenderField
       .map((p, i) => (p.isFainted ? null : i))
@@ -153,7 +166,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       moveName: attacker.moveName || "",
       moveType: attacker.moveType || "",
       moveCategory: attacker.moveCategory || "",
-      isSpecial: !!attacker.isSpecial,
+      isSpecial: !!didUseGimmick,
       effectiveness,
       damage: totalDamage,
       gimmickType: attacker.gimmickType || "",
@@ -189,7 +202,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     if (!completed) {
       return { canceled: true, nextDefenderField: defenderField };
     }
-    return { canceled: false, nextDefenderField: nextField };
+    return {
+      canceled: false,
+      nextDefenderField: nextField,
+      didUseGimmick,
+    };
   };
 
   const proceedAfterP1Replace = (latestP1Field, latestP2Field, latestP2Bench) => {
@@ -216,6 +233,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     const p1Attacked = new Set();
     const p2Attacked = new Set();
     const seqId = sequenceIdRef.current;
+    const firstUseGimmick =
+      order.first === "P1" ? p1UseGimmickRef.current : useGimmick;
+    const secondUseGimmick =
+      order.second === "P1" ? p1UseGimmickRef.current : useGimmick;
 
     try {
       if (!(await waitStep(1200, seqId))) return;
@@ -239,10 +260,22 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         defenderIndex: secondPlayer === "P1" ? p1Sel : p2Sel,
         attacker: firstPokemon,
         defenderField: secondPlayer === "P1" ? p1F : p2F,
+        useGimmick: firstUseGimmick,
       });
       if (firstResult.canceled) return;
       if (secondPlayer === "P1") p1F = firstResult.nextDefenderField;
       else p2F = firstResult.nextDefenderField;
+
+      // ギミック消費（先攻が実際に発動した場合）
+      if (firstResult.didUseGimmick) {
+        if (firstPlayer === "P1") {
+          p1F[p1Sel] = { ...p1F[p1Sel], hasUsedGimmick: true };
+          setP1GimmickUses((u) => Math.max(0, u - 1));
+        } else {
+          p2F[p2Sel] = { ...p2F[p2Sel], hasUsedGimmick: true };
+          setP2GimmickUses((u) => Math.max(0, u - 1));
+        }
+      }
 
       const secondPokemon = secondPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
       if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
@@ -261,10 +294,22 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           defenderIndex: firstPlayer === "P1" ? p1Sel : p2Sel,
           attacker: secondPokemon,
           defenderField: firstPlayer === "P1" ? p1F : p2F,
+          useGimmick: secondUseGimmick,
         });
         if (secondResult.canceled) return;
         if (firstPlayer === "P1") p1F = secondResult.nextDefenderField;
         else p2F = secondResult.nextDefenderField;
+
+        // ギミック消費（後攻が実際に発動した場合）
+        if (secondResult.didUseGimmick) {
+          if (secondPlayer === "P1") {
+            p1F[p1Sel] = { ...p1F[p1Sel], hasUsedGimmick: true };
+            setP1GimmickUses((u) => Math.max(0, u - 1));
+          } else {
+            p2F[p2Sel] = { ...p2F[p2Sel], hasUsedGimmick: true };
+            setP2GimmickUses((u) => Math.max(0, u - 1));
+          }
+        }
       }
 
       p1F = updateFatigue(p1F, p1Attacked);
@@ -276,6 +321,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       setP2SelectedIndex(null);
       setTurnOrder(null);
       setPendingIndex(null);
+      setUseGimmick(false);
+      p1UseGimmickRef.current = false;
 
       const isBattleOver =
         countAlive(p1F, p1Bench) === 0 ||
@@ -324,6 +371,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       fatigueTurns: 0,
       // 控えから出たポケモンの初回被弾は軽減される（被弾後に消費）
       hasSwitchInGuard: true,
+      hasUsedGimmick: false,
     };
     const nextField = field.map((p, i) =>
       i === faintedIndex ? freshPokemon : p,
@@ -379,6 +427,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setPendingIndex(null);
     setTurnPhase(PHASE_SELECT_P1);
     setBattleResult(null);
+    setP1GimmickUses(2);
+    setP2GimmickUses(2);
+    setUseGimmick(false);
+    p1UseGimmickRef.current = false;
   };
 
   const p1Selected = p1SelectedIndex !== null ? p1Field[p1SelectedIndex] : null;
@@ -487,6 +539,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           <span className="battle-bench-count" title="P2の控え残数">
             {t("battle.benchP2", { count: p2Bench.length })}
           </span>
+          <span className="battle-gimmick-uses-header">
+            {t("battle.gimmickUsesLabel", { count: p1GimmickUses })}
+          </span>
           <BattleAudioControls
             sfxMuted={sfxMuted}
             ttsMuted={ttsMuted}
@@ -527,6 +582,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
               : "player"
             : null
         }
+        useGimmick={useGimmick}
         getTopCardProps={(p, i) => {
           const selectable =
             turnPhase === PHASE_SELECT_P2 &&
@@ -581,6 +637,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             pokemon={pendingPokemon}
             onConfirm={confirmSelection}
             disabled={isAnimating}
+            remainingGimmickUses={
+              turnPhase === PHASE_SELECT_P1 ? p1GimmickUses : p2GimmickUses
+            }
+            useGimmick={useGimmick}
+            onToggleGimmick={() => setUseGimmick((v) => !v)}
           />
         ) : (
           <div className="battle-message-row">

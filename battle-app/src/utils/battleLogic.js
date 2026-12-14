@@ -2,6 +2,8 @@ import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
 
 export const MAX_TURNS = 6;
 export const FALLBACK_TEAM = POKEMON_MASTER.slice(0, LEAD_COUNT);
+export const MAX_GIMMICK_USES = 2;
+export const GIMMICK_ATK_BONUS = 20;
 
 export const INITIAL_ANIM_STATE = {
   phase: "idle",
@@ -39,8 +41,8 @@ export function makeField(team) {
     currentHp: p.maxHp,
     isFainted: false,
     fatigueTurns: 0,
-    // 試合開始時の先発3体には交代保護を付与しない
     hasSwitchInGuard: false,
+    hasUsedGimmick: false,
   }));
 }
 
@@ -54,15 +56,24 @@ export const SPREAD_MULTIPLIERS = {
 };
 export const SWITCH_IN_GUARD_MULTIPLIER = 0.75;
 
+export function canUseGimmick(pokemon, remainingUses) {
+  return (
+    Number(remainingUses) > 0 &&
+    Boolean(pokemon?.gimmickType) &&
+    !pokemon?.hasUsedGimmick
+  );
+}
+
 // 乱数・急所・相性倍率を掛ける前の基礎値。
 // 防御が攻撃を上回る弱攻撃でも 1 以上を確保し、後段の最低保証（MIN_DAMAGE）と急所倍率の
 // 掛け算を壊さない。
-export function calculateBaseDamage(attacker, defender) {
+export function calculateBaseDamage(attacker, defender, options = {}) {
   const atkStat = Number(attacker?.atk) || 100;
   const defStat = Number(defender?.def) || 80;
   const movePower = Number(attacker?.movePower) || 100;
-
-  const statDiff = atkStat * 0.55 - defStat * 0.25;
+  const gimmickBonus =
+    options.useGimmick && attacker?.gimmickType ? GIMMICK_ATK_BONUS : 0;
+  const statDiff = (atkStat + gimmickBonus) * 0.55 - defStat * 0.25;
   return Math.max(1, statDiff * (movePower / 100));
 }
 
@@ -85,7 +96,9 @@ export function calculateDamage(attacker, defender, options = {}) {
     typeof options.variance === "number"
       ? options.variance
       : 0.9 + Math.random() * 0.2;
-  const base = calculateBaseDamage(attacker, defender);
+  const base = calculateBaseDamage(attacker, defender, {
+    useGimmick: options.useGimmick,
+  });
   // 全体攻撃の分散補正：相手の生存数が多いほど一撃あたりのダメージを減衰させる
   const spreadMult = SPREAD_MULTIPLIERS[options.spreadCount] ?? 1.0;
   // 交代出しの初回被弾軽減（被弾後に hasSwitchInGuard は消費される）
@@ -103,7 +116,7 @@ export function calculateDamage(attacker, defender, options = {}) {
 
 // 全体攻撃：相手の生存ポケモン全員に calculateDamage を適用し、
 // 生存数に応じた分散補正を各被弾に反映する。
-export function computeDamageResult(attacker, defenderField) {
+export function computeDamageResult(attacker, defenderField, options = {}) {
   const aliveCount = defenderField.filter((p) => !p.isFainted).length;
   let totalDamage = 0;
   let maxEffectiveness = 1;
@@ -113,7 +126,7 @@ export function computeDamageResult(attacker, defenderField) {
     const { damage, effectiveness, isCritical, guardBroken } = calculateDamage(
       attacker,
       p,
-      { spreadCount: aliveCount },
+      { spreadCount: aliveCount, useGimmick: options.useGimmick },
     );
     const nextHp = Math.max(0, p.currentHp - damage);
     totalDamage += damage;
@@ -308,7 +321,9 @@ export function evaluateAttackTarget(attacker, defender, options = {}) {
   const speedTier = atkSpd > defSpd ? "fast" : atkSpd === defSpd ? "tie" : "slow";
 
   // UI予測値は calculateDamage と同一の基礎式（分散・交代保護の倍率込み）を使う
-  const base = calculateBaseDamage(atk, def);
+  const base = calculateBaseDamage(atk, def, {
+    useGimmick: options.useGimmick,
+  });
   const spreadMult = SPREAD_MULTIPLIERS[options.spreadCount] ?? 1.0;
   const guardMult = def?.hasSwitchInGuard ? SWITCH_IN_GUARD_MULTIPLIER : 1.0;
   const estDamage =

@@ -50,6 +50,7 @@ export default function OnlineBattleScreen({
   const [animState, setAnimState] = useState(INITIAL_ANIM_STATE);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [useGimmick, setUseGimmick] = useState(false);
 
   const {
     sfxMuted,
@@ -251,13 +252,17 @@ export default function OnlineBattleScreen({
   const handleConfirm = async () => {
     if (pendingIndex === null || isSubmitting) return;
     const idx = pendingIndex;
+    const gim = useGimmick;
     setIsSubmitting(true);
     setError("");
     try {
-      const state = unwrapState(await submitSelect(roomCode, myPlayer, idx));
+      const state = unwrapState(
+        await submitSelect(roomCode, myPlayer, idx, gim),
+      );
       latestStateRef.current = state;
       setRoomState(state);
       setPendingIndex(null);
+      setUseGimmick(false);
       checkNewTurnResult(state);
       if (!isAnimatingRef.current) {
         syncFieldsFromState(state);
@@ -445,6 +450,9 @@ export default function OnlineBattleScreen({
           <span className="battle-score">
             P1 {p1Ko} - {p2Ko} P2
           </span>
+          <span className="battle-gimmick-uses-header">
+            {t("battle.gimmickUsesLabel", { count: mySide?.gimmickUses ?? 2 })}
+          </span>
           <BattleAudioControls
             sfxMuted={sfxMuted}
             ttsMuted={ttsMuted}
@@ -494,6 +502,9 @@ export default function OnlineBattleScreen({
             pokemon={pendingPokemon}
             onConfirm={handleConfirm}
             disabled={isSubmitting || isAnimating}
+            remainingGimmickUses={mySide?.gimmickUses ?? 2}
+            useGimmick={useGimmick}
+            onToggleGimmick={() => setUseGimmick((v) => !v)}
           />
         ) : (
           <div className="battle-message-row">

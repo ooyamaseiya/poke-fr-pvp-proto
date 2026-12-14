@@ -228,6 +228,7 @@ export default function BattleStage({
   getBottomCardProps,
   pendingPokemon,
   pendingSide,
+  useGimmick = false,
 }) {
   // 技ごとの画面揺れ指定（fxShake）を最優先で反映：
   // "none"→揺れなし(weak) / "strong"→強揺れ / "normal"→通常揺れ、未指定は従来どおり相性で判定。
@@ -262,6 +263,7 @@ export default function BattleStage({
             pendingPokemon && pendingSide === "player"
               ? evaluateAttackTarget(pendingPokemon, p, {
                   spreadCount: topField.filter((x) => !x.isFainted).length,
+                  useGimmick,
                 })
               : null;
           return (

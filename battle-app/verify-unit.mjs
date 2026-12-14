@@ -237,18 +237,34 @@ const T6 = 6;
   );
 }
 
-// ギミック常時加算はフェーズ2で実装するため、本フェーズではダメージに影響しない
+// ギミック加算（useGimmick: true + gimmickType 持有 → atk +20）
 {
   const opts = { isCritical: false, variance: 1 };
   const withGimmick = calculateDamage(
     { atk: 100, gimmickType: "MEGA" },
     { def: 100, type1: "ノーマル" },
+    { ...opts, useGimmick: true },
+  );
+  const withoutGimmick = calculateDamage(
+    { atk: 100, gimmickType: "MEGA" },
+    { def: 100, type1: "ノーマル" },
     opts,
   );
-  const withoutGimmick = calculateDamage({ atk: 100 }, { def: 100, type1: "ノーマル" }, opts);
+  // base without gimmick = 100*0.55 - 100*0.25 = 30 → damage 30
+  // base with gimmick = (100+20)*0.55 - 100*0.25 = 41 → damage 41
   check(
-    "calculateDamage: gimmickType は本フェーズではダメージに影響しない（both 30）",
-    withGimmick.damage === 30 && withoutGimmick.damage === 30,
+    "calculateDamage: useGimmick=true + gimmickType は atk+20（41 vs 30）",
+    withGimmick.damage === 41 && withoutGimmick.damage === 30,
+  );
+  // useGimmick=true だが gimmickType なし → 加算されない
+  const noType = calculateDamage(
+    { atk: 100 },
+    { def: 100, type1: "ノーマル" },
+    { ...opts, useGimmick: true },
+  );
+  check(
+    "calculateDamage: useGimmick=true だが gimmickType なしは加算されない（30）",
+    noType.damage === 30,
   );
 }
 
@@ -333,6 +349,36 @@ const T6 = 6;
   const next = updateFatigue(field, new Set([0]));
   check("updateFatigue: 攻撃者は fatigueTurns=2", next[0].fatigueTurns === 2);
   check("updateFatigue: 非攻撃者は 0 (減算下限)", next[1].fatigueTurns === 0 && next[2].fatigueTurns === 0);
+}
+
+// ===================== canUseGimmick =====================
+{
+  const { canUseGimmick } = await server.ssrLoadModule("/src/utils/battleLogic.js");
+  // gimmickType あり + 残り2 + 未使用 → true
+  check(
+    "canUseGimmick: gimmickTypeあり+残り2+未使用 = true",
+    canUseGimmick({ gimmickType: "MEGA", hasUsedGimmick: false }, 2) === true,
+  );
+  // gimmickType なし → false
+  check(
+    "canUseGimmick: gimmickTypeなし = false",
+    canUseGimmick({ hasUsedGimmick: false }, 2) === false,
+  );
+  // 残り0 → false
+  check(
+    "canUseGimmick: 残り0 = false",
+    canUseGimmick({ gimmickType: "MEGA", hasUsedGimmick: false }, 0) === false,
+  );
+  // 已使用 → false
+  check(
+    "canUseGimmick: 已使用 = false",
+    canUseGimmick({ gimmickType: "MEGA", hasUsedGimmick: true }, 2) === false,
+  );
+  // null pokemon → false
+  check(
+    "canUseGimmick: null pokemon = false",
+    canUseGimmick(null, 2) === false,
+  );
 }
 
 console.log(`\n=== UNIT RESULT: ${pass} passed, ${fail} failed ===`);

@@ -146,7 +146,10 @@
     "evalNone": "No effect",
     "speedFast": "⚡strike",
     "speedTie": "same speed",
-    "speedSlow": "effect"
+    "speedSlow": "effect",
+    "gimmickToggleOff": "Gimmick OFF",
+    "gimmickToggleOn": "Gimmick ON",
+    "gimmickUsesLabel": "Gimmick left: {count}"
   },
   "benchModal": {
     "title": "{player}'s replace",

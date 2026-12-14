@@ -57,10 +57,11 @@ export function submitRoomTeam(roomCode, player, team) {
   return postJson(`/${encodeURIComponent(roomCode)}/team`, { player, team });
 }
 
-export function submitSelect(roomCode, player, index) {
+export function submitSelect(roomCode, player, index, useGimmick = false) {
   return postJson(`/${encodeURIComponent(roomCode)}/select`, {
     player,
     index,
+    useGimmick,
   });
 }
 
