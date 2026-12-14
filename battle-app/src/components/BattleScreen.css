@@ -1,4 +1,4 @@
-/* 金銀風：DotGothic16 / ドット絵 / 白背景+太め黒枠 / 1画面完結 */
+/* 金銀風：OS標準ゴシック / ドット絵 / 白背景+太め黒枠 / 1画面完結 */
 
 .battle-screen {
   position: relative;
@@ -12,7 +12,9 @@
   overflow: hidden;
   background: var(--bg);
   color: var(--ink);
-  font-family: "DotGothic16", "Dot Gothic 16", monospace, sans-serif;
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
+    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
+    sans-serif;
   user-select: none;
 }
 

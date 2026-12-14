@@ -1,4 +1,4 @@
-/* 金銀風：DotGothic16 / #F8F8F8背景＋太め黒枠＋二重枠 / スマホ縦画面 */
+/* 金銀風：OS標準ゴシック / #F8F8F8背景＋太め黒枠＋二重枠 / スマホ縦画面 */
 
 .camera-scan-modal {
   position: fixed;
@@ -15,7 +15,9 @@
   max-width: 380px;
   background: #F8F8F8;
   color: #181818;
-  font-family: "DotGothic16", "Dot Gothic 16", monospace, sans-serif;
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
+    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
+    sans-serif;
   border: 4px solid #181818;
   box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #181818;
   padding: 16px;

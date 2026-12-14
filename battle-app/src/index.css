@@ -1,4 +1,5 @@
-/* 全体共通のレトロ（金銀世代風）スタイル */
+/* 全体共通のレトロ（金銀世代風）スタイル
+   フォントは OS 標準のゴシック系のみ使用（外部ダウンロード不要） */
 :root {
   --bg: #f8f8f8;
   --ink: #181818;
@@ -20,9 +21,11 @@ body,
 body {
   background: var(--bg);
   color: var(--ink);
-  font-family: "DotGothic16", "Dot Gothic 16", "Monument", monospace,
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
+    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
     sans-serif;
-  -webkit-font-smoothing: none;
+  /* HiDPI 画面で文字がギラつきにくくするためアンチエイリアスを有効化 */
+  -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
