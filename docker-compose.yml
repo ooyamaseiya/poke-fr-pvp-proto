@@ -1,0 +1,75 @@
+# Podman compose 仕様ではトップレベル version: キー不要（非推奨）。
+services:
+  ocr-server:
+    build:
+      context: .
+      dockerfile: dockerfiles/ocr.Dockerfile
+    ports:
+      - "${OCR_PORT:-8001}:8001"
+    environment:
+      ORIENT_MODEL_PATH: /app/models/frienda_orient_cls.onnx
+      DEBUG_OCR_SAVE_IMAGES: ${DEBUG_OCR_SAVE_IMAGES:-1}
+    volumes:
+      # :z で SELinux 共有ラベルを付与（Fedora/RHEL ホストで書き込み権限エラーを回避）。
+      - ./ocr_server/debug_last:/app/debug_last:z
+      # RapidOCR 初回起動時のモデル DL キャッシュを永続化。
+      - ocr_rapidocr_cache:/root/.cache
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  battle-server:
+    build:
+      context: .
+      dockerfile: dockerfiles/battle-app.Dockerfile
+    command: npm run server
+    ports:
+      - "${SERVER_PORT:-3001}:3001"
+    environment:
+      PORT: "3001"
+      # コンテナ間通信は 127.0.0.1 ではなくサービス名を指すこと。
+      OCR_SERVER_URL: http://ocr-server:8001
+      MOCK_EXTRACT: ${MOCK_EXTRACT:-false}
+    volumes:
+      # :z で SELinux 共有ラベルを付与（書き込み必須）。
+      - ./battle-app/server:/app/server:z
+      - ./battle-app/public:/app/public:z
+      # ホストの node_modules と better-sqlite3 バイナリが ABI 競合するためマスク。
+      - battle_node_modules:/app/node_modules
+    depends_on:
+      ocr-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:3001/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  battle-frontend:
+    build:
+      context: .
+      dockerfile: dockerfiles/battle-app.Dockerfile
+    command: npm run preview -- --host 0.0.0.0 --port 4173
+    ports:
+      - "${FRONTEND_PORT:-4173}:4173"
+    environment:
+      # vite.config.js の preview.proxy 転送先をコンテナ間通信 URL に上書き。
+      API_PROXY_TARGET: http://battle-server:3001
+    volumes:
+      # :ro,z：読み取り専用だが :z ラベルは battle-server と同一で共有。
+      - ./battle-app/public:/app/public:ro,z
+      - battle_node_modules:/app/node_modules
+    depends_on:
+      battle-server:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  battle_node_modules:
+  ocr_rapidocr_cache:

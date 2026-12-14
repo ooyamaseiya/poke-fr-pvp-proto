@@ -176,12 +176,12 @@ python ocr_server/test_extract.py path/to/sample_pick.jpg
 
 ### ファイル名一覧
 
-| ファイル名（`.mp3` または `.wav`） | 再生されるフェーズ | ループ |
-| :--- | :--- | :---: |
-| `title.mp3` / `title.wav` | タイトル・ロビー・ポケモン選択画面 | あり |
-| `battle.mp3` / `battle.wav` | バトル中（オフライン・オンライン共通） | あり |
-| `victory.mp3` / `victory.wav` | 試合終了（勝利時） | なし |
-| `defeat.mp3` / `defeat.wav` | 試合終了（敗北・引き分け時） | なし |
+| ファイル名（`.mp3` または `.wav`） | 再生されるフェーズ                     | ループ |
+| :--------------------------------- | :------------------------------------- | :----: |
+| `title.mp3` / `title.wav`          | タイトル・ロビー・ポケモン選択画面     |  あり  |
+| `battle.mp3` / `battle.wav`        | バトル中（オフライン・オンライン共通） |  あり  |
+| `victory.mp3` / `victory.wav`      | 試合終了（勝利時）                     |  なし  |
+| `defeat.mp3` / `defeat.wav`        | 試合終了（敗北・引き分け時）           |  なし  |
 
 ### 注意事項
 
@@ -200,13 +200,13 @@ python ocr_server/test_extract.py path/to/sample_pick.jpg
 
 ### 9.1 概要・構成
 
-| ファイル | 役割 | デフォルトポート | 環境変数 |
-| :--- | :--- | :---: | :--- |
-| `battle-app/e2e/mocks/mockBattleServer.js` | `battle-app/server` 互換モック（ルーム・認識・管理 API） | `13001` | `MOCK_SERVER_PORT` |
-| `battle-app/e2e/mocks/mockOcrServer.js` | `ocr_server` 互換モック（`/health`・`/extract`・`/ocr-upright`） | `18001` | `MOCK_OCR_PORT` |
-| `battle-app/e2e/mocks/startMocks.js` | 両モックサーバーの一括起動ユーティリティ（`startAllMocks()`） | — | — |
-| `battle-app/e2e/mocks/mockData.js` | テスト用固定ポケモンデータ・初期レスポンス定義 | — | — |
-| `battle-app/e2e/verify-mock-e2e.mjs` | 疎通確認サンプル（Playwright E2E） | — | — |
+| ファイル                                   | 役割                                                             | デフォルトポート | 環境変数           |
+| :----------------------------------------- | :--------------------------------------------------------------- | :--------------: | :----------------- |
+| `battle-app/e2e/mocks/mockBattleServer.js` | `battle-app/server` 互換モック（ルーム・認識・管理 API）         |     `13001`      | `MOCK_SERVER_PORT` |
+| `battle-app/e2e/mocks/mockOcrServer.js`    | `ocr_server` 互換モック（`/health`・`/extract`・`/ocr-upright`） |     `18001`      | `MOCK_OCR_PORT`    |
+| `battle-app/e2e/mocks/startMocks.js`       | 両モックサーバーの一括起動ユーティリティ（`startAllMocks()`）    |        —         | —                  |
+| `battle-app/e2e/mocks/mockData.js`         | テスト用固定ポケモンデータ・初期レスポンス定義                   |        —         | —                  |
+| `battle-app/e2e/verify-mock-e2e.mjs`       | 疎通確認サンプル（Playwright E2E）                               |        —         | —                  |
 
 **`API_PROXY_TARGET` によるプロキシ切り替え：**
 `battle-app/vite.config.js` では環境変数 `API_PROXY_TARGET` を読み取り、未指定時は従来どおり `http://localhost:3001`（実サーバー）へ `/api` をプロキシします。モックサーバーを利用する場合は `API_PROXY_TARGET=http://127.0.0.1:13001` を指定して Vite を起動することで、フロントエンドの API 通信がモックサーバーへ転送されます。`vite dev` と `vite preview` の両方に適用されます。
@@ -264,24 +264,40 @@ const errors = [];
 let pass = 0;
 let fail = 0;
 function check(name, cond) {
-  if (cond) { pass++; console.log(`PASS: ${name}`); }
-  else { fail++; console.log(`FAIL: ${name}`); }
+  if (cond) {
+    pass++;
+    console.log(`PASS: ${name}`);
+  } else {
+    fail++;
+    console.log(`FAIL: ${name}`);
+  }
 }
 
 try {
   // 2. Vite preview 起動（API_PROXY_TARGET でモックへ転送）
-  viteServer = spawn("npx", [
-    "vite", "preview", "--port", String(VITE_PORT),
-    "--strictPort", "--host", "127.0.0.1",
-  ], {
-    cwd: BATTLE_APP_DIR,
-    stdio: "ignore",
-    env: { ...process.env, CI: "1", API_PROXY_TARGET: BATTLE_BASE },
-  });
+  viteServer = spawn(
+    "npx",
+    [
+      "vite",
+      "preview",
+      "--port",
+      String(VITE_PORT),
+      "--strictPort",
+      "--host",
+      "127.0.0.1",
+    ],
+    {
+      cwd: BATTLE_APP_DIR,
+      stdio: "ignore",
+      env: { ...process.env, CI: "1", API_PROXY_TARGET: BATTLE_BASE },
+    },
+  );
 
   // Vite 起動待ち
   for (let i = 0; i < 30; i++) {
-    try { if ((await fetch(VITE_BASE)).ok) break; } catch {}
+    try {
+      if ((await fetch(VITE_BASE)).ok) break;
+    } catch {}
     await sleep(500);
   }
 
@@ -316,7 +332,11 @@ try {
 } finally {
   // 6. ブラウザ・Vite・モックサーバーを確実に終了
   if (browser) await browser.close().catch(() => {});
-  if (viteServer) { try { viteServer.kill(); } catch {} }
+  if (viteServer) {
+    try {
+      viteServer.kill();
+    } catch {}
+  }
   await mocks.close().catch(() => {});
   await sleep(300);
 }
@@ -355,7 +375,10 @@ await fetch("http://127.0.0.1:13001/__mock/config", {
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({
     forceErrors: {
-      "POST /api/recognize-pick": { status: 500, body: { error: "mock error" } },
+      "POST /api/recognize-pick": {
+        status: 500,
+        body: { error: "mock error" },
+      },
     },
   }),
 });
@@ -366,7 +389,10 @@ await fetch("http://127.0.0.1:13001/__mock/config", {
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({
     forceErrors: {
-      "POST /api/rooms": { status: 409, body: { error: "このルームは満員です" } },
+      "POST /api/rooms": {
+        status: 409,
+        body: { error: "このルームは満員です" },
+      },
     },
   }),
 });
@@ -385,7 +411,11 @@ await fetch("http://127.0.0.1:13001/__mock/config", {
       name: "",
       confidence: 0,
       pokemon: null,
-      orientation: { predicted_class: 0, confidence: 1.0, fallback_used: false },
+      orientation: {
+        predicted_class: 0,
+        confidence: 1.0,
+        fallback_used: false,
+      },
       extractedTexts: [],
       isMock: true,
     },
@@ -432,12 +462,12 @@ await fetch("http://127.0.0.1:13001/__mock/config", {
 
 ### 9.6 トラブルシューティング
 
-| 症状 | 対処法 |
-| :--- | :--- |
-| **ポート競合（`EADDRINUSE`）** | 環境変数でポートを変更：`MOCK_SERVER_PORT=13002 npm run mock:servers` / `MOCK_OCR_PORT=18002 npm run mock:servers` |
-| **テスト途中で落ちた場合のプロセス残留** | 必ず `try / finally` で `browser.close()`・`viteServer.kill()`・`mocks.close()` を実行すること。テンプレート（§9.3）に包含済み |
-| **本番起動時の動作** | `API_PROXY_TARGET` を指定しなければ、従来どおり実サーバー（`http://localhost:3001`）に接続されます。モックサーバーは起動不要です |
-| **Playwright の Chromium が見つからない** | `PLAYWRIGHT_CHROMIUM_PATH` 環境変数でパスを指定：`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome npm run test:e2e:mock` |
+| 症状                                      | 対処法                                                                                                                           |
+| :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| **ポート競合（`EADDRINUSE`）**            | 環境変数でポートを変更：`MOCK_SERVER_PORT=13002 npm run mock:servers` / `MOCK_OCR_PORT=18002 npm run mock:servers`               |
+| **テスト途中で落ちた場合のプロセス残留**  | 必ず `try / finally` で `browser.close()`・`viteServer.kill()`・`mocks.close()` を実行すること。テンプレート（§9.3）に包含済み   |
+| **本番起動時の動作**                      | `API_PROXY_TARGET` を指定しなければ、従来どおり実サーバー（`http://localhost:3001`）に接続されます。モックサーバーは起動不要です |
+| **Playwright の Chromium が見つからない** | `PLAYWRIGHT_CHROMIUM_PATH` 環境変数でパスを指定：`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome npm run test:e2e:mock`                |
 
 ---
 
@@ -447,12 +477,12 @@ await fetch("http://127.0.0.1:13001/__mock/config", {
 
 ### 10.1 ファイル構成
 
-| ファイル | 役割 |
-| :--- | :--- |
-| `battle-app/playwright.config.js` | Playwright 設定（`webServer` でモックサーバー＋Vite を自動起動、`workers: 1` の直列実行） |
-| `battle-app/e2e/mock-api.spec.js` | モックサーバー API 疎通テスト（`verify-mock-e2e.mjs` §3 の変換） |
-| `battle-app/e2e/online-battle.spec.js` | オンライン対戦 UI フロウテスト（`verify-mock-e2e.mjs` §4 の変換） |
-| `battle-app/e2e/online-cpu-battle.spec.js` | CPU 対戦完走・再戦・ロビー異常系（`test-online-cpu-battle.mjs` の変換） |
+| ファイル                                   | 役割                                                                                      |
+| :----------------------------------------- | :---------------------------------------------------------------------------------------- |
+| `battle-app/playwright.config.js`          | Playwright 設定（`webServer` でモックサーバー＋Vite を自動起動、`workers: 1` の直列実行） |
+| `battle-app/e2e/mock-api.spec.js`          | モックサーバー API 疎通テスト（`verify-mock-e2e.mjs` §3 の変換）                          |
+| `battle-app/e2e/online-battle.spec.js`     | オンライン対戦 UI フロウテスト（`verify-mock-e2e.mjs` §4 の変換）                         |
+| `battle-app/e2e/online-cpu-battle.spec.js` | CPU 対戦完走・再戦・ロビー異常系（`test-online-cpu-battle.mjs` の変換）                   |
 
 ### 10.2 コマンドラインでの一括実行と HTML レポート
 
@@ -523,10 +553,16 @@ test("サンプルシナリオ", async ({ page, request }) => {
 - **直列実行（`workers: 1`）：** モックサーバーの状態が単一インメモリ状態のため、並列実行するとテスト間でモック状態が競合します。`playwright.config.js` では `fullyParallel: false` / `workers: 1` / `retries: 0` に固定しています
 - **ポート競合（`EADDRINUSE`）の対処：**
 
-  | ポート | 競合原因 | 対処法 |
-  | :---: | :--- | :--- |
-  | `8080` | UI Mode のポートが使用中 | `npm run test:e2e:ui` の `--ui-port` を変更 |
-  | `4174` | Vite が既に起動中 | 既存の Vite を停止（`reuseExistingServer` が有効でも、その Vite に `API_PROXY_TARGET` が掛かっていない場合モック接続になりません） |
-  | `13001` / `18001` | モックサーバーが既に起動中 | 既存の `npm run mock:servers` を停止 |
+  |      ポート       | 競合原因                   | 対処法                                                                                                                             |
+  | :---------------: | :------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
+  |      `8080`       | UI Mode のポートが使用中   | `npm run test:e2e:ui` の `--ui-port` を変更                                                                                        |
+  |      `4174`       | Vite が既に起動中          | 既存の Vite を停止（`reuseExistingServer` が有効でも、その Vite に `API_PROXY_TARGET` が掛かっていない場合モック接続になりません） |
+  | `13001` / `18001` | モックサーバーが既に起動中 | 既存の `npm run mock:servers` を停止                                                                                               |
+
 - **Chromium バージョン整合：** `@playwright/test` は既存 `playwright`（`1.65.2`）と完全一致するバージョンに固定し、`/opt/ms-playwright` の事前インストール済み `chromium-1254` をそのまま使用しています。追加のブラウザダウンロードやバージョン不一致エラーが起きません。Chromium が見つからない環境では `PLAYWRIGHT_CHROMIUM_PATH` 環境変数でパスを上書きできます
 - **既存スクリプトとの共存：** `verify-mock-e2e.mjs` / `test-online-cpu-battle.mjs` 等は削除せず残っており、`npm run test:e2e:mock` / `npm run test:e2e:cpu` は従来どおり動作します
+
+### 10.6 コードベースパッキング
+
+Repomixを使ったコードパッキング
+`npx repomix --remove-comments --remove-empty-lines`

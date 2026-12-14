@@ -1,0 +1,17 @@
+# ビルドコンテキストの肥大化と、ホスト由来 node_modules が better-sqlite3 の
+# バイナリと OS/Node ABI で競合して ERR_DLOPEN_FAILED になるのを防ぐ。
+.git
+.devcontainer
+**/node_modules
+**/__pycache__
+**/*.pyc
+battle-app/dist
+battle-app/test-results
+battle-app/playwright-report
+raw_images
+raw_screenshots
+output
+.env
+.env.*
+!.env.example
+!.env.compose.example
