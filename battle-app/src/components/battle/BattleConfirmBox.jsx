@@ -1,13 +1,15 @@
 import TypeBadge from "../TypeBadge.jsx";
+import { useI18n } from "../../i18n/i18n.jsx";
 
 export default function BattleConfirmBox({ pokemon, onConfirm, disabled }) {
+  const { t } = useI18n();
   return (
     <div className="battle-confirm-box">
       <div className="battle-confirm-main">
         <div className="battle-confirm-attacker">
           <span className="battle-confirm-name">{pokemon.name}</span>
           <span className="battle-confirm-move">
-            わざ: {pokemon.moveName || "たいあたり"}
+            {t("battle.confirmMove", { move: pokemon.moveName || t("battle.defaultMove") })}
           </span>
           <TypeBadge
             type={pokemon.moveType || "ノーマル"}
@@ -16,19 +18,19 @@ export default function BattleConfirmBox({ pokemon, onConfirm, disabled }) {
           />
           {pokemon.moveCategory ? (
             <span className="battle-confirm-tag">
-              分類: {pokemon.moveCategory}
+              {t("battle.confirmCategory", { category: pokemon.moveCategory })}
             </span>
           ) : null}
           {pokemon.movePower != null ? (
             <span className="battle-confirm-tag">
-              威力: {pokemon.movePower}
+              {t("battle.confirmPower", { power: pokemon.movePower })}
             </span>
           ) : null}
           <span className="battle-confirm-stat">
-            こうげき: {pokemon.atk ?? 100}
+            {t("battle.confirmAtk", { atk: pokemon.atk ?? 100 })}
           </span>
           <span className="battle-confirm-stat">
-            すばやさ: {pokemon.spd ?? 0}
+            {t("battle.confirmSpd", { spd: pokemon.spd ?? 0 })}
           </span>
         </div>
       </div>
@@ -40,7 +42,7 @@ export default function BattleConfirmBox({ pokemon, onConfirm, disabled }) {
         onClick={onConfirm}
         disabled={disabled}
       >
-        OK
+        {t("battle.confirmOk")}
       </button>
     </div>
   );

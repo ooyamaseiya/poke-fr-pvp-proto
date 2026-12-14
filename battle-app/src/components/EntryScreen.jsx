@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { POKEMON_MASTER, TEAM_SIZE, LEAD_COUNT } from "../data/pokemonMaster.js";
 import CameraScanModal from "./CameraScanModal.jsx";
+import { useI18n } from "../i18n/i18n.jsx";
 import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js";
 import { recognizePickImage } from "../utils/pickApi.js";
-import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, stopSpeaking, unlockTts } from "../utils/battleTts.js";
 
 // 6体エントリー画面（P1 / P2 共用）：singlePlayerLabel 指定時は 1プレイヤー専用モード
 export default function EntryScreen({
@@ -15,6 +16,7 @@ export default function EntryScreen({
   onSingleComplete,
   onCancel,
 }) {
+  const { t } = useI18n();
   const [team, setTeam] = useState(selected ?? []);
   const isSingleMode = singlePlayerLabel !== undefined && singlePlayerLabel !== null;
 
@@ -36,11 +38,7 @@ export default function EntryScreen({
     const key = isSingleMode ? "entry:single" : `entry:${player}`;
     if (key !== lastSpokenKeyRef.current) {
       lastSpokenKeyRef.current = key;
-      speak(
-        isSingleMode
-          ? "たたかうポケモンを6たいえらんでね"
-          : "プレイヤー1とプレイヤー2のポケモンをえらんでね"
-      );
+      speakKey(isSingleMode ? "entry_single" : "entry_multi");
     }
     return () => {
       stopSpeaking();
@@ -50,7 +48,7 @@ export default function EntryScreen({
   useEffect(() => {
     if (isComplete && !wasCompleteRef.current) {
       wasCompleteRef.current = true;
-      speak("6たいそろったよ！けっていをおしてね");
+      speakKey("entry_complete");
     }
   }, [isComplete]);
 
@@ -87,7 +85,7 @@ export default function EntryScreen({
 
   const handleOpenCamera = async () => {
     unlockTts();
-    setScanStatusMessage("モデルを じゅんびちゅう...");
+    setScanStatusMessage(t("camera.statusPrep"));
     setIsCameraOpen(true);
     try {
       await loadPickDetectorModel();
@@ -96,7 +94,7 @@ export default function EntryScreen({
     } catch (err) {
       console.error("ONNXモデルの読み込みが失敗しました", err);
       setIsModelReady(false);
-      setScanStatusMessage("じどうけんしゅつ オフ。しゅどうボタンで とってね！");
+      setScanStatusMessage(t("camera.statusManualOnly"));
     }
   };
 
@@ -114,7 +112,7 @@ export default function EntryScreen({
   const handleCameraCapture = async (highResDataUrl) => {
     if (isSubmitting) return; // 多重送信防止
     setIsSubmitting(true);
-    setScanStatusMessage("ピックを にんしき ちゅう...");
+    setScanStatusMessage(t("camera.statusRecognizing"));
 
     try {
       const result = await recognizePickImage(highResDataUrl);
@@ -146,25 +144,23 @@ export default function EntryScreen({
       }
 
       if (!resolvedPokemon) {
-        setScanStatusMessage(
-          "ポケモンが みつかりませんでした。もういちど ためしてね！"
-        );
+        setScanStatusMessage(t("camera.statusNotFound"));
         return; // モダルは開いたまま
       }
 
       // 既存の手動選択と同じルール（6体枠の上限）に従う
       if (team.length >= TEAM_SIZE) {
-        setScanStatusMessage("すでに えらばれている ポケモンだよ！");
+        setScanStatusMessage(t("camera.statusFull"));
         return;
       }
 
       setTeam((t) => (t.length < TEAM_SIZE ? [...t, resolvedPokemon] : t));
-      setEntryNotice(`${resolvedPokemon.name} を スキャンで とうろくした！`);
+      setEntryNotice(t("entry.scanNotice", { name: resolvedPokemon.name }));
       // 1体登録ごとにモーダルを閉じ、プレイヤーが枠を確認して次へ進む安全設計
       setIsCameraOpen(false);
     } catch (err) {
       console.error(err);
-      setScanStatusMessage("つうしんエラー。もういちど ためしてね！");
+      setScanStatusMessage(t("camera.statusNetError"));
     } finally {
       setIsSubmitting(false);
     }
@@ -180,11 +176,11 @@ export default function EntryScreen({
     <div className="window">
       <div className="window-title">
         {isSingleMode
-          ? `${singlePlayerLabel} の パーティとうろく（つうしんたいせん）`
-          : `プレイヤー{player} の選び方`}
+          ? t("entry.titleSingle", { player: singlePlayerLabel })
+          : t("entry.titleMulti", { player })}
       </div>
       <p className="window-subtitle">
-        ポケモンのカードをタップして追加する（重複もOK）
+        {t("entry.subtitle")}
       </p>
 
       {entryNotice && <p className="entry-notice">{entryNotice}</p>}
@@ -195,22 +191,26 @@ export default function EntryScreen({
           data-sfx="click"
           onClick={handleOpenCamera}
           disabled={isComplete}
-          aria-label="カメラでピックをスキャン"
+          aria-label={t("entry.scanAria")}
         >
-          📷 ピックを スキャン
+          {t("entry.scanBtn")}
         </button>
       </div>
 
       <div className="slot-grid">
         {Array.from({ length: TEAM_SIZE }).map((_, i) => {
           const slotPokemon = team[i];
-          const label = i < LEAD_COUNT ? "先発" : "控え";
+          const label = i < LEAD_COUNT ? t("entry.slotLead") : t("entry.slotBench");
           return (
             <button
               key={slotPokemon ? `${slotPokemon.id}-${i}` : `empty-${i}`}
               className={`slot ${slotPokemon ? "slot-filled" : "slot-empty"}`}
               onClick={() => slotPokemon && removePokemon(i)}
-              aria-label={slotPokemon ? `${slotPokemon.name} を削除` : "空枠"}
+              aria-label={
+                slotPokemon
+                  ? t("entry.slotRemoveAria", { name: slotPokemon.name })
+                  : t("entry.slotEmptyAria")
+              }
             >
               <span className="slot-label">{label}</span>
               {slotPokemon ? (
@@ -223,7 +223,7 @@ export default function EntryScreen({
                   <span className="slot-name">{slotPokemon.name}</span>
                 </>
               ) : (
-                <span className="slot-placeholder">空</span>
+                <span className="slot-placeholder">{t("entry.slotEmpty")}</span>
               )}
             </button>
           );
@@ -237,7 +237,7 @@ export default function EntryScreen({
             className="pokemon-card"
             onClick={() => addPokemon(p)}
             disabled={isComplete}
-            aria-label={`${p.name} を追加`}
+            aria-label={t("entry.cardAddAria", { name: p.name })}
           >
             <img
               className="pixel-img pokemon-img"
@@ -247,7 +247,7 @@ export default function EntryScreen({
             <span className="pokemon-name">{p.name}</span>
             <span className="pokemon-meta">
               HP {p.maxHp}{" "}
-              <span className="speed-arrows" aria-label={`すばやさ${p.spd}段階`}>
+              <span className="speed-arrows" aria-label={t("entry.speedAria", { spd: p.spd })}>
                 {"▲".repeat(p.spd)}
               </span>
             </span>
@@ -258,7 +258,7 @@ export default function EntryScreen({
       <div className="entry-footer">
         {isSingleMode && onCancel && (
           <button className="btn" data-sfx="cancel" onClick={onCancel}>
-            やめる（ロビーへ もどる）
+            {t("entry.cancelBtn")}
           </button>
         )}
         {isSingleMode && (
@@ -268,7 +268,7 @@ export default function EntryScreen({
             onClick={randomSix}
             disabled={isComplete}
           >
-            🎲 おまかせ6たい セット
+            {t("entry.randomSixBtn")}
           </button>
         )}
         <button
@@ -277,7 +277,7 @@ export default function EntryScreen({
           onClick={randomSelect}
           disabled={isComplete}
         >
-          ランダムで6たい えらぶ
+          {t("entry.randomBtn")}
         </button>
         <button
           className="btn btn-primary"
@@ -288,7 +288,7 @@ export default function EntryScreen({
           }}
           disabled={!isComplete}
         >
-          これで けつい！
+          {t("entry.confirmBtn")}
         </button>
       </div>
 

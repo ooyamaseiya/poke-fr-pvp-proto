@@ -3,8 +3,9 @@ import { useBattleAudio } from "../hooks/useBattleAudio.js";
 import { playAttackSequence } from "../utils/battleAnimation.js";
 import { playBgm, stopBgm } from "../utils/battleBgm.js";
 import { INITIAL_ANIM_STATE } from "../utils/battleLogic.js";
-import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, speakDynamic, stopSpeaking, unlockTts } from "../utils/battleTts.js";
 import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import {
   fetchRoomState,
   requestRematch,
@@ -27,6 +28,7 @@ export default function OnlineBattleScreen({
   initialRoomState,
   onBack,
 }) {
+  const { t } = useI18n();
   const myPlayer = player;
   const oppPlayer = player === "P1" ? "P2" : "P1";
 
@@ -102,8 +104,8 @@ export default function OnlineBattleScreen({
       const firstName = turnResult.attacks[0]?.attackerName ?? "";
       setMessage(
         order.isTie
-          ? `すばやさが おなじ！ ランダムで せんこうは ${order.first} の ${firstName}！`
-          : `${order.first} の ${firstName} の すばやさが はやい！ せんこうは ${order.first}！`,
+          ? t("battle.speedTieOnline", { first: order.first, name: firstName })
+          : t("battle.speedDiffOnline", { first: order.first, name: firstName }),
       );
       if (!(await waitStep(1000, seqId))) return;
 
@@ -151,8 +153,12 @@ export default function OnlineBattleScreen({
 
         const completed = await playAttackSequence({
           baseAnim,
-          announceMessage: `${atk.attackerPlayer} の ${atk.attackerName} の ${atk.moveName}！`,
-          speakAttackText: `${atk.attackerName}の${atk.moveName}！`,
+          announceMessage: t("battle.attackAnnounce", {
+            player: atk.attackerPlayer,
+            name: atk.attackerName,
+            move: atk.moveName,
+          }),
+          damageMessage: t("battle.damageDealt"),
           waitStep: (ms) => waitStep(ms, seqId),
           setAnimState,
           setMessage,
@@ -166,8 +172,12 @@ export default function OnlineBattleScreen({
       }
 
       if (turnResult.skippedSecond) {
-        setMessage(`${turnResult.skippedSecond.pokemonName} は たおれた！`);
-        speak(`${turnResult.skippedSecond.pokemonName}はたおれた！`);
+        setMessage(
+          t("battle.faintedMsg", { name: turnResult.skippedSecond.pokemonName }),
+        );
+        speakDynamic("fainted", {
+          names: turnResult.skippedSecond.pokemonName,
+        });
         if (!(await waitStep(1000, seqId))) return;
       }
     } finally {
@@ -222,10 +232,10 @@ export default function OnlineBattleScreen({
           err.message === "HTTP 404";
         if (roomMissing) {
           clearInterval(id);
-          setError("ルームが みつかりません。『もどる』から やりなおしてね");
+          setError(t("battle.errRoomNotFound"));
           return;
         }
-        setError(`ルームの つうしんが ちゅうだんされました。（${err.message}）`);
+        setError(t("battle.errDisconnected", { detail: err.message }));
       }
     };
 
@@ -337,40 +347,44 @@ export default function OnlineBattleScreen({
   const battleResultData = roomState?.battleResult;
   useEffect(() => {
     let key = "";
-    let text = "";
+    let voiceKey = "";
     if (pendingIndex !== null) {
       const p = displayMyField[pendingIndex];
       if (p) {
         key = `pending:${p.name}:${turn}`;
-        text = `${p.name}！これでよければオッケーをおしてね`;
+        voiceKey = "confirm_pokemon";
       }
     } else if (!isAnimating) {
       if (status === "SELECT" && !hasSelected) {
         key = `select:my:${turn}`;
-        text = "たたかうポケモンをタップしてね";
+        voiceKey = "turn_my";
       } else if (status === "SELECT" && hasSelected) {
         key = `select:opp-wait:${turn}`;
-        text = "あいてをまっているよ";
+        voiceKey = "wait_opp";
       } else if (showMyReplaceModal) {
         key = `replace:my:${turn}`;
-        text = "つぎにだすポケモンをえらんでね";
+        voiceKey = "replace_my";
       } else if (waitingOppReplace) {
         key = `replace:opp-wait:${turn}`;
-        text = "あいてがポケモンをえらんでいるよ";
+        voiceKey = "replace_opp";
       } else if (status === "RESULT" && battleResultData) {
         key = `result:${battleResultData.winner}`;
-        text =
+        voiceKey =
           battleResultData.winner === myPlayer
-            ? "きみのかち！やったね！"
+            ? "win_my"
             : battleResultData.winner === "DRAW"
-              ? "ひきわけ！"
-              : "ざんねん、あいてのかち！";
+              ? "draw"
+              : "lose_my";
       }
     }
     if (key && key !== lastSpokenKeyRef.current) {
       lastSpokenKeyRef.current = key;
       if (key.startsWith("pending:")) unlockTts();
-      speak(text);
+      if (voiceKey === "confirm_pokemon") {
+        speakDynamic(voiceKey, { name: displayMyField[pendingIndex].name });
+      } else {
+        speakKey(voiceKey);
+      }
     }
   }, [
     pendingIndex,
@@ -404,17 +418,17 @@ export default function OnlineBattleScreen({
   } else if (error) {
     displayMessage = error;
   } else if (status === "SELECT" && hasSelected) {
-    displayMessage = "せんたく かんりょう！ あいての せんたくを まっています…";
+    displayMessage = t("battle.waitOnlineOpp");
   } else if (status === "SELECT" && !hasSelected) {
     displayMessage = oppHasSelected
-      ? "あなたの ターン！ こうげきする ポケモンを タップしてね！（あいては せんたくずみ！）"
-      : "あなたの ターン！ こうげきする ポケモンを タップしてね！";
+      ? t("battle.selectOnlineMyOppReady")
+      : t("battle.selectOnlineMy");
   } else if (status === "REPLACE") {
     displayMessage = waitingOppReplace
-      ? "あいてが つぎに だす ポケモンを えらんでいます…"
-      : "ひんしの ポケモンが います！ ひかえの ポケモンを えらんでね！";
+      ? t("battle.waitOppReplace")
+      : t("battle.replacePrompt");
   } else if (status === "RESULT") {
-    displayMessage = roomState?.battleResult ? "" : "バトル しゅうりょう！";
+    displayMessage = roomState?.battleResult ? "" : t("battle.battleEnd");
   }
 
   return (
@@ -425,7 +439,7 @@ export default function OnlineBattleScreen({
             TURN {turn}/{maxTurns}
           </span>
           <span className="online-room-code">ROOM: {roomCode}</span>
-          <span className="online-me-badge">あなた: {myPlayer}</span>
+          <span className="online-me-badge">{t("battle.meBadge", { player: myPlayer })}</span>
         </div>
         <div className="online-battle-header-row">
           <span className="battle-score">
@@ -445,7 +459,7 @@ export default function OnlineBattleScreen({
             onClick={onBack}
             disabled={isAnimating}
           >
-            もどる
+            {t("battle.backBtn")}
           </button>
         </div>
       </header>

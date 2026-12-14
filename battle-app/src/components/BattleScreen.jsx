@@ -16,8 +16,9 @@ import {
   preventSoftlock,
   updateFatigue,
 } from "../utils/battleLogic.js";
-import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, speakDynamic, stopSpeaking, unlockTts } from "../utils/battleTts.js";
 import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
@@ -50,6 +51,7 @@ const PHASE_TEST_END = "TEST_END";
 const PHASE_RESULT = "RESULT";
 
 export default function BattleScreen({ p1Team, p2Team, onBack }) {
+  const { t } = useI18n();
   const p1 = normalizeTeam(p1Team);
   const p2 = normalizeTeam(p2Team);
 
@@ -168,8 +170,12 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     const faintedNames = nextField.filter((p) => p.isFainted).map((p) => p.name);
     const completed = await playAttackSequence({
       baseAnim,
-      announceMessage: `P${attackerSide === "player" ? "1" : "2"} の ${attacker.name} の ${attacker.moveName}！`,
-      speakAttackText: `${attacker.name}の${attacker.moveName}！`,
+      announceMessage: t("battle.attackAnnounce", {
+        player: attackerSide === "player" ? "P1" : "P2",
+        name: attacker.name,
+        move: attacker.moveName,
+      }),
+      damageMessage: t("battle.damageDealt"),
       waitStep: (ms) => waitStep(ms, seqId),
       setAnimState,
       setMessage,
@@ -189,9 +195,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const proceedAfterP1Replace = (latestP1Field, latestP2Field, latestP2Bench) => {
     if (latestP2Field.some((p) => p.isFainted) && latestP2Bench.length > 0) {
       setTurnPhase(PHASE_HANDOVER_REPLACE_P2);
-      setMessage(
-        "P2の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
-      );
+      setMessage(t("battle.replaceP2Msg"));
       return;
     }
     if (
@@ -199,7 +203,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       latestP2Field.every((p) => p.isFainted)
     ) {
       setTurnPhase(PHASE_TEST_END);
-      setMessage("せんぱつ 3たいが ぜんめつした！ リセットしてね");
+      setMessage(t("battle.leadAllFainted"));
       return;
     }
     setTurn((prev) => prev + 1);
@@ -242,8 +246,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
 
       const secondPokemon = secondPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
       if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
-        setMessage(`${secondPokemon.name} は たおれた！`);
-        speak(`${secondPokemon.name}はたおれた！`);
+        setMessage(t("battle.faintedMsg", { name: secondPokemon.name }));
+        speakDynamic("fainted", { names: secondPokemon.name });
         if (!(await waitStep(1200, seqId))) return;
       } else {
         if (secondPlayer === "P1") p1Attacked.add(p1Sel);
@@ -295,9 +299,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
 
       if (p1F.some((p) => p.isFainted) && p1Bench.length > 0) {
         setTurnPhase(PHASE_REPLACE_P1);
-        setMessage(
-          "P1の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
-        );
+        setMessage(t("battle.replaceP1Msg"));
       } else {
         proceedAfterP1Replace(p1F, p2F, p2Bench);
       }
@@ -396,56 +398,65 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   ) {
     displayMessage = message;
   } else if (turnPhase === PHASE_SELECT_P1) {
-    displayMessage = "P1の ターン！ こうげきする ポケモンを タップしてね！";
+    displayMessage = t("battle.selectP1");
   } else if (turnPhase === PHASE_SELECT_P2) {
-    displayMessage = "P2の ターン！ こうげきする ポケモンを タップしてね！";
+    displayMessage = t("battle.selectP2");
   } else if (turnPhase === PHASE_SPEED_RESULT && turnOrder) {
     const firstPokemon = turnOrder.first === "P1" ? p1Selected : p2Selected;
     displayMessage = turnOrder.isTie
-      ? `すばやさが おなじ(▲${p1Selected?.spd})！ ランダムで せんこうは ${turnOrder.first} の ${firstPokemon?.name} に きまった！`
-      : `P1(▲${p1Selected?.spd}) vs P2(▲${p2Selected?.spd})！ せんこうは ${turnOrder.first} の ${firstPokemon?.name}！`;
+      ? t("battle.speedTieOffline", {
+          spd: p1Selected?.spd,
+          first: turnOrder.first,
+          name: firstPokemon?.name,
+        })
+      : t("battle.speedDiffOffline", {
+          p1Spd: p1Selected?.spd,
+          p2Spd: p2Selected?.spd,
+          first: turnOrder.first,
+          name: firstPokemon?.name,
+        });
   }
 
   useEffect(() => {
     let key = "";
-    let text = "";
+    let voiceKey = "";
     if (turnPhase === PHASE_SELECT_P1) {
       key = `sel:P1:${turn}`;
-      text = "プレイヤー1のターン！たたかうポケモンをタップしてね";
+      voiceKey = "turn_p1";
     } else if (turnPhase === PHASE_SELECT_P2) {
       key = `sel:P2:${turn}`;
-      text = "プレイヤー2のターン！たたかうポケモンをタップしてね";
+      voiceKey = "turn_p2";
     } else if (
       turnPhase === PHASE_HANDOVER_TO_P2 ||
       turnPhase === PHASE_HANDOVER_REPLACE_P2
     ) {
       key = "handover";
-      text = "プレイヤー2にわたしてね";
+      voiceKey = "handover_p2";
     } else if (
       turnPhase === PHASE_REPLACE_P1 ||
       turnPhase === PHASE_REPLACE_P2
     ) {
       key = `replace:${turnPhase}`;
-      text = "つぎにだすポケモンをえらんでね";
+      voiceKey = "replace_my";
     } else if (turnPhase === PHASE_RESULT && battleResult) {
       key = `result:${battleResult.winner}`;
-      text =
+      voiceKey =
         battleResult.winner === "P1"
-          ? "プレイヤー1のかち！やったね！"
+          ? "win_p1"
           : battleResult.winner === "P2"
-            ? "プレイヤー2のかち！やったね！"
-            : "ひきわけ！";
+            ? "win_p2"
+            : "draw";
     }
     if (key && key !== lastSpokenKeyRef.current) {
       lastSpokenKeyRef.current = key;
-      speak(text);
+      speakKey(voiceKey);
     }
   }, [turnPhase, battleResult, turn]);
 
   useEffect(() => {
     if (!pendingPokemon) return;
     unlockTts();
-    speak(`${pendingPokemon.name}！これでよければオッケーをおしてね`);
+    speakDynamic("confirm_pokemon", { name: pendingPokemon.name });
   }, [pendingPokemon]);
 
   useEffect(() => {
@@ -469,10 +480,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             P1 {p1KoCount} - {p2KoCount} P2
           </span>
           <span className="battle-bench-count" title="P1の控え残数">
-            P1ひかえ: {p1Bench.length}
+            {t("battle.benchP1", { count: p1Bench.length })}
           </span>
           <span className="battle-bench-count" title="P2の控え残数">
-            P2ひかえ: {p2Bench.length}
+            {t("battle.benchP2", { count: p2Bench.length })}
           </span>
           <BattleAudioControls
             sfxMuted={sfxMuted}
@@ -487,9 +498,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             data-sfx="cancel"
             onClick={resetAll}
             disabled={isAnimating}
-            title="テスト用：全HP回復して最初からやり直す"
+            title={t("battle.resetHpTitle")}
           >
-            HPリセット
+            {t("battle.resetHpBtn")}
           </button>
           <button
             className="battle-back"
@@ -497,7 +508,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             onClick={onBack}
             disabled={isAnimating}
           >
-            もどる
+            {t("battle.backBtn")}
           </button>
         </div>
       </header>
@@ -580,7 +591,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
                 onClick={resetSelection}
                 disabled={isAnimating}
               >
-                もういちど えらぶ
+                {t("battle.reselectBtn")}
               </button>
             )}
             {turnPhase === PHASE_TEST_END && (
@@ -591,7 +602,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
                 onClick={resetAll}
                 disabled={isAnimating}
               >
-                もういちど えらぶ（HPリセット）
+                {t("battle.reselectResetBtn")}
               </button>
             )}
           </div>
@@ -602,10 +613,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         <div className="battle-handover">
           <div className="battle-handover-window">
             <div className="battle-handover-title">
-              P2に スマホを わたしてね！
+              {t("handover.battleTitle")}
             </div>
             <p className="battle-handover-sub">
-              P1の せんたくは かくされているよ
+              {t("handover.battleSubSelect")}
             </p>
             <button
               className="battle-handover-btn"
@@ -615,7 +626,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
                 setTurnPhase(PHASE_SELECT_P2);
               }}
             >
-              P2 じゅんび OK！
+              {t("handover.battleBtnSelect")}
             </button>
           </div>
         </div>
@@ -625,22 +636,20 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         <div className="battle-handover">
           <div className="battle-handover-window">
             <div className="battle-handover-title">
-              P2に スマホを わたしてね！
+              {t("handover.battleTitle")}
             </div>
             <p className="battle-handover-sub">
-              P2の ポケモンが たおれたよ！ ひかえから えらんでね
+              {t("handover.battleSubReplace")}
             </p>
             <button
               className="battle-handover-btn"
               data-sfx="confirm"
               onClick={() => {
                 setTurnPhase(PHASE_REPLACE_P2);
-                setMessage(
-                  "P2の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
-                );
+                setMessage(t("battle.replaceP2Msg"));
               }}
             >
-              P2 こうたい じゅんび OK！
+              {t("handover.battleBtnReplace")}
             </button>
           </div>
         </div>

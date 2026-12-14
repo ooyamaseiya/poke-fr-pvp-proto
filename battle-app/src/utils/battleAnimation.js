@@ -4,12 +4,12 @@ import {
   playFaintSfx,
   playHitSfx,
 } from "./battleSfx.js";
-import { speak } from "./battleTts.js";
+import { speakDynamic } from "./battleTts.js";
 
 export async function playAttackSequence({
   baseAnim,
   announceMessage,
-  speakAttackText,
+  damageMessage,
   waitStep,
   setAnimState,
   setMessage,
@@ -18,7 +18,10 @@ export async function playAttackSequence({
 }) {
   setAnimState({ ...baseAnim, phase: "announce" });
   setMessage(announceMessage);
-  speak(speakAttackText);
+  speakDynamic("attack_announce", {
+    name: baseAnim.attackerName,
+    move: baseAnim.moveName,
+  });
   if (!(await waitStep(450))) return false;
 
   if (baseAnim.isSpecial) {
@@ -42,12 +45,12 @@ export async function playAttackSequence({
   if (!(await waitStep(intervalDuration))) return false;
 
   setAnimState({ ...baseAnim, phase: "hp_drop" });
-  setMessage("あいての ポケモンたちに ダメージ！");
+  setMessage(damageMessage);
   onHpDrop();
 
   if (faintedNames.length > 0) {
     playFaintSfx();
-    speak(`${faintedNames.join("と")}はたおれた！`);
+    speakDynamic("fainted", { names: faintedNames.join("と") });
   }
   if (!(await waitStep(550))) return false;
 

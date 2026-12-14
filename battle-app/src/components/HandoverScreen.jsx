@@ -1,6 +1,8 @@
 import { useEffect } from "react";
+import { useI18n } from "../i18n/i18n.jsx";
 
 export default function HandoverScreen({ onContinue }) {
+  const { t } = useI18n();
   const delayMs = 2500;
 
   useEffect(() => {
@@ -10,13 +12,13 @@ export default function HandoverScreen({ onContinue }) {
 
   return (
     <div className="window">
-      <div className="window-title">手渡し</div>
+      <div className="window-title">{t("handover.windowTitle")}</div>
       <p className="handover-message">
-        P2に
+        {t("handover.screenLine1")}
         <br />
-        スマホを
+        {t("handover.screenLine2")}
         <br />
-        わたしてね！
+        {t("handover.screenLine3")}
       </p>
     </div>
   );

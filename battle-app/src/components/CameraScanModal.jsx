@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n/i18n.jsx";
 import "./CameraScanModal.css";
 
 // カメラ撮影モーダル：クロップは推論用 224×224 / 送信用は元カメラ映像解像度（ガイド枠領域）
@@ -56,6 +57,7 @@ export default function CameraScanModal({
   isSubmitting,
   statusMessage,
 }) {
+  const { t } = useI18n();
   const videoRef = useRef(null);
   const inferenceCanvasRef = useRef(null);
   const captureCanvasRef = useRef(null);
@@ -107,9 +109,7 @@ export default function CameraScanModal({
           videoRef.current.srcObject = stream;
         }
       } catch (err) {
-        setCameraError(
-          "カメラを きどうできませんでした。カメラの きょかを かくにんしてね！"
-        );
+        setCameraError(t("camera.cameraError"));
       }
     };
 
@@ -285,10 +285,10 @@ export default function CameraScanModal({
   const statusText =
     statusMessage ??
     (isSubmitting
-      ? "サーバーへ そうしんちゅう..."
+      ? t("camera.statusSubmitting")
       : detectState === "DETECTED"
-        ? "ピックを はっけん！ そのまま まってね！"
-        : "わくに ピックの うらめんを あわせてね！");
+        ? t("camera.statusDetected")
+        : t("camera.statusScanning"));
 
   const guideClass = isSubmitting
     ? "camera-scan-modal-guide camera-scan-modal-guide-submitting"
@@ -301,7 +301,7 @@ export default function CameraScanModal({
       <div className="camera-scan-modal-window">
         <header className="camera-scan-modal-header">
           <h1 className="camera-scan-modal-title">
-            ピックの うらめんを スキャン
+            {t("camera.title")}
           </h1>
           <p className="camera-scan-modal-status">{statusText}</p>
         </header>
@@ -381,7 +381,7 @@ export default function CameraScanModal({
             onClick={handleManualCapture}
             disabled={!canCapture}
           >
-            しゅどうで さつえい
+            {t("camera.manualCaptureBtn")}
           </button>
           <button
             type="button"
@@ -389,7 +389,7 @@ export default function CameraScanModal({
             data-sfx="cancel"
             onClick={() => onClose?.()}
           >
-            とじる
+            {t("camera.closeBtn")}
           </button>
         </div>
 

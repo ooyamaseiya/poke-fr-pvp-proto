@@ -4,17 +4,19 @@ import HandoverScreen from "./components/HandoverScreen.jsx";
 import BattleScreen from "./components/BattleScreen.jsx";
 import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
 import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
+import { useI18n } from "./i18n/i18n.jsx";
 import { playBgm, stopBgm } from "./utils/battleBgm.js";
 import { playUiSfx } from "./utils/battleSfx.js";
 
 function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
+  const { lang, setLang, t } = useI18n();
   return (
     <div className="window">
-      <div className="window-title">POKE BATTLE</div>
+      <div className="window-title">{t("app.title")}</div>
       <p className="window-subtitle">
-        2人で1つのスマホ、
+        {t("app.subtitleLine1")}
         <br />
-        1戦！
+        {t("app.subtitleLine2")}
       </p>
       <div className="entry-footer">
         <button
@@ -22,16 +24,27 @@ function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
           data-sfx="confirm"
           onClick={onSelectOffline}
         >
-          1だいで たいせん（オフライン）
+          {t("app.modeOffline")}
         </button>
         <button
           className="btn btn-primary"
           data-sfx="confirm"
           onClick={onSelectOnline}
         >
-          2だいで つうしんたいせん（オンライン）
+          {t("app.modeOnline")}
         </button>
       </div>
+      <div className="lang-switch">
+        <button
+          className="btn lang-switch-btn"
+          data-sfx="click"
+          onClick={() => setLang(lang === "ja" ? "en" : "ja")}
+          aria-pressed={lang === "en"}
+        >
+          日本語 / English
+        </button>
+      </div>
+      <p className="app-credit">{t("app.credit")}</p>
     </div>
   );
 }

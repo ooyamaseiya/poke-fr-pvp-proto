@@ -7,7 +7,8 @@ import {
   fetchRoomState,
   submitRoomTeam,
 } from "../utils/roomApi.js";
-import { speak, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { useI18n } from "../i18n/i18n.jsx";
+import { speakKey, stopSpeaking, unlockTts } from "../utils/battleTts.js";
 import "./OnlineLobbyScreen.css";
 
 const POLL_INTERVAL_MS = 1000;
@@ -17,6 +18,7 @@ const POLL_INTERVAL_MS = 1000;
  * 両者準備完了（status === 'SELECT'）で onBattleReady
  */
 export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
+  const { t } = useI18n();
   const [roomCode, setRoomCode] = useState(null);
   const [player, setPlayer] = useState(null); // 'P1' | 'P2'
   const [roomState, setRoomState] = useState(null);
@@ -48,20 +50,20 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       : (roomState?.players?.P1?.joined ?? false);
   useEffect(() => {
     let key = "";
-    let text = "";
+    let voiceKey = "";
     if (roomCode === null) {
       key = "lobby:menu";
-      text = "ルームをつくるか、あいことばをいれてね";
+      voiceKey = "lobby_menu";
     } else if (!isCpuModeEarly && !oppJoinedEarly) {
       key = "lobby:waiting-opp";
-      text = "ルームができたよ！あいてにばんごうをおしえてね";
+      voiceKey = "lobby_waiting_opp";
     } else if (myTeam !== null && roomState?.status !== "SELECT") {
       key = "lobby:waiting-team";
-      text = "あいてのじゅんびをまっているよ";
+      voiceKey = "lobby_waiting_team";
     }
     if (key && key !== lastSpokenKeyRef.current) {
       lastSpokenKeyRef.current = key;
-      speak(text);
+      speakKey(voiceKey);
     }
   }, [roomCode, myTeam, roomState, isCpuModeEarly, oppJoinedEarly]);
 
@@ -91,7 +93,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
         if (cancelled) return;
         // 404（ルームがTTLで消えた）／つうしんエラー：ポーリングを停止して案内
         stop();
-        setError(`ルームの つうしんが ちぇどされました。（${err.message}）`);
+        setError(t("lobby.errDisconnected", { detail: err.message }));
       }
     };
 
@@ -126,7 +128,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     if (isWorking) return;
     const code = joinCode.trim();
     if (!/^\d{4}$/.test(code)) {
-      setError("4桁の ルームコードを 入力してね");
+      setError(t("lobby.errInvalidCode"));
       return;
     }
     setIsWorking(true);
@@ -204,11 +206,11 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   if (roomCode === null) {
     return (
       <div className="window">
-        <div className="window-title">つうしんたいせん</div>
+        <div className="window-title">{t("lobby.title")}</div>
         <p className="window-subtitle">
-          2だい で 1つのルーム。
+          {t("lobby.subtitleLine1")}
           <br />
-          4桁の ルームコード が 合言葉だよ！
+          {t("lobby.subtitleLine2")}
         </p>
 
         <div className="lobby-actions">
@@ -218,12 +220,12 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
             onClick={handleCreate}
             disabled={isWorking}
           >
-            ルームを つくる（P1）
+            {t("lobby.createBtn")}
           </button>
         </div>
 
         <div className="lobby-join">
-          <p className="lobby-join-label">ルームに はいる（P2）</p>
+          <p className="lobby-join-label">{t("lobby.joinLabel")}</p>
           <input
             className="lobby-code-input"
             inputMode="numeric"
@@ -233,8 +235,8 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
             onChange={(e) =>
               setJoinCode(e.target.value.replace(/\D/g, "").slice(0, 4))
             }
-            placeholder="4桁"
-            aria-label="ルームコード"
+            placeholder={t("lobby.codePlaceholder")}
+            aria-label={t("lobby.codeAria")}
           />
           <button
             className="btn"
@@ -242,13 +244,13 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
             onClick={handleJoin}
             disabled={isWorking || joinCode.length !== 4}
           >
-            さんか する
+            {t("lobby.joinBtn")}
           </button>
         </div>
 
         <div className="lobby-cpu">
-          <p className="lobby-cpu-label">CPUと たいせん（1人テスト）</p>
-          <div className="lobby-ai-toggle" role="radiogroup" aria-label="AIレベル">
+          <p className="lobby-cpu-label">{t("lobby.cpuLabel")}</p>
+          <div className="lobby-ai-toggle" role="radiogroup" aria-label={t("lobby.aiLevelAria")}>
             <label>
               <input
                 type="radio"
@@ -257,7 +259,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
                 checked={aiLevel === "random"}
                 onChange={() => setAiLevel("random")}
               />
-              ランダム（テスト用）
+              {t("lobby.aiRandom")}
             </label>
             <label>
               <input
@@ -267,7 +269,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
                 checked={aiLevel === "normal"}
                 onChange={() => setAiLevel("normal")}
               />
-              ふつう（AI）
+              {t("lobby.aiNormal")}
             </label>
           </div>
           <button
@@ -276,7 +278,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
             onClick={handleCreateCpu}
             disabled={isWorking}
           >
-            CPUと たいせん
+            {t("lobby.cpuBtn")}
           </button>
         </div>
 
@@ -291,7 +293,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
               onBack();
             }}
           >
-            タイトルへ もどる
+            {t("lobby.backTitleBtn")}
           </button>
         </div>
       </div>
@@ -299,46 +301,53 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   }
 
   const isCpuMode = roomState?.mode === "cpu";
-  const aiLevelLabel = roomState?.aiLevel === "normal" ? "ふつう" : "ランダム";
+  const aiLevelLabel =
+    roomState?.aiLevel === "normal"
+      ? t("lobby.aiLevelNormal")
+      : t("lobby.aiLevelRandom");
   const oppKey = player === "P1" ? "P2" : "P1";
   const opp = roomState?.players?.[oppKey] ?? null;
   const oppJoined = opp ? opp.joined : false;
   const readyLabel = (key) =>
     roomState?.players?.[key]?.hasTeam
-      ? "じゅんびOK"
-      : "えらびちゅう";
+      ? t("lobby.readyOk")
+      : t("lobby.readySelecting");
 
   const waitMessage = isCpuMode ? (
-    <>CPUの たいせん じゅんびが かんりょうしました。はじまる まつ…</>
+    t("lobby.waitCpu")
   ) : player === "P1" && !oppJoined ? (
     <>
-      あいてに ルームコード <b>{roomCode}</b> を おしえてね！
+      {t("lobby.waitTellCodePrefix")}
+      <b>{roomCode}</b>
+      {t("lobby.waitTellCodeSuffix")}
     </>
   ) : (
-    <>あいてが パーティを とうろくするのを まっています…</>
+    t("lobby.waitOppTeam")
   );
 
   return (
     <div className="window">
       <div className="window-title">
-        {player} の つうしんロビー
+        {t("lobby.roomTitle", { player })}
       </div>
 
       <div className="lobby-info-bar">
         <div className="lobby-info-row">
           <span className="lobby-room-code">
-            {isCpuMode ? `ROOM: ${roomCode} [CPU]` : `ルーム: ${roomCode}`}
+            {isCpuMode
+              ? t("lobby.roomCodeCpu", { code: roomCode })
+              : t("lobby.roomCodeNormal", { code: roomCode })}
           </span>
-          <span className="lobby-badge">じぶん: {player}</span>
+          <span className="lobby-badge">{t("lobby.meBadge", { player })}</span>
         </div>
         <div className="lobby-info-row">
           <span>
-            あいて:{" "}
+            {t("lobby.oppLabel")}
             {isCpuMode
-              ? `CPU (${aiLevelLabel}) じゅんびOK`
+              ? t("lobby.oppCpuReady", { level: aiLevelLabel })
               : oppJoined
-                ? "入室ずみ"
-                : "待機中…"}
+                ? t("lobby.oppJoined")
+                : t("lobby.oppWaiting")}
           </span>
           <span>
             <span className="lobby-ready">P1: {readyLabel("P1")}</span>{" "}
@@ -352,9 +361,9 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       {myTeam === null && !error ? (
         <>
           <p className="lobby-note">
-            自分の パーティを まず とうろくしてね
+            {t("lobby.noteRegisterFirst")}
             <br />
-            （あいての 入室を まつ 必要は ないよ）
+            {t("lobby.noteNoWait")}
           </p>
           <div className="lobby-actions">
             <button
@@ -365,7 +374,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
                 setShowEntry(true);
               }}
             >
-              パーティを とうろくする
+              {t("lobby.registerTeamBtn")}
             </button>
           </div>
         </>
@@ -374,12 +383,12 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
           <>
             <div className="lobby-my-team">
               <p className="lobby-my-team-title">
-                じぶんの パーティ（とうろくずみ）
+                {t("lobby.myTeamTitle")}
               </p>
               {myTeam.map((p, i) => (
                 <div key={`${p.id ?? p.name}-${i}`} className="lobby-team-row">
                   <span className="lobby-team-label">
-                    {i < LEAD_COUNT ? "先発" : "控え"}
+                    {i < LEAD_COUNT ? t("entry.slotLead") : t("entry.slotBench")}
                   </span>
                   {p.sprites?.front ? (
                     <img
@@ -406,7 +415,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
             onBack();
           }}
         >
-          タイトルへ もどる
+          {t("lobby.backTitleBtn")}
         </button>
       </div>
     </div>

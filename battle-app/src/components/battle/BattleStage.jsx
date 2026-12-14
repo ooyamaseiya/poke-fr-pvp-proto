@@ -1,4 +1,5 @@
 import { evaluateAttackTarget, hpBarColor } from "../../utils/battleLogic.js";
+import { useI18n } from "../../i18n/i18n.jsx";
 import AttackEffectOverlay from "../AttackEffectOverlay.jsx";
 import SpecialCutInOverlay from "../SpecialCutInOverlay.jsx";
 import TypeBadge from "../TypeBadge.jsx";
@@ -15,6 +16,7 @@ function PokemonCard({
   onSelect,
   orderBadge,
 }) {
+  const { t } = useI18n();
   const isAttacker =
     animState.attackerSide === side && animState.attackerIndex === index;
   const targetList =
@@ -75,7 +77,7 @@ function PokemonCard({
               : "battle-order-badge-second"
           }`}
         >
-          {orderBadge.isFirst ? "1st せんこう" : "2nd こうこう"}
+          {orderBadge.isFirst ? t("battle.orderFirst") : t("battle.orderSecond")}
         </span>
       )}
     </div>
@@ -93,6 +95,7 @@ function HudCard({
   index,
   evaluation,
 }) {
+  const { t } = useI18n();
   const isPlayerSide = side === "player";
   const selectedClass = selected
     ? `hud-card-selected ${isPlayerSide ? "hud-card-selected-p1" : "hud-card-selected-p2"}`
@@ -108,20 +111,20 @@ function HudCard({
   const evalLabel =
     showEval
       ? evaluation.effectiveness > 1
-        ? "こうかばつぐん"
+        ? t("battle.evalGreat")
         : evaluation.effectiveness === 1
-          ? "ふつう"
+          ? t("battle.evalNormal")
           : evaluation.effectiveness > 0
-            ? "いまひとつ"
-            : "こうかなし"
+            ? t("battle.evalWeak")
+            : t("battle.evalNone")
       : "";
 
   const speedLabel = showEval
     ? evaluation.speedTier === "fast"
-      ? "⚡せんこう"
+      ? t("battle.speedFast")
       : evaluation.speedTier === "tie"
-        ? "どうそく"
-        : "こうこう"
+        ? t("battle.speedTie")
+        : t("battle.speedSlow")
     : "";
 
   const handleKeyDown = (e) => {
@@ -171,7 +174,7 @@ function HudCard({
         {!isPlayerSide && pokemon.fatigueTurns > 0 && !pokemon.isFainted && (
           <span
             className="hud-fatigue"
-            title={`疲労中（あと${pokemon.fatigueTurns}ターン）`}
+            title={t("battle.fatigueTitle", { turns: pokemon.fatigueTurns })}
           >
             💦{pokemon.fatigueTurns}
           </span>
@@ -206,7 +209,7 @@ function HudCard({
           {pokemon.fatigueTurns > 0 && !pokemon.isFainted && (
             <span
               className="hud-fatigue"
-              title={`疲労中（あと${pokemon.fatigueTurns}ターン）`}
+              title={t("battle.fatigueTitle", { turns: pokemon.fatigueTurns })}
             >
               💦{pokemon.fatigueTurns}
             </span>

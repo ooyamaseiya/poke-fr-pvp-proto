@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n/i18n.jsx";
 import "./ResultModal.css";
 
 // リザルト画面モーダル：見たみのみ、受け取った勝敗とスコアを金銀風に表示し、
@@ -13,15 +14,14 @@ export default function ResultModal({
   onRematch,
   onReturnTitle,
 }) {
+  const { t } = useI18n();
   if (!isOpen) return null;
 
   const winnerKey = winner || "DRAW";
   const titleText =
-    winnerKey === "P1"
-      ? "P1 の かち！"
-      : winnerKey === "P2"
-        ? "P2 の かち！"
-        : "ひきわけ！";
+    winnerKey === "DRAW"
+      ? t("resultModal.drawTitle")
+      : t("resultModal.winTitle", { player: winnerKey });
 
   return (
     <div className="result-modal">
@@ -37,19 +37,23 @@ export default function ResultModal({
 
         <div className="result-modal-score">
           <div className="result-modal-score-row">
-            <span className="result-modal-score-label">たおした かず</span>
+            <span className="result-modal-score-label">
+              {t("resultModal.koLabel")}
+            </span>
             <span className="result-modal-score-values">
               <span className="result-modal-score-value result-modal-score-value-p1">
-                P1 {p1Ko}たい
+                {t("resultModal.koP1", { count: p1Ko })}
               </span>
               <span className="result-modal-score-vs">vs</span>
               <span className="result-modal-score-value result-modal-score-value-p2">
-                {p2Ko}たい P2
+                {t("resultModal.koP2", { count: p2Ko })}
               </span>
             </span>
           </div>
           <div className="result-modal-score-row">
-            <span className="result-modal-score-label">のこりHP ごうけい</span>
+            <span className="result-modal-score-label">
+              {t("resultModal.hpLabel")}
+            </span>
             <span className="result-modal-score-values">
               <span className="result-modal-score-value result-modal-score-value-p1">
                 P1 {p1RemainingHp}
@@ -69,7 +73,7 @@ export default function ResultModal({
             data-sfx="confirm"
             onClick={() => onRematch?.()}
           >
-            おなじ チームで もういちど
+            {t("resultModal.rematchBtn")}
           </button>
           <button
             type="button"
@@ -77,7 +81,7 @@ export default function ResultModal({
             data-sfx="cancel"
             onClick={() => onReturnTitle?.()}
           >
-            タイトルへ もどる
+            {t("resultModal.returnTitleBtn")}
           </button>
         </div>
       </div>

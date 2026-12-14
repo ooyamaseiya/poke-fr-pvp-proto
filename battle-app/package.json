@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "server": "node server/index.js",
     "export:pokemon": "node scripts/export-pokemon-master.mjs",
+    "generate:voices": "node scripts/generate-voices.mjs",
     "mock:servers": "node e2e/mocks/startMocks.js",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui-host=0.0.0.0 --ui-port=8080",

@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n/i18n.jsx";
 import "./BenchSelectModal.css";
 
 // 控え選択モーダル：見たみのみ、受け取った benchPokemons を金銀風に表示し、
@@ -8,6 +9,7 @@ export default function BenchSelectModal({
   benchPokemons,
   onSelect,
 }) {
+  const { t } = useI18n();
   if (!isOpen) return null;
 
   const bench = Array.isArray(benchPokemons)
@@ -23,10 +25,10 @@ export default function BenchSelectModal({
           }`}
         >
           <h1 className="bench-select-modal-title">
-            {playerLabel} の こうたい
+            {t("benchModal.title", { player: playerLabel })}
           </h1>
           <p className="bench-select-modal-sub">
-            つぎに だす ポケモンを えらんでね！
+            {t("benchModal.sub")}
           </p>
         </header>
 
@@ -39,7 +41,7 @@ export default function BenchSelectModal({
                 className="bench-select-modal-row"
                 data-sfx="select"
                 onClick={() => onSelect?.(index)}
-                aria-label={`${pokemon.name} を選択`}
+                aria-label={t("benchModal.selectAria", { name: pokemon.name })}
               >
                 <img
                   className="bench-select-modal-sprite"
@@ -60,7 +62,7 @@ export default function BenchSelectModal({
                   </span>
                   <span
                     className="bench-select-modal-speed"
-                    aria-label={`すばやさ${pokemon.spd}段階`}
+                    aria-label={t("entry.speedAria", { spd: pokemon.spd })}
                   >
                     {"▲".repeat(pokemon.spd)}
                   </span>
@@ -70,7 +72,7 @@ export default function BenchSelectModal({
           </div>
         ) : (
           <p className="bench-select-modal-empty">
-            ひかえの ポケモンが いません
+            {t("benchModal.empty")}
           </p>
         )}
       </div>
