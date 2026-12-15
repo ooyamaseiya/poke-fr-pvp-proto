@@ -21,7 +21,6 @@ const jaLocale = JSON.parse(
 
 // 動的シークエンスの接続パーツ：固定テキスト（battleTts.js 側も同一パスを参照）
 const PART_TEXTS = {
-  confirm_prompt: "これでよければオッケーをおしてねなのだ！",
   particle_no: "の",
   fainted_suffix: "はたおれたのだ！",
   and_conjunction: "と",

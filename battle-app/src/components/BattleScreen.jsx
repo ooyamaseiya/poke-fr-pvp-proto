@@ -8,6 +8,7 @@ import {
   MAX_TURNS,
   calcTotalRemainingHp,
   calculateDamage,
+  canUseGimmick,
   computeDamageResult,
   countAlive,
   determineTurnOrder,
@@ -531,15 +532,33 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         });
   }
 
+  // 状態キーが変化した瞬間だけ 1 回 speakKey を発火させる。
+  // キーには turn / pendingIndex のプリミティブ値を使う（オブジェクト参照を避ける）。
+  // 技が 1 つしかないポケモン選択時は空キーで、lastSpokenKeyRef を上書きしないことで
+  // キャンセル時の再選択で turn_p1 / turn_p2 が再発火しないよう抑止する。
   useEffect(() => {
     let key = "";
     let voiceKey = "";
     if (turnPhase === PHASE_SELECT_P1) {
-      key = `sel:P1:${turn}`;
-      voiceKey = "turn_p1";
+      if (pendingPokemon) {
+        if (canUseGimmick(pendingPokemon, p1GimmickUses)) {
+          key = `move-choice:P1:${turn}:${pendingIndex}`;
+          voiceKey = "select_move_choice";
+        }
+      } else {
+        key = `sel:P1:${turn}`;
+        voiceKey = "turn_p1";
+      }
     } else if (turnPhase === PHASE_SELECT_P2) {
-      key = `sel:P2:${turn}`;
-      voiceKey = "turn_p2";
+      if (pendingPokemon) {
+        if (canUseGimmick(pendingPokemon, p2GimmickUses)) {
+          key = `move-choice:P2:${turn}:${pendingIndex}`;
+          voiceKey = "select_move_choice";
+        }
+      } else {
+        key = `sel:P2:${turn}`;
+        voiceKey = "turn_p2";
+      }
     } else if (
       turnPhase === PHASE_HANDOVER_TO_P2 ||
       turnPhase === PHASE_HANDOVER_REPLACE_P2
@@ -565,27 +584,15 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       lastSpokenKeyRef.current = key;
       speakKey(voiceKey);
     }
-  }, [turnPhase, battleResult, turn]);
-
-  // ポケモン選択時は confirm_pokemon、技タイプ（通常/ギミック）切替時は
-  // confirm_move を再生する（連打時は interrupt で直前の音声を即座に停止）
-  const lastPendingRef = useRef(null);
-  useEffect(() => {
-    if (!pendingPokemon) {
-      lastPendingRef.current = null;
-      return;
-    }
-    const isNewPokemon = lastPendingRef.current !== pendingPokemon;
-    lastPendingRef.current = pendingPokemon;
-    if (isNewPokemon) {
-      speakDynamic("confirm_pokemon", { name: pendingPokemon.name });
-    } else {
-      speakDynamic("confirm_move", {
-        name: pendingPokemon.name,
-        move: pendingPokemon.moveName || t("battle.defaultMove"),
-      });
-    }
-  }, [pendingPokemon, selectedMoveKind, t]);
+  }, [
+    turnPhase,
+    battleResult,
+    turn,
+    pendingPokemon,
+    pendingIndex,
+    p1GimmickUses,
+    p2GimmickUses,
+  ]);
 
   useEffect(() => {
     if (turnPhase === PHASE_RESULT && battleResult) {

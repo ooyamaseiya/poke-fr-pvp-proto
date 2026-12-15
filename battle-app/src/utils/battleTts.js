@@ -90,7 +90,6 @@ const VOICE_BASE = "/voices/ja";
 
 // 動的シークエンスの接続パーツ（固定パス：scripts/generate-voices.mjs が生成）
 const PART_VOICES = {
-  confirm_prompt: `${VOICE_BASE}/parts/confirm_prompt.wav`,
   particle_no: `${VOICE_BASE}/parts/particle_no.wav`,
   fainted_suffix: `${VOICE_BASE}/parts/fainted_suffix.wav`,
   and_conjunction: `${VOICE_BASE}/parts/and_conjunction.wav`,
@@ -130,19 +129,7 @@ export async function speakDynamic(dynamicKey, params, options = {}) {
   const pokemonWav = toSrc(manifest.pokemon?.[String(params?.name ?? "")]);
   const moveWav = toSrc(manifest.moves?.[String(params?.move ?? "")]);
   let tracks = null;
-  if (dynamicKey === "confirm_pokemon") {
-    tracks = pokemonWav ? [pokemonWav, PART_VOICES.confirm_prompt] : null;
-  } else if (dynamicKey === "confirm_move") {
-    tracks =
-      pokemonWav && moveWav
-        ? [
-            pokemonWav,
-            PART_VOICES.particle_no,
-            moveWav,
-            PART_VOICES.confirm_prompt,
-          ]
-        : null;
-  } else if (dynamicKey === "attack_announce") {
+  if (dynamicKey === "attack_announce") {
     tracks =
       pokemonWav && moveWav
         ? [pokemonWav, PART_VOICES.particle_no, moveWav]

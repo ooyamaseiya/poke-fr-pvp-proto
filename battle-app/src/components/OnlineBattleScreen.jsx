@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useBattleAudio } from "../hooks/useBattleAudio.js";
 import { playAttackSequence } from "../utils/battleAnimation.js";
 import { playBgm, stopBgm } from "../utils/battleBgm.js";
-import { INITIAL_ANIM_STATE } from "../utils/battleLogic.js";
+import { INITIAL_ANIM_STATE, canUseGimmick } from "../utils/battleLogic.js";
 import { speakKey, speakDynamic, stopSpeaking } from "../utils/battleTts.js";
 import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import { useI18n } from "../i18n/i18n.jsx";
@@ -389,33 +389,27 @@ export default function OnlineBattleScreen({
     status === "SELECT" && !hasSelected && !isAnimating && !isSubmitting;
 
   const battleResultData = roomState?.battleResult;
-  // ポケモン選択時は confirm_pokemon、技タイプ（通常/ギミック）切替時は
-  // confirm_move を再生する（連打時は interrupt で直前の音声を即座に停止）
-  const lastPendingRef = useRef(null);
-  useEffect(() => {
-    if (!pendingPokemon) {
-      lastPendingRef.current = null;
-      return;
-    }
-    const isNewPokemon = lastPendingRef.current !== pendingPokemon;
-    lastPendingRef.current = pendingPokemon;
-    if (isNewPokemon) {
-      speakDynamic("confirm_pokemon", { name: pendingPokemon.name });
-    } else {
-      speakDynamic("confirm_move", {
-        name: pendingPokemon.name,
-        move: pendingPokemon.moveName || t("battle.defaultMove"),
-      });
-    }
-  }, [pendingPokemon, selectedMoveKind, t]);
-
+  // 状態キーが変化した瞬間だけ 1 回 speakKey を発火させる。
+  // キーには turn / pendingIndex のプリミティブ値を使う（displayMyField の
+  // 配列参照更新でポーリング時に再発火しないよう依存から除外）。
+  // 技が 1 つしかないポケモン選択時は空キーで、lastSpokenKeyRef を上書きしないことで
+  // キャンセル時の再選択で turn_my が再発火しないよう抑止する。
   useEffect(() => {
     let key = "";
     let voiceKey = "";
     if (!isAnimating) {
       if (status === "SELECT" && !hasSelected) {
-        key = `select:my:${turn}`;
-        voiceKey = "turn_my";
+        if (pendingIndex !== null) {
+          const targetPoke = displayMyField[pendingIndex];
+          const remUses = mySide?.gimmickUses ?? 2;
+          if (targetPoke && canUseGimmick(targetPoke, remUses)) {
+            key = `move-choice:my:${turn}:${pendingIndex}`;
+            voiceKey = "select_move_choice";
+          }
+        } else {
+          key = `select:my:${turn}`;
+          voiceKey = "turn_my";
+        }
       } else if (status === "SELECT" && hasSelected) {
         key = `select:opp-wait:${turn}`;
         voiceKey = "wait_opp";
@@ -441,7 +435,6 @@ export default function OnlineBattleScreen({
     }
   }, [
     pendingIndex,
-    displayMyField,
     isAnimating,
     status,
     hasSelected,
