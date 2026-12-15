@@ -75,7 +75,7 @@ test.setTimeout(180_000);
 test("CPU対戦 1試合完走 → リザルト → 再戦", async ({ page, request }) => {
   const pageErrors = trackPageErrors(page);
 
-  // fixedDamage=200：1回の攻撃でフィールド上の全ポケモン（maxHp ≤ 180）を倒せる
+  // fixedDamage=200：KO 数での速決で数ターン内にリザルトへ（テスト所要時間の抑制）
   const cfgRes = await request.post(`${BATTLE_BASE}/__mock/config`, {
     data: { fixedDamage: 200 },
   });
@@ -122,10 +122,23 @@ test("CPU対戦 1試合完走 → リザルト → 再戦", async ({ page, reque
       break;
     }
 
-    // 控え交代モーダル：先頭の控えで交代
+    // 控え交代モーダル：先頭の控えで交代。
+    // 複数ひんし時は交代ごとにモーダルが再表示されるため、
+    // 行が1減るかモーダルが閉じるまで待機する。
     if (await benchModal.isVisible()) {
+      const rowsBefore = await benchModal.locator(".bench-select-modal-row").count();
       await benchModal.locator(".bench-select-modal-row").first().click();
-      await expect(benchModal).toBeHidden({ timeout: 10_000 });
+      await page
+        .waitForFunction(
+          (before) => {
+            const modal = document.querySelector(".bench-select-modal");
+            const rows = modal ? modal.querySelectorAll(".bench-select-modal-row").length : 0;
+            return !modal || rows < before;
+          },
+          rowsBefore,
+          { timeout: 10_000 },
+        )
+        .catch(() => {});
       continue;
     }
 

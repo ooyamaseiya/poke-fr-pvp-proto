@@ -86,8 +86,8 @@ test("Battle /api/moves（技マスタ：配列かつ必須プロパティ）", 
     expect(typeof m.sfxAttackId).toBe("string");
     expect(typeof m.sfxHitId).toBe("string");
   }
-  // レイヤー演出の検証に使う必須技（MOCK_POKEMONS の moveName 由来）
-  expect(data.some((m) => m.name === "だんがいのつるぎ")).toBe(true);
+  // レイヤー演出の検証に使う必須技（POKEMON_MASTER の moveName 由来）
+  expect(data.some((m) => m.name === "れいとうビーム")).toBe(true);
   expect(data.some((m) => m.name === "ふぶき")).toBe(true);
 });
 

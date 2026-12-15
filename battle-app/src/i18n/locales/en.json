@@ -194,10 +194,5 @@
     "win_my": "You win! Nice!",
     "lose_my": "Sorry, the opponent wins!",
     "draw": "It's a draw!"
-  },
-  "voiceDynamic": {
-    "attack_announce": "{name} uses {move}!",
-    "fainted": "{names} fainted!",
-    "confirm_move": "{name} is going with {move}! If that's OK, press OK!"
   }
 }

@@ -7,6 +7,7 @@ import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
 import { useI18n } from "./i18n/i18n.jsx";
 import { playBgm, stopBgm } from "./utils/battleBgm.js";
 import { playUiSfx } from "./utils/battleSfx.js";
+import { preloadVoiceManifest } from "./utils/battleTts.js";
 
 function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
   const { lang, setLang, t } = useI18n();
@@ -74,6 +75,11 @@ export default function App() {
   const startOnline = useCallback(() => {
     setOnlineReady(null);
     setPhase("ONLINE_LOBBY");
+  }, []);
+
+  // 音声マニフェスト（manifest.json）を起動時に一度プリロードする
+  useEffect(() => {
+    preloadVoiceManifest();
   }, []);
 
   const confirmP1 = useCallback((team) => {

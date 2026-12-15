@@ -103,7 +103,7 @@ test("オフライン：P1エントリー → 手渡し → P2エントリー �
     "P1の ターン！",
   );
 
-  // 先頭カード（グラードン）は選択可能
+  // 先頭カード（ラプラス）は選択可能
   expect(await page.locator(".battle-card-selectable").count()).toBe(3);
   expect(pageErrors).toEqual([]);
 });
@@ -118,14 +118,15 @@ test("オフライン：P1選択 → 手渡し → P2選択 → TURN 2/6・疲�
   const pageErrors = trackPageErrors(page);
   await gotoOfflineBattle(page);
 
-  // ---- P1 の仮選択（味方側先頭：グラードン atk110 / spd3）----
-  await page.locator(".battle-card-selectable").first().click();
+  // ---- P1 の仮選択（味方側2体目：ユキノオー atk109 / spd2）----
+  // spd 比較の前提：P1 は spd2 を選び、後段で P2（spd3）が先攻になる構成にする
+  await page.locator(".battle-card-selectable").nth(1).click();
   const confirmBox = page.locator(".battle-confirm-box");
   await expect(confirmBox).toBeVisible();
-  await expect(page.locator(".battle-confirm-name")).toContainText("グラードン");
-  await expect(page.locator(".battle-confirm-move")).toContainText("だんがいのつるぎ");
-  await expect(confirmBox).toContainText("こうげき: 110");
-  await expect(confirmBox).toContainText("すばやさ: 3");
+  await expect(page.locator(".battle-confirm-name")).toContainText("ユキノオー");
+  await expect(page.locator(".battle-confirm-move")).toContainText("ふぶき");
+  await expect(confirmBox).toContainText("こうげき: 109");
+  await expect(confirmBox).toContainText("すばやさ: 2");
 
   // ---- 確認 → バトル内手渡し画面 ----
   // 注意：BattleScreen 側の手渡しタイトルは1行テキストのため
@@ -146,16 +147,16 @@ test("オフライン：P1選択 → 手渡し → P2選択 → TURN 2/6・疲�
     "P2の ターン！",
   );
 
-  // ---- P2 の仮選択（相手側2体目：ディアルガ spd5）----
+  // ---- P2 の仮選択（相手側先頭：ラプラス atk112 / spd3）----
   const selectable = page.locator(".battle-card-selectable");
   expect(await selectable.count()).toBe(3); // 相手側の3体のみ選択可能
-  await selectable.nth(1).click();
-  await expect(page.locator(".battle-confirm-name")).toContainText("ディアルガ");
-  await expect(page.locator(".battle-confirm-move")).toContainText("ダイアウール");
-  await expect(confirmBox).toContainText("すばやさ: 5");
+  await selectable.first().click();
+  await expect(page.locator(".battle-confirm-name")).toContainText("ラプラス");
+  await expect(page.locator(".battle-confirm-move")).toContainText("れいとうビーム");
+  await expect(confirmBox).toContainText("すばやさ: 3");
   await page.locator(".battle-confirm-ok").click();
 
-  // ---- すばやさ先攻判定（P1▲3 vs P2▲5 → P2 先攻）→ 演出完走 ----
+  // ---- すばやさ先攻判定（P1▲2 vs P2▲3 → P2 先攻）→ 演出完走 ----
   await expect(page.locator(".battle-message p")).toContainText(
     "せんこうは P2",
   );
@@ -163,13 +164,13 @@ test("オフライン：P1選択 → 手渡し → P2選択 → TURN 2/6・疲�
     timeout: 30_000,
   });
 
-  // ---- 疲労：攻撃した2体（味方グラードン / 敵ディアルガ）のHUDに 💦2 ----
+  // ---- 疲労：攻撃した2体（味方ユキノオー / 敵ラプラス）のHUDに 💦2 ----
   expect(await page.locator(".hud-fatigue").count()).toBe(2);
   await expect(page.locator(".hud-fatigue").first()).toHaveText("💦2");
 
   // ---- 疲労中のカードは選択不可 ----
   // SELECT_P1 フェーズでは味方側のみ選択可能（P2側は P2 のターンで有効）：
-  // 疲労中のグラードンを除く2体
+  // 疲労中のユキノオーを除外した2体
   expect(await page.locator(".battle-card-selectable").count()).toBe(2);
   expect(await page.locator(".hud-card-selectable").count()).toBe(2);
   expect(pageErrors).toEqual([]);
@@ -203,10 +204,10 @@ test("オフライン：HPリセット → TURN 1/6・疲労消滅・HP全回復
   // 疲労マーク消滅
   expect(await page.locator(".hud-fatigue").count()).toBe(0);
 
-  // HP 全回復（先頭カード：180/180）
+  // HP 全回復（先頭カード：ラプラス 236/236）
   await expect(
     page.locator(".battle-player-hud-area .hud-player .hud-card").first().locator(".battle-hp"),
-  ).toHaveText("180/180");
+  ).toHaveText("236/236");
 
   // 全カードが再び選択可能（P1 のターン）
   expect(await page.locator(".battle-card-selectable").count()).toBe(3);

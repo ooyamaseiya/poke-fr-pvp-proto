@@ -3,7 +3,7 @@ import { useBattleAudio } from "../hooks/useBattleAudio.js";
 import { playAttackSequence } from "../utils/battleAnimation.js";
 import { playBgm, stopBgm } from "../utils/battleBgm.js";
 import { INITIAL_ANIM_STATE } from "../utils/battleLogic.js";
-import { speakKey, speakDynamic, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, speakDynamic, stopSpeaking } from "../utils/battleTts.js";
 import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import { useI18n } from "../i18n/i18n.jsx";
 import {
@@ -180,7 +180,7 @@ export default function OnlineBattleScreen({
           t("battle.faintedMsg", { name: turnResult.skippedSecond.pokemonName }),
         );
         speakDynamic("fainted", {
-          names: turnResult.skippedSecond.pokemonName,
+          names: [turnResult.skippedSecond.pokemonName],
         });
         if (!(await waitStep(1000, seqId))) return;
       }
@@ -389,15 +389,24 @@ export default function OnlineBattleScreen({
     status === "SELECT" && !hasSelected && !isAnimating && !isSubmitting;
 
   const battleResultData = roomState?.battleResult;
-  // 技選択状態の変化（ポケモン切替・通常/ギミック切替）のたびに
-  // 選択中の技名を含む確認音声を流す
+  // ポケモン選択時は confirm_pokemon、技タイプ（通常/ギミック）切替時は
+  // confirm_move を再生する（連打時は interrupt で直前の音声を即座に停止）
+  const lastPendingRef = useRef(null);
   useEffect(() => {
-    if (!pendingPokemon) return;
-    unlockTts();
-    speakDynamic("confirm_move", {
-      name: pendingPokemon.name,
-      move: pendingPokemon.moveName || t("battle.defaultMove"),
-    });
+    if (!pendingPokemon) {
+      lastPendingRef.current = null;
+      return;
+    }
+    const isNewPokemon = lastPendingRef.current !== pendingPokemon;
+    lastPendingRef.current = pendingPokemon;
+    if (isNewPokemon) {
+      speakDynamic("confirm_pokemon", { name: pendingPokemon.name });
+    } else {
+      speakDynamic("confirm_move", {
+        name: pendingPokemon.name,
+        move: pendingPokemon.moveName || t("battle.defaultMove"),
+      });
+    }
   }, [pendingPokemon, selectedMoveKind, t]);
 
   useEffect(() => {

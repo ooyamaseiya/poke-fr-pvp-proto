@@ -194,10 +194,5 @@
     "win_my": "きみのかち！やったねなのだ！",
     "lose_my": "ざんねん、あいてのかち！なのだ！",
     "draw": "ひきわけなのだ！"
-  },
-  "voiceDynamic": {
-    "attack_announce": "{name}の{move}！",
-    "fainted": "{names}はたおれた！",
-    "confirm_move": "{name}の{move}！これでよければオッケーをおしてね！"
   }
 }

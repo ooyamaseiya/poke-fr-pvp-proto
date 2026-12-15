@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
+import { POKEMON_MASTER } from "../src/data/pokemonMaster.js";
 import { startAllMocks } from "./mocks/startMocks.js";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -29,14 +30,7 @@ try {
   const j = (r) => r.json();
   const create = await j(await fetch(`${BATTLE_BASE}/api/rooms`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "cpu" }) }));
   const code = create.roomCode;
-  const team = [
-    { id: "0383", name: "グラードン", maxHp: 180, atk: 110, def: 95, spd: 3, moveName: "A" },
-    { id: "0483", name: "ディアルガ", maxHp: 180, atk: 110, def: 100, spd: 5, moveName: "B" },
-    { id: "T001", name: "TP1", maxHp: 120, atk: 90, def: 70, spd: 2, moveName: "C" },
-    { id: "T002", name: "TP2", maxHp: 100, atk: 120, def: 55, spd: 4, moveName: "D" },
-    { id: "T003", name: "TP3", maxHp: 150, atk: 70, def: 100, spd: 1, moveName: "E" },
-    { id: "T004", name: "TP4", maxHp: 80, atk: 130, def: 40, spd: 5, moveName: "F" },
-  ];
+  const team = POKEMON_MASTER.slice(0, 6).map((p) => ({ ...p }));
   const teamRes = await j(await fetch(`${BATTLE_BASE}/api/rooms/${code}/team`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ player: "P1", team }) }));
   console.log("AFTER_TEAM:", JSON.stringify({ status: teamRes.state.status, turn: teamRes.state.turn, p1: teamRes.state.players.P1, p2: teamRes.state.players.P2 }));
 

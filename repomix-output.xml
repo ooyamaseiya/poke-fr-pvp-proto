@@ -62,6 +62,9 @@ battle-app/
   public/
     bgm/
       .gitkeep
+    voices/
+      ja/
+        manifest.json
     favicon.svg
   scripts/
     export-pokemon-master.mjs
@@ -142,11 +145,6 @@ ocr_server/
   app.py
   requirements.txt
   test_extract.py
-raw_screenshots/
-  0383_グラードン_back.PNG
-  0383_グラードン_front.PNG
-  0483_ディアルガ_back.PNG
-  0483_ディアルガ_front.PNG
 .dockerignore
 .env.compose.example
 .gitignore
@@ -307,6 +305,39 @@ fi
 
 echo "[gitleaks] ステージングされた変更のシークレット混入チェックを実行中..."
 gitleaks git --pre-commit --staged --redact --verbose
+</file>
+
+<file path="battle-app/public/voices/ja/manifest.json">
+{
+  "pokemon": {
+    "ラプラス": "pokemon/pick_1796450876374.wav",
+    "ユキノオー": "pokemon/pick_1796454836276.wav",
+    "サーナイト": "pokemon/pick_1797304475494.wav",
+    "ザシアン": "pokemon/pick_1797304738052.wav",
+    "ザマゼンタ": "pokemon/pick_1797304975245.wav",
+    "ギラティナ": "pokemon/pick_1797305130364.wav",
+    "レジギガス": "pokemon/pick_1797305347131.wav",
+    "カイリュー": "pokemon/pick_1797305494194.wav",
+    "バンギラス": "pokemon/pick_1797305637268.wav",
+    "エンブオー": "pokemon/pick_1797305771479.wav",
+    "トドゼルガ": "pokemon/pick_1797306228697.wav"
+  },
+  "moves": {
+    "アームハンマー": "move/m_0dcfeae5.wav",
+    "インファイト": "move/m_8506356a.wav",
+    "きょじゅうざん": "move/m_617dc3f1.wav",
+    "きょじゅうだん": "move/m_617dc107.wav",
+    "シャドーダイブ": "move/m_bea7c256.wav",
+    "ストーンエッジ": "move/m_c72eab88.wav",
+    "テラバースト": "move/m_fdfacd97.wav",
+    "ドラゴンダイブ": "move/m_22929bb0.wav",
+    "のりものボケモン": "move/m_b3de7731.wav",
+    "ふぶき": "move/m_0ab5342b.wav",
+    "マジカルシャイン": "move/m_d8a795e0.wav",
+    "レイジングジオフリーズ": "move/m_2ff13b7d.wav",
+    "れいとうビーム": "move/m_0b33a8cc.wav"
+  }
+}
 </file>
 
 <file path="dockerfiles/m5.Dockerfile">
@@ -801,9 +832,10 @@ console.log(`エクスポート完了: ${entries.length} 件 → ${outPath}`);
 </file>
 
 <file path="battle-app/scripts/generate-voices.mjs">
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { POKEMON_MASTER } from "../src/data/pokemonMaster.js";
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const jaLocale = JSON.parse(
   readFileSync(
@@ -811,12 +843,26 @@ const jaLocale = JSON.parse(
     "utf8",
   ),
 );
+const PART_TEXTS = {
+  confirm_prompt: "これでよければオッケーをおしてねなのだ！",
+  particle_no: "の",
+  fainted_suffix: "はたおれたのだ！",
+  and_conjunction: "と",
+};
 function parseArgs(argv) {
-  const args = { url: "http://voicevox-engine:50021", speaker: 3, speed: 1.1 };
+  const args = {
+    url: "http://voicevox-engine:50021",
+    speaker: 3,
+    speed: 1.1,
+    force: false,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--url" && argv[i + 1]) args.url = argv[++i];
-    else if (argv[i] === "--speaker" && argv[i + 1]) args.speaker = Number(argv[++i]);
-    else if (argv[i] === "--speed" && argv[i + 1]) args.speed = Number(argv[++i]);
+    else if (argv[i] === "--speaker" && argv[i + 1])
+      args.speaker = Number(argv[++i]);
+    else if (argv[i] === "--speed" && argv[i + 1])
+      args.speed = Number(argv[++i]);
+    else if (argv[i] === "--force") args.force = true;
   }
   return args;
 }
@@ -840,272 +886,132 @@ async function synthesize(baseUrl, speaker, speed, text) {
   }
   return Buffer.from(await synRes.arrayBuffer());
 }
-const { url, speaker, speed } = parseArgs(process.argv.slice(2));
-const outDir = path.join(BASE_DIR, "..", "public", "voices", "ja");
-mkdirSync(outDir, { recursive: true });
-const entries = Object.entries(jaLocale.voice);
-console.log(`Generating ${entries.length} voices from ${url} (speaker=${speaker}, speed=${speed})`);
-let failed = 0;
-for (const [key, text] of entries) {
+async function loadDbPokemons() {
+  const dbFile = path.join(BASE_DIR, "..", "server", "db", "pokemon.sqlite");
+  if (!existsSync(dbFile)) return [];
   try {
-    const wav = await synthesize(url, speaker, speed, text);
-    writeFileSync(path.join(outDir, `${key}.wav`), wav);
-    console.log(`  ok: ${key}.wav (${wav.length} bytes)`);
+    const { default: Database } = await import("better-sqlite3");
+    const db = new Database(dbFile, { readonly: true });
+    const rows = db
+      .prepare("SELECT id, name, move_name, special_move_name FROM pokemons")
+      .all();
+    db.close();
+    return rows;
   } catch (err) {
-    failed += 1;
-    console.error(`  fail: ${key}: ${err.message}`);
+    console.warn(`SQLite 読み込み失敗、DB レコードをスキップ: ${err.message}`);
+    return [];
   }
 }
-if (failed > 0) {
-  console.error(`${failed}/${entries.length} voices failed`);
-  process.exit(1);
-}
-console.log("Done.");
-</file>
-
-<file path="battle-app/src/components/battle/GimmickTimingModal.css">
-.gimmick-timing-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(8, 10, 24, 0.78);
-}
-.gimmick-timing-window {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  padding: 20px 28px;
-  border-radius: 18px;
-  background: linear-gradient(180deg, #1b2140, #10142c);
-  border: 2px solid rgba(255, 215, 0, 0.55);
-  box-shadow: 0 0 26px rgba(255, 215, 0, 0.28);
-  animation: gtm-pop 260ms cubic-bezier(0.2, 0.9, 0.2, 1);
-}
-@keyframes gtm-pop {
-  0% {
-    transform: scale(0.86);
-    opacity: 0;
+async function main() {
+  const { url, speaker, speed, force } = parseArgs(process.argv.slice(2));
+  const outDir = path.join(BASE_DIR, "..", "public", "voices", "ja");
+  mkdirSync(outDir, { recursive: true });
+  mkdirSync(path.join(outDir, "parts"), { recursive: true });
+  mkdirSync(path.join(outDir, "pokemon"), { recursive: true });
+  mkdirSync(path.join(outDir, "move"), { recursive: true });
+  const dbPokemons = await loadDbPokemons();
+  const pokemonMap = new Map();
+  for (const p of POKEMON_MASTER) {
+    if (p.id) {
+      pokemonMap.set(String(p.id), {
+        id: String(p.id),
+        name: p.name,
+        moveName: p.moveName,
+        specialMoveName: "",
+      });
+    }
   }
-  100% {
-    transform: scale(1);
-    opacity: 1;
+  for (const p of dbPokemons) {
+    if (!p.id || !p.name) continue;
+    const key = String(p.id);
+    const existing = pokemonMap.get(key);
+    if (existing) {
+      // POKEMON_MASTER 生成物にはギミック技名が欠落するため、
+      // 技ボイスの網羅性のために DB 側フィールドで補完する
+      existing.specialMoveName =
+        existing.specialMoveName || p.special_move_name || "";
+    } else {
+      pokemonMap.set(key, {
+        id: key,
+        name: p.name,
+        moveName: p.move_name || "",
+        specialMoveName: p.special_move_name || "",
+      });
+    }
   }
-}
-.gimmick-timing-title {
-  font-size: 18px;
-  font-weight: bold;
-  letter-spacing: 2px;
-  color: #ffd700;
-  text-shadow: 0 0 8px rgba(255, 215, 0, 0.6);
-}
-.gimmick-timing-hint {
-  margin: 0;
-  font-size: 13px;
-  color: #cfd6ff;
-}
-.gimmick-timing-rings {
-  position: relative;
-  width: 240px;
-  height: 240px;
-}
-.gimmick-timing-target {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 96px;
-  height: 96px;
-  margin: -48px 0 0 -48px;
-  border-radius: 50%;
-  border: 4px solid #ffd700;
-  box-shadow:
-    0 0 14px rgba(255, 215, 0, 0.8),
-    inset 0 0 10px rgba(255, 215, 0, 0.5);
-}
-.gimmick-timing-shrink {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 4px solid rgba(125, 227, 240, 0.95);
-  box-shadow:
-    0 0 12px rgba(125, 227, 240, 0.7),
-    inset 0 0 8px rgba(125, 227, 240, 0.45);
-}
-.gimmick-timing-btn {
-  min-width: 200px;
-  padding: 14px 26px;
-  font-size: 20px;
-  font-weight: bold;
-  letter-spacing: 2px;
-  color: #111;
-  background: linear-gradient(180deg, #ffe93b, #ffd700);
-  border: 3px solid #111;
-  border-radius: 14px;
-  cursor: pointer;
-}
-.gimmick-timing-btn:active {
-  transform: translateY(2px);
-}
-.gimmick-timing-badge {
-  min-width: 200px;
-  min-height: 62px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 10px 18px;
-  border-radius: 14px;
-  border: 3px solid #ffd700;
-  background: rgba(17, 17, 17, 0.85);
-  animation: gtm-badge 550ms cubic-bezier(0.2, 0.9, 0.2, 1);
-}
-@keyframes gtm-badge {
-  0% {
-    transform: scale(0.4);
-    opacity: 0;
+  const pokemons = [...pokemonMap.values()];
+  // 技名：通常技（moveName）とギミック技（specialMoveName）を重複排除し、
+  // 名ハッシュ（djb2）で決定的なファイル名を付ける。技集合が変化しても
+  // 既存ファイル名が崩れない（m_XXX の位置番号は並べ替えで全ファイルが
+  // ずれるため採用しない）
+  const moveNames = [...new Set(
+    pokemons.flatMap((p) => [p.moveName, p.specialMoveName]),
+  )]
+    .filter((n) => typeof n === "string" && n.trim() !== "")
+    .sort((a, b) => a.localeCompare(b, "ja"));
+  const moveFiles = {};
+  for (const name of moveNames) {
+    let hash = 5381;
+    for (let i = 0; i < name.length; i += 1) {
+      hash = (hash * 33) ^ name.charCodeAt(i);
+    }
+    hash >>>= 0;
+    moveFiles[name] = `move/m_${hash.toString(16).padStart(8, "0")}.wav`;
   }
-  60% {
-    transform: scale(1.12);
-    opacity: 1;
+  const manifest = { pokemon: {}, moves: {} };
+  for (const p of pokemons) {
+    if (!manifest.pokemon[p.name]) {
+      manifest.pokemon[p.name] = `pokemon/${p.id}.wav`;
+    }
   }
-  100% {
-    transform: scale(1);
+  for (const [name, file] of Object.entries(moveFiles)) {
+    manifest.moves[name] = file;
   }
-}
-.gimmick-timing-badge-text {
-  font-size: 20px;
-  font-weight: bold;
-  letter-spacing: 2px;
-  color: #ffd700;
-  text-shadow: 0 0 10px rgba(255, 215, 0, 0.7);
-}
-@media (prefers-reduced-motion: reduce) {
-  .gimmick-timing-window,
-  .gimmick-timing-badge {
-    animation: none;
+  const jobs = [];
+  for (const [key, text] of Object.entries(jaLocale.voice)) {
+    jobs.push({ file: `${key}.wav`, text });
   }
-}
-</file>
-
-<file path="battle-app/src/components/battle/GimmickTimingModal.jsx">
-import { useEffect, useRef, useState } from "react";
-import { evaluateGimmickTiming } from "../../utils/battleLogic.js";
-import { playUiSfx, playCutInSfx } from "../../utils/battleSfx.js";
-import { useI18n } from "../../i18n/i18n.jsx";
-import "./GimmickTimingModal.css";
-const SHRINK_TOTAL_MS = 1800;
-const RESULT_SHOW_MS = 550;
-const TARGET_PROGRESS = 0.75;
-function shrinkScaleAt(progress) {
-  if (progress <= TARGET_PROGRESS) {
-    return 1 - (progress / TARGET_PROGRESS) * 0.6;
+  for (const [partKey, text] of Object.entries(PART_TEXTS)) {
+    jobs.push({ file: `parts/${partKey}.wav`, text });
   }
-  const tail = (progress - TARGET_PROGRESS) / (1 - TARGET_PROGRESS);
-  return 0.4 * (1 - tail);
-}
-export default function GimmickTimingModal({ isOpen, onComplete }) {
-  const { t } = useI18n();
-  const [phase, setPhase] = useState("playing");
-  const [result, setResult] = useState(null);
-  const [progress, setProgress] = useState(0);
-  const judgedRef = useRef(false);
-  const rafRef = useRef(0);
-  const resultTimerRef = useRef(0);
-  const startRef = useRef(0);
-  const onCompleteRef = useRef(onComplete);
-  onCompleteRef.current = onComplete;
-  const reducedMotion =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const judge = () => {
-    if (judgedRef.current) return;
-    judgedRef.current = true;
-    cancelAnimationFrame(rafRef.current);
-    const p = Math.min(1, Math.max(0, (performance.now() - startRef.current) / SHRINK_TOTAL_MS));
-    const r = evaluateGimmickTiming(p);
-    setResult(r);
-    setProgress(p);
-    setPhase("result");
-    if (r.rank === "PERFECT") playCutInSfx();
-    else if (r.rank === "GOOD") playUiSfx("confirm");
-    else playUiSfx("cancel");
-    resultTimerRef.current = window.setTimeout(() => {
-      onCompleteRef.current?.(r);
-    }, RESULT_SHOW_MS);
-  };
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    judgedRef.current = false;
-    setResult(null);
-    setPhase("playing");
-    setProgress(0);
-    startRef.current = performance.now();
-    const tick = (now) => {
-      const elapsed = now - startRef.current;
-      const p = Math.min(1, elapsed / SHRINK_TOTAL_MS);
-      setProgress(p);
-      if (p >= 1) {
-        judge();
-        return;
-      }
-      rafRef.current = window.requestAnimationFrame(tick);
-    };
-    rafRef.current = window.requestAnimationFrame(tick);
-    const onKeyDown = (e) => {
-      if (e.key === " " || e.key === "Enter" || e.code === "Space") {
-        e.preventDefault();
-        judge();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      cancelAnimationFrame(rafRef.current);
-      window.clearTimeout(resultTimerRef.current);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isOpen]);
-  if (!isOpen) return null;
-  const ringScale = reducedMotion ? 1 : shrinkScaleAt(progress);
-  const badgeText =
-    result?.rank === "PERFECT"
-      ? t("gimmickTiming.badgePerfect")
-      : result?.rank === "GOOD"
-        ? t("gimmickTiming.badgeGood")
-        : t("gimmickTiming.badgeMiss");
-  return (
-    <div className="gimmick-timing-modal" role="dialog" aria-label={t("gimmickTiming.title")}>
-      <div className="gimmick-timing-window">
-        <div className="gimmick-timing-title">{t("gimmickTiming.title")}</div>
-        <p className="gimmick-timing-hint">{t("gimmickTiming.hint")}</p>
-        <div className="gimmick-timing-rings" aria-hidden="true">
-          <div className="gimmick-timing-target" />
-          {!reducedMotion && (
-            <div
-              className="gimmick-timing-shrink"
-              style={{ transform: `scale(${ringScale})` }}
-            />
-          )}
-        </div>
-        {phase === "result" ? (
-          <div className="gimmick-timing-badge">
-            <span className="gimmick-timing-badge-text">{badgeText}</span>
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="gimmick-timing-btn"
-            data-sfx="select"
-            onClick={judge}
-          >
-            {t("gimmickTiming.tapBtn")}
-          </button>
-        )}
-      </div>
-    </div>
+  for (const p of pokemons) {
+    jobs.push({ file: `pokemon/${p.id}.wav`, text: `${p.name}！` });
+  }
+  for (const [name, file] of Object.entries(moveFiles)) {
+    jobs.push({ file, text: `${name}！` });
+  }
+  console.log(
+    `Generating ${jobs.length} voices from ${url} (speaker=${speaker}, speed=${speed})`,
   );
+  let skipped = 0;
+  let failed = 0;
+  for (const job of jobs) {
+    const outPath = path.join(outDir, job.file);
+    if (!force && existsSync(outPath)) {
+      skipped += 1;
+      continue;
+    }
+    try {
+      const wav = await synthesize(url, speaker, speed, job.text);
+      writeFileSync(outPath, wav);
+      console.log(`  ok: ${job.file} (${wav.length} bytes) <- ${job.text}`);
+    } catch (err) {
+      failed += 1;
+      console.error(`  fail: ${job.file}: ${err.message}`);
+    }
+  }
+  writeFileSync(
+    path.join(outDir, "manifest.json"),
+    JSON.stringify(manifest, null, 2) + "\n",
+  );
+  console.log(
+    `Done. generated=${jobs.length - skipped - failed}, skipped=${skipped}, failed=${failed}`,
+  );
+  if (failed > 0) {
+    process.exit(1);
+  }
 }
+main();
 </file>
 
 <file path="battle-app/src/data/fxCatalog.js">
@@ -2028,42 +1934,244 @@ if __name__ == "__main__":
     main()
 </file>
 
-<file path="repomix-instruction.md">
-# 動作モード：リポジトリ更新用 XML 出力エンジン
+<file path="battle-app/src/components/battle/GimmickTimingModal.css">
+.gimmick-timing-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 24, 0.78);
+}
+.gimmick-timing-window {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 28px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1b2140, #10142c);
+  border: 2px solid rgba(255, 215, 0, 0.55);
+  box-shadow: 0 0 26px rgba(255, 215, 0, 0.28);
+  animation: gtm-pop 260ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@keyframes gtm-pop {
+  0% {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.gimmick-timing-title {
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #ffd700;
+  text-shadow: 0 0 8px rgba(255, 215, 0, 0.6);
+}
+.gimmick-timing-hint {
+  margin: 0;
+  font-size: 13px;
+  color: #cfd6ff;
+}
+.gimmick-timing-rings {
+  position: relative;
+  width: 240px;
+  height: 240px;
+}
+.gimmick-timing-target {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  border-radius: 50%;
+  border: 4px solid #ffd700;
+  box-shadow:
+    0 0 14px rgba(255, 215, 0, 0.8),
+    inset 0 0 10px rgba(255, 215, 0, 0.5);
+}
+.gimmick-timing-shrink {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 4px solid rgba(125, 227, 240, 0.95);
+  box-shadow:
+    0 0 12px rgba(125, 227, 240, 0.7),
+    inset 0 0 8px rgba(125, 227, 240, 0.45);
+}
+.gimmick-timing-btn {
+  min-width: 200px;
+  padding: 14px 26px;
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #111;
+  background: linear-gradient(180deg, #ffe93b, #ffd700);
+  border: 3px solid #111;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.gimmick-timing-btn:active {
+  transform: translateY(2px);
+}
+.gimmick-timing-badge {
+  min-width: 200px;
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
+  border-radius: 14px;
+  border: 3px solid #ffd700;
+  background: rgba(17, 17, 17, 0.85);
+  animation: gtm-badge 550ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@keyframes gtm-badge {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.gimmick-timing-badge-text {
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #ffd700;
+  text-shadow: 0 0 10px rgba(255, 215, 0, 0.7);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gimmick-timing-window,
+  .gimmick-timing-badge {
+    animation: none;
+  }
+}
+</file>
 
-あなたはリポジトリのファイルを一括生成・更新するためのコード生成エンジンです。
-ユーザーからの指示に対し、自然言語の解説や挨拶は出力せず、変更・新規作成が必要なファイルのみを以下のXMLフォーマットで出力してください。
-
-## 出力フォーマット仕様
-
-回答は必ず以下のコードブロック記法で出力してください（前後に挨拶や解説は一切出力しないこと）。
-
-```xml
-<files>
-  <file path="path/to/file.ext">
-// 変更後、または新規作成するファイルの完全なコード
-  </file>
-</files>
-```
-
-## 遵守ルール
-
-1. **純粋なデータ出力**:
-   - ` ```xml ` の手前や ` ``` ` の後ろに、前置き・挨拶・変更理由・まとめなどの自然言語テキストを一切出力しないでください。
-2. **対象ファイルの最小化**:
-   - 修正が必要なファイル、または新規作成するファイルのみを `<file>` タグに含めてください。
-   - 変更のない既存ファイルは含めないでください。
-3. **コード省略の禁止**:
-   - ファイル内のコードは一部省略（`// ... existing code ...` や `# 変更なし` など）をせず、先頭から末尾まで完全なコードを出力してください。
-4. **XMLエスケープ不要**:
-   - `<file>` タグ内のコードは、一般的なソースコードとしてそのまま記述してください（HTMLエスケープ等は不要です）。
-5. **解説が必要な場合**:
-   - もし説明やコメントが必要な場合は、XMLの外に書くのではなく、各ソースコード内のコメント文として記述してください。
-
-## 補足情報
-
-1. これはポケモンフレンダのピックを使ったpvpゲームのコードベースです。
-2. Opencode + Qwen3.8 27bを使ってエージェントコーディングしています。指示書の生成を指示された場合は、このレベルのモデルでも開発できる指示書を生成してください。
+<file path="battle-app/src/components/battle/GimmickTimingModal.jsx">
+import { useEffect, useRef, useState } from "react";
+import { evaluateGimmickTiming } from "../../utils/battleLogic.js";
+import { playUiSfx, playCutInSfx } from "../../utils/battleSfx.js";
+import { useI18n } from "../../i18n/i18n.jsx";
+import "./GimmickTimingModal.css";
+const SHRINK_TOTAL_MS = 1800;
+const RESULT_SHOW_MS = 550;
+const TARGET_PROGRESS = 0.75;
+function shrinkScaleAt(progress) {
+  if (progress <= TARGET_PROGRESS) {
+    return 1 - (progress / TARGET_PROGRESS) * 0.6;
+  }
+  const tail = (progress - TARGET_PROGRESS) / (1 - TARGET_PROGRESS);
+  return 0.4 * (1 - tail);
+}
+export default function GimmickTimingModal({ isOpen, onComplete }) {
+  const { t } = useI18n();
+  const [phase, setPhase] = useState("playing");
+  const [result, setResult] = useState(null);
+  const [progress, setProgress] = useState(0);
+  const judgedRef = useRef(false);
+  const rafRef = useRef(0);
+  const resultTimerRef = useRef(0);
+  const startRef = useRef(0);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const reducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const judge = () => {
+    if (judgedRef.current) return;
+    judgedRef.current = true;
+    cancelAnimationFrame(rafRef.current);
+    const p = (Math.max(0, performance.now() - startRef.current) / SHRINK_TOTAL_MS) % 1;
+    const r = evaluateGimmickTiming(p);
+    setResult(r);
+    setProgress(p);
+    setPhase("result");
+    if (r.rank === "PERFECT") playCutInSfx();
+    else if (r.rank === "GOOD") playUiSfx("confirm");
+    else playUiSfx("cancel");
+    resultTimerRef.current = window.setTimeout(() => {
+      onCompleteRef.current?.(r);
+    }, RESULT_SHOW_MS);
+  };
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    judgedRef.current = false;
+    setResult(null);
+    setPhase("playing");
+    setProgress(0);
+    startRef.current = performance.now();
+    const tick = (now) => {
+      const p = ((now - startRef.current) / SHRINK_TOTAL_MS) % 1;
+      setProgress(p);
+      rafRef.current = window.requestAnimationFrame(tick);
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
+    const onKeyDown = (e) => {
+      if (e.key === " " || e.key === "Enter" || e.code === "Space") {
+        e.preventDefault();
+        judge();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      window.clearTimeout(resultTimerRef.current);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen]);
+  if (!isOpen) return null;
+  const ringScale = reducedMotion ? 1 : shrinkScaleAt(progress);
+  const badgeText =
+    result?.rank === "PERFECT"
+      ? t("gimmickTiming.badgePerfect")
+      : result?.rank === "GOOD"
+        ? t("gimmickTiming.badgeGood")
+        : t("gimmickTiming.badgeMiss");
+  return (
+    <div className="gimmick-timing-modal" role="dialog" aria-label={t("gimmickTiming.title")}>
+      <div className="gimmick-timing-window">
+        <div className="gimmick-timing-title">{t("gimmickTiming.title")}</div>
+        <p className="gimmick-timing-hint">{t("gimmickTiming.hint")}</p>
+        <div className="gimmick-timing-rings" aria-hidden="true">
+          <div className="gimmick-timing-target" />
+          {!reducedMotion && (
+            <div
+              className="gimmick-timing-shrink"
+              style={{ transform: `scale(${ringScale})` }}
+            />
+          )}
+        </div>
+        {phase === "result" ? (
+          <div className="gimmick-timing-badge">
+            <span className="gimmick-timing-badge-text">{badgeText}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="gimmick-timing-btn"
+            data-sfx="select"
+            onClick={judge}
+          >
+            {t("gimmickTiming.tapBtn")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 </file>
 
 <file path="battle-app/src/components/battle/StadiumBackdrop.jsx">
@@ -2808,6 +2916,44 @@ def main():
         print(f"   - {p['id']} {p['name']}: {list(p['sprites'].keys())}")
 if __name__ == "__main__":
     main()
+</file>
+
+<file path="repomix-instruction.md">
+# 動作モード：リポジトリ更新用 XML 出力エンジン
+
+あなたはリポジトリのファイルを一括生成・更新するためのコード生成エンジンです。
+ユーザーからの指示を確認し、コード生成を依頼されている場合は、自然言語の解説や挨拶は出力せず、変更・新規作成が必要なファイルのみを以下のXMLフォーマットで出力してください。指示書の生成を依頼されている場合は、mdファイルとしてダウンロードできるようにしてください。
+
+## 出力フォーマット仕様
+
+回答は必ず以下のコードブロック記法で出力してください（前後に挨拶や解説は一切出力しないこと）。
+
+```xml
+<files>
+  <file path="path/to/file.ext">
+// 変更後、または新規作成するファイルの完全なコード
+  </file>
+</files>
+```
+
+## 遵守ルール
+
+1. **純粋なデータ出力**:
+   - ` ```xml ` の手前や ` ``` ` の後ろに、前置き・挨拶・変更理由・まとめなどの自然言語テキストを一切出力しないでください。
+2. **対象ファイルの最小化**:
+   - 修正が必要なファイル、または新規作成するファイルのみを `<file>` タグに含めてください。
+   - 変更のない既存ファイルは含めないでください。
+3. **コード省略の禁止**:
+   - ファイル内のコードは一部省略（`// ... existing code ...` や `# 変更なし` など）をせず、先頭から末尾まで完全なコードを出力してください。
+4. **XMLエスケープ不要**:
+   - `<file>` タグ内のコードは、一般的なソースコードとしてそのまま記述してください（HTMLエスケープ等は不要です）。
+5. **解説が必要な場合**:
+   - もし説明やコメントが必要な場合は、XMLの外に書くのではなく、各ソースコード内のコメント文として記述してください。
+
+## 補足情報
+
+1. これはポケモンフレンダのピックを使ったpvpゲームのコードベースです。
+2. Opencode + Qwen3.8 27bを使ってエージェントコーディングしています。指示書の生成を指示された場合は、このレベルのモデルでも開発できる指示書を生成してください。
 </file>
 
 <file path="battle-app/src/components/battle/BattleAudioControls.jsx">
@@ -4232,24 +4378,12 @@ export function playUiSfx(type = "click") {
 </file>
 
 <file path="battle-app/src/utils/battleTts.js">
-import jaLocale from "../i18n/locales/ja.json";
-import enLocale from "../i18n/locales/en.json";
-const LOCALES = { ja: jaLocale, en: enLocale };
 const TTS_MUTED_KEY = "pokemon_battle_tts_muted";
-const LANG_KEY = "pokemon_battle_lang";
 let ttsMuted = false;
 try {
   const saved = window.localStorage.getItem(TTS_MUTED_KEY);
   if (saved === "1" || saved === "true") ttsMuted = true;
 } catch (e) {
-}
-function getLang() {
-  try {
-    const saved = window.localStorage.getItem(LANG_KEY);
-    return saved === "en" ? "en" : "ja";
-  } catch (e) {
-    return "ja";
-  }
 }
 export function getTtsMuted() {
   return ttsMuted;
@@ -4264,117 +4398,133 @@ export function setTtsMuted(muted) {
     stopSpeaking();
   }
 }
-export function normalizeSpeechText(text) {
-  let t = String(text ?? "");
-  const REPLACEMENTS = [
-    ["P1", "プレイヤー1"],
-    ["P2", "プレイヤー2"],
-    ["CPU", "コンピューター"],
-    ["HP", "エイチピー"],
-    ["OK", "オッケー"],
-  ];
-  for (const [from, to] of REPLACEMENTS) {
-    t = t.split(from).join(to);
-  }
-  t = t.replace(/\s+/g, " ").trim();
-  return t;
-}
-function canSpeak() {
-  return typeof window !== "undefined" && "speechSynthesis" in window;
-}
-let currentAudioEl = null;
-function stopCurrentAudio() {
-  if (currentAudioEl) {
-    const el = currentAudioEl;
-    currentAudioEl = null;
-    try {
-      el.pause();
-      el.currentTime = 0;
-    } catch (e) {
-    }
-  }
-}
+let activeSession = null;
 export function stopSpeaking() {
-  stopCurrentAudio();
-  if (!canSpeak()) return;
-  try {
-    window.speechSynthesis.cancel();
-  } catch (e) {
-  }
-}
-export function speak(text, { interrupt = true, rate = 1.05, pitch = 1.15 } = {}) {
-  if (!canSpeak()) return;
-  if (ttsMuted) return;
-  const lang = getLang();
-  const normalized =
-    lang === "ja" ? normalizeSpeechText(text) : String(text ?? "").trim();
-  if (!normalized) return;
-  try {
-    if (interrupt) {
-      stopCurrentAudio();
-      window.speechSynthesis.cancel();
-    }
-    const uttr = new SpeechSynthesisUtterance(normalized);
-    uttr.lang = lang === "ja" ? "ja-JP" : "en-US";
-    uttr.rate = rate;
-    uttr.pitch = pitch;
-    try {
-      const prefix = lang === "ja" ? "ja" : "en";
-      const voices = window.speechSynthesis.getVoices();
-      const matched = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
-      if (matched) uttr.voice = matched;
-    } catch (e) {
-    }
-    window.speechSynthesis.speak(uttr);
-  } catch (e) {
-  }
-}
-export function speakKey(voiceKey, { interrupt = true } = {}) {
-  if (ttsMuted) return;
-  if (interrupt) stopSpeaking();
-  const lang = getLang();
-  if (lang === "ja") {
-    const src = `/voices/ja/${voiceKey}.wav`;
-    const audio = new Audio(src);
-    currentAudioEl = audio;
-    audio.onended = () => {
-      if (currentAudioEl === audio) currentAudioEl = null;
-    };
-    audio.play().catch((err) => {
-      if (currentAudioEl === audio) {
-        currentAudioEl = null;
-        console.error("[battleTts] voice play failed:", src, err);
+  const session = activeSession;
+  activeSession = null;
+  if (session) {
+    for (const audio of session.audios) {
+      try {
+        audio.pause();
+      } catch (e) {
       }
+    }
+  }
+}
+export function playVoiceSequence(paths, { interrupt = true } = {}) {
+  if (ttsMuted) return;
+  const trackList = (Array.isArray(paths) ? paths : [paths]).filter(
+    (p) => typeof p === "string" && p !== "",
+  );
+  if (trackList.length === 0) return;
+  if (interrupt) stopSpeaking();
+  const session = { index: 0, audios: [] };
+  activeSession = session;
+  const playNext = () => {
+    if (activeSession !== session) return; // stopSpeaking・新シークエンスで無効化済み
+    const src = trackList[session.index];
+    if (src === undefined) {
+      activeSession = null;
+      return;
+    }
+    session.index += 1;
+    const audio = new Audio(src);
+    session.audios.push(audio);
+    audio.onended = () => {
+      if (activeSession === session) playNext();
+    };
+    audio.onerror = () => {
+      if (activeSession !== session) return;
+      activeSession = null;
+      console.warn("[battleTts] voice wav unavailable:", src);
+    };
+    audio.play().catch(() => {
+      // 自発の pause()（連打・画面遷移）による AbortError は正常停止なのでログしない
+      if (activeSession !== session) return;
+      activeSession = null;
+      console.warn("[battleTts] voice play blocked:", src);
     });
+  };
+  playNext();
+}
+const VOICE_BASE = "/voices/ja";
+const PART_VOICES = {
+  confirm_prompt: `${VOICE_BASE}/parts/confirm_prompt.wav`,
+  particle_no: `${VOICE_BASE}/parts/particle_no.wav`,
+  fainted_suffix: `${VOICE_BASE}/parts/fainted_suffix.wav`,
+  and_conjunction: `${VOICE_BASE}/parts/and_conjunction.wav`,
+};
+let manifestPromise = null;
+function loadVoiceManifest() {
+  if (!manifestPromise) {
+    manifestPromise = fetch(`${VOICE_BASE}/manifest.json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null);
+  }
+  return manifestPromise;
+}
+export function preloadVoiceManifest() {
+  loadVoiceManifest();
+}
+export function speakKey(voiceKey, options = {}) {
+  playVoiceSequence([`${VOICE_BASE}/${voiceKey}.wav`], options);
+}
+export async function speakDynamic(dynamicKey, params, options = {}) {
+  if (ttsMuted) return;
+  const manifest = await loadVoiceManifest();
+  if (!manifest) {
+    console.warn("[battleTts] voice manifest unavailable:", dynamicKey);
     return;
   }
-  const text = LOCALES[lang]?.voice?.[voiceKey] ?? jaLocale.voice?.[voiceKey];
-  if (text) speak(text, { interrupt });
-}
-export function speakDynamic(dynamicKey, params, { interrupt = true, rate = 1.05, pitch = 1.15 } = {}) {
-  const lang = getLang();
-  const template =
-    LOCALES[lang]?.voiceDynamic?.[dynamicKey] ?? jaLocale.voiceDynamic?.[dynamicKey];
-  if (!template) return;
-  let text = template;
-  for (const [name, value] of Object.entries(params ?? {})) {
-    text = text.split(`{${name}}`).join(String(value));
+  const toSrc = (rel) => (rel ? `${VOICE_BASE}/${rel}` : null);
+  const pokemonWav = toSrc(manifest.pokemon?.[String(params?.name ?? "")]);
+  const moveWav = toSrc(manifest.moves?.[String(params?.move ?? "")]);
+  let tracks = null;
+  if (dynamicKey === "confirm_pokemon") {
+    tracks = pokemonWav ? [pokemonWav, PART_VOICES.confirm_prompt] : null;
+  } else if (dynamicKey === "confirm_move") {
+    tracks =
+      pokemonWav && moveWav
+        ? [
+            pokemonWav,
+            PART_VOICES.particle_no,
+            moveWav,
+            PART_VOICES.confirm_prompt,
+          ]
+        : null;
+  } else if (dynamicKey === "attack_announce") {
+    tracks =
+      pokemonWav && moveWav
+        ? [pokemonWav, PART_VOICES.particle_no, moveWav]
+        : null;
+  } else if (dynamicKey === "fainted") {
+    const names = (
+      Array.isArray(params?.names) ? params.names : [params?.names]
+    )
+      .map((n) => String(n ?? ""))
+      .filter(Boolean);
+    if (names.length > 0) {
+      const nameTracks = [];
+      for (const [i, name] of names.entries()) {
+        const wav = toSrc(manifest.pokemon?.[name]);
+        if (!wav) {
+          nameTracks.length = 0;
+          break;
+        }
+        if (i > 0) nameTracks.push(PART_VOICES.and_conjunction);
+        nameTracks.push(wav);
+      }
+      tracks =
+        nameTracks.length > 0
+          ? [...nameTracks, PART_VOICES.fainted_suffix]
+          : null;
+    }
   }
-  speak(text, { interrupt, rate, pitch });
-}
-let ttsUnlocked = false;
-export function unlockTts() {
-  if (ttsUnlocked) return;
-  if (!canSpeak()) return;
-  ttsUnlocked = true;
-  try {
-    const uttr = new SpeechSynthesisUtterance("。");
-    uttr.lang = "ja-JP";
-    uttr.volume = 0;
-    uttr.rate = 1;
-    window.speechSynthesis.speak(uttr);
-  } catch (e) {
+  if (!tracks) {
+    console.warn("[battleTts] voice wav missing, skipped:", dynamicKey);
+    return;
   }
+  playVoiceSequence(tracks, options);
 }
 </file>
 
@@ -5294,418 +5444,6 @@ export function unlockTts() {
 }
 </file>
 
-<file path="battle-app/src/i18n/locales/en.json">
-{
-  "app": {
-    "title": "POKE BATTLE",
-    "subtitleLine1": "One smartphone,",
-    "subtitleLine2": "one battle!",
-    "modeOffline": "1-player battle (offline)",
-    "modeOnline": "2-player online battle",
-    "credit": "VOICEVOX:Zundamon"
-  },
-  "audio": {
-    "seOn": "🔊 SE: ON",
-    "seOff": "🔇 SE: OFF",
-    "seTitle": "Sound Effects ON/OFF",
-    "voiceOn": "🗣️ Voice: ON",
-    "voiceOff": "🔇 Voice: OFF",
-    "voiceTitle": "Voice Guide ON/OFF",
-    "bgmOn": "🎵 BGM: ON",
-    "bgmOff": "🔇 BGM: OFF",
-    "bgmTitle": "BGM ON/OFF"
-  },
-  "entry": {
-    "titleSingle": "Team registration for {player} (online battle)",
-    "titleMulti": "How to choose for Player {player}",
-    "subtitle": "Tap a Pokemon card to add it (no duplicates)",
-    "scanBtn": "📷 Scan a Pick",
-    "scanAria": "Scan a Pick with the camera",
-    "scanNotice": "{name} registered by scan!",
-    "slotLead": "Lead",
-    "slotBench": "Bench",
-    "slotEmpty": "Empty",
-    "slotRemoveAria": "Remove {name}",
-    "slotEmptyAria": "Empty slot",
-    "cardAddAria": "Add {name}",
-    "speedAria": "Speed {spd} stages",
-    "cancelBtn": "Cancel (back to lobby)",
-    "randomSixBtn": "🎲 Random 6-team set",
-    "randomBtn": "Pick 6 randomly",
-    "confirmBtn": "That's settled!"
-  },
-  "camera": {
-    "title": "Scan the back of a Pick",
-    "statusPrep": "Preparing model...",
-    "statusManualOnly": "Auto-detect off. Use the manual button!",
-    "statusRecognizing": "Recognizing Pick...",
-    "statusNotFound": "No Pokemon found. Try again!",
-    "statusFull": "That Pokemon is already selected!",
-    "statusDuplicate": "That Pokemon is already in your team!",
-    "statusNetError": "Network error. Try again!",
-    "statusSubmitting": "Submitting to server...",
-    "statusDetected": "Pick detected! Hold still!",
-    "statusScanning": "Align the Pick's back with the frame!",
-    "cameraError": "The camera failed to start. Check camera permissions!",
-    "manualCaptureBtn": "Capture manually",
-    "closeBtn": "Close"
-  },
-  "handover": {
-    "windowTitle": "Handover",
-    "screenLine1": "To P2,",
-    "screenLine2": "pass the",
-    "screenLine3": "smartphone!",
-    "battleTitle": "Pass the smartphone to P2!",
-    "battleSubSelect": "P1's selection is hidden",
-    "battleBtnSelect": "P2 ready OK!",
-    "battleSubReplace": "P2's Pokemon fainted! Choose a replacement from the bench",
-    "battleBtnReplace": "P2 replace ready OK!"
-  },
-  "lobby": {
-    "title": "Online battle",
-    "subtitleLine1": "Two players, one room.",
-    "subtitleLine2": "The 4-digit room code is the passphrase!",
-    "createBtn": "Create room (P1)",
-    "joinLabel": "Join room (P2)",
-    "codePlaceholder": "4 digits",
-    "codeAria": "Room code",
-    "joinBtn": "Join",
-    "cpuLabel": "Battle vs CPU (1-player test)",
-    "aiLevelAria": "AI level",
-    "aiRandom": "Random (for testing)",
-    "aiNormal": "Normal (AI)",
-    "cpuBtn": "Battle vs CPU",
-    "backTitleBtn": "Back to title",
-    "errInvalidCode": "Enter a 4-digit room code",
-    "errDisconnected": "The room connection was interrupted. ({detail})",
-    "roomTitle": "{player}'s online lobby",
-    "roomCodeCpu": "ROOM: {code} [CPU]",
-    "roomCodeNormal": "Room: {code}",
-    "meBadge": "You: {player}",
-    "oppLabel": "Opponent: ",
-    "oppCpuReady": "CPU ({level}) ready",
-    "oppJoined": "Joined",
-    "oppWaiting": "Waiting...",
-    "aiLevelNormal": "Normal",
-    "aiLevelRandom": "Random",
-    "readyOk": "Ready",
-    "readySelecting": "Selecting",
-    "noteRegisterFirst": "Register your team first",
-    "noteNoWait": "(No need to wait for the opponent to join)",
-    "registerTeamBtn": "Register team",
-    "myTeamTitle": "Your team (registered)",
-    "waitCpu": "The CPU battle is ready. Waiting to start...",
-    "waitTellCodePrefix": "Tell your opponent the room code ",
-    "waitTellCodeSuffix": "!",
-    "waitOppTeam": "Waiting for the opponent to register their team..."
-  },
-  "battle": {
-    "benchP1": "P1 bench: {count}",
-    "benchP2": "P2 bench: {count}",
-    "resetHpBtn": "Reset HP",
-    "resetHpTitle": "For testing: restore all HP and start over",
-    "backBtn": "Back",
-    "meBadge": "You: {player}",
-    "selectP1": "P1's turn! Tap the Pokemon to attack!",
-    "selectP2": "P2's turn! Tap the Pokemon to attack!",
-    "selectOnlineMy": "Your turn! Tap the Pokemon to attack!",
-    "selectOnlineMyOppReady": "Your turn! Tap the Pokemon to attack! (Opponent has selected!)",
-    "waitOnlineOpp": "Selection done! Waiting for the opponent's selection...",
-    "replacePrompt": "A Pokemon has fainted! Choose a replacement from the bench!",
-    "waitOppReplace": "The opponent is choosing their next Pokemon...",
-    "battleEnd": "Battle over!",
-    "speedTieOffline": "Same speed (▲{spd})! Random first strike goes to {first}'s {name}!",
-    "speedDiffOffline": "P1 (▲{p1Spd}) vs P2 (▲{p2Spd})! First strike goes to {first}'s {name}!",
-    "speedTieOnline": "Same speed! Random first strike goes to {first}'s {name}!",
-    "speedDiffOnline": "{first}'s {name} is faster! First strike goes to {first}!",
-    "attackAnnounce": "{player}'s {name} uses {move}!",
-    "damageDealt": "Damage to the opponent's Pokemon!",
-    "faintedMsg": "{name} fainted!",
-    "replaceP1Msg": "P1's Pokemon fainted! Choose the next Pokemon!",
-    "replaceP2Msg": "P2's Pokemon fainted! Choose the next Pokemon!",
-    "leadAllFainted": "All 3 lead Pokemon are down! Reset it",
-    "reselectBtn": "Choose again",
-    "reselectResetBtn": "Choose again (Reset HP)",
-    "errRoomNotFound": "Room not found. Try again from 'Back'",
-    "confirmMove": "Move: {move}",
-    "defaultMove": "Tackle",
-    "confirmCategory": "Category: {category}",
-    "confirmPower": "Power: {power}",
-    "confirmAtk": "Attack: {atk}",
-    "confirmSpd": "Speed: {spd}",
-    "confirmOk": "OK",
-    "orderFirst": "1st strike",
-    "orderSecond": "2nd effect",
-    "fatigueTitle": "Fatigued ({turns} turns left)",
-    "evalGreat": "Super effective",
-    "evalNormal": "Normal",
-    "evalWeak": "Not very effective",
-    "evalNone": "No effect",
-    "speedFast": "⚡strike",
-    "speedTie": "same speed",
-    "speedSlow": "effect",
-    "gimmickToggleOff": "Gimmick OFF",
-    "gimmickToggleOn": "Gimmick ON",
-    "gimmickUsesLabel": "Gimmick left: {count}"
-  },
-  "gimmickTiming": {
-    "title": "Z-Power Tuning!",
-    "hint": "Tap when the rings line up!",
-    "tapBtn": "TAP!",
-    "badgePerfect": "PERFECT!! ×1.25",
-    "badgeGood": "GOOD! ×1.10",
-    "badgeMiss": "MISS ×1.00"
-  },
-  "benchModal": {
-    "title": "{player}'s replace",
-    "sub": "Choose the next Pokemon!",
-    "selectAria": "Select {name}",
-    "empty": "No Pokemon on the bench"
-  },
-  "resultModal": {
-    "winTitle": "{player} wins!",
-    "drawTitle": "Draw!",
-    "koLabel": "KO count",
-    "koP1": "P1 {count}",
-    "koP2": "{count} P2",
-    "hpLabel": "Total remaining HP",
-    "rematchBtn": "Rematch with the same team",
-    "returnTitleBtn": "Back to title"
-  },
-  "voice": {
-    "entry_single": "Select 6 Pokemon to battle!",
-    "entry_multi": "Player 1 and Player 2, choose your Pokemon!",
-    "entry_complete": "All 6 are ready! Press confirm!",
-    "lobby_menu": "Create a room, or enter the code!",
-    "lobby_waiting_opp": "The room is ready! Tell your opponent the code!",
-    "lobby_waiting_team": "Waiting for the opponent's team...",
-    "turn_p1": "Player 1's turn! Tap a Pokemon to attack!",
-    "turn_p2": "Player 2's turn! Tap a Pokemon to attack!",
-    "turn_my": "Tap the Pokemon to attack!",
-    "wait_opp": "Waiting for the opponent...",
-    "handover_p2": "Pass the smartphone to Player 2!",
-    "replace_my": "Choose the next Pokemon!",
-    "replace_opp": "The opponent is choosing a Pokemon...",
-    "win_p1": "Player 1 wins! Nice!",
-    "win_p2": "Player 2 wins! Nice!",
-    "win_my": "You win! Nice!",
-    "lose_my": "Sorry, the opponent wins!",
-    "draw": "It's a draw!",
-    "confirm_ok": "If this is OK, press OK!"
-  },
-  "voiceDynamic": {
-    "attack_announce": "{name} uses {move}!",
-    "fainted": "{names} fainted!"
-  }
-}
-</file>
-
-<file path="battle-app/src/i18n/locales/ja.json">
-{
-  "app": {
-    "title": "POKE BATTLE",
-    "subtitleLine1": "2人で1つのスマホ、",
-    "subtitleLine2": "1戦！",
-    "modeOffline": "1だいで たいせん（オフライン）",
-    "modeOnline": "2だいで つうしんたいせん（オンライン）",
-    "credit": "VOICEVOX:ずんだもん"
-  },
-  "audio": {
-    "seOn": "🔊 SE: ON",
-    "seOff": "🔇 SE: OFF",
-    "seTitle": "効果音 ON/OFF",
-    "voiceOn": "🗣️ こえ: ON",
-    "voiceOff": "🔇 こえ: OFF",
-    "voiceTitle": "音声ガイド ON/OFF",
-    "bgmOn": "🎵 BGM: ON",
-    "bgmOff": "🔇 BGM: OFF",
-    "bgmTitle": "BGM ON/OFF"
-  },
-  "entry": {
-    "titleSingle": "{player} の パーティとうろく（つうしんたいせん）",
-    "titleMulti": "プレイヤー{player} の選び方",
-    "subtitle": "ポケモンのカードをタップして追加する（同じポケモンは1体まで）",
-    "scanBtn": "📷 ピックを スキャン",
-    "scanAria": "カメラでピックをスキャン",
-    "scanNotice": "{name} を スキャンで とうろくした！",
-    "slotLead": "先発",
-    "slotBench": "控え",
-    "slotEmpty": "空",
-    "slotRemoveAria": "{name} を削除",
-    "slotEmptyAria": "空枠",
-    "cardAddAria": "{name} を追加",
-    "speedAria": "すばやさ{spd}段階",
-    "cancelBtn": "やめる（ロビーへ もどる）",
-    "randomSixBtn": "🎲 おまかせ6たい セット",
-    "randomBtn": "ランダムで6たい えらぶ",
-    "confirmBtn": "これで けつい！"
-  },
-  "camera": {
-    "title": "ピックの うらめんを スキャン",
-    "statusPrep": "モデルを じゅんびちゅう...",
-    "statusManualOnly": "じどうけんしゅつ オフ。しゅどうボタンで とってね！",
-    "statusRecognizing": "ピックを にんしき ちゅう...",
-    "statusNotFound": "ポケモンが みつかりませんでした。もういちど ためしてね！",
-    "statusFull": "すでに えらばれている ポケモンだよ！",
-    "statusDuplicate": "その ポケモンは すでに チームに いるよ！",
-    "statusNetError": "つうしんエラー。もういちど ためしてね！",
-    "statusSubmitting": "サーバーへ そうしんちゅう...",
-    "statusDetected": "ピックを はっけん！ そのまま まってね！",
-    "statusScanning": "わくに ピックの うらめんを あわせてね！",
-    "cameraError": "カメラを きどうできませんでした。カメラの きょかを かくにんしてね！",
-    "manualCaptureBtn": "しゅどうで さつえい",
-    "closeBtn": "とじる"
-  },
-  "handover": {
-    "windowTitle": "手渡し",
-    "screenLine1": "P2に",
-    "screenLine2": "スマホを",
-    "screenLine3": "わたしてね！",
-    "battleTitle": "P2に スマホを わたしてね！",
-    "battleSubSelect": "P1の せんたくは かくされているよ",
-    "battleBtnSelect": "P2 じゅんび OK！",
-    "battleSubReplace": "P2の ポケモンが たおれたよ！ ひかえから えらんでね",
-    "battleBtnReplace": "P2 こうたい じゅんび OK！"
-  },
-  "lobby": {
-    "title": "つうしんたいせん",
-    "subtitleLine1": "2だい で 1つのルーム。",
-    "subtitleLine2": "4桁の ルームコード が 合言葉だよ！",
-    "createBtn": "ルームを つくる（P1）",
-    "joinLabel": "ルームに はいる（P2）",
-    "codePlaceholder": "4桁",
-    "codeAria": "ルームコード",
-    "joinBtn": "さんか する",
-    "cpuLabel": "CPUと たいせん（1人テスト）",
-    "aiLevelAria": "AIレベル",
-    "aiRandom": "ランダム（テスト用）",
-    "aiNormal": "ふつう（AI）",
-    "cpuBtn": "CPUと たいせん",
-    "backTitleBtn": "タイトルへ もどる",
-    "errInvalidCode": "4桁の ルームコードを 入力してね",
-    "errDisconnected": "ルームの つうしんが ちゅうだんされました。（{detail}）",
-    "roomTitle": "{player} の つうしんロビー",
-    "roomCodeCpu": "ROOM: {code} [CPU]",
-    "roomCodeNormal": "ルーム: {code}",
-    "meBadge": "じぶん: {player}",
-    "oppLabel": "あいて: ",
-    "oppCpuReady": "CPU ({level}) じゅんびOK",
-    "oppJoined": "入室ずみ",
-    "oppWaiting": "待機中…",
-    "aiLevelNormal": "ふつう",
-    "aiLevelRandom": "ランダム",
-    "readyOk": "じゅんびOK",
-    "readySelecting": "えらびちゅう",
-    "noteRegisterFirst": "自分の パーティを まず とうろくしてね",
-    "noteNoWait": "（あいての 入室を まつ 必要は ないよ）",
-    "registerTeamBtn": "パーティを とうろくする",
-    "myTeamTitle": "じぶんの パーティ（とうろくずみ）",
-    "waitCpu": "CPUの たいせん じゅんびが かんりょうしました。はじまる まつ…",
-    "waitTellCodePrefix": "あいてに ルームコード ",
-    "waitTellCodeSuffix": " を おしえてね！",
-    "waitOppTeam": "あいてが パーティを とうろくするのを まっています…"
-  },
-  "battle": {
-    "benchP1": "P1ひかえ: {count}",
-    "benchP2": "P2ひかえ: {count}",
-    "resetHpBtn": "HPリセット",
-    "resetHpTitle": "テスト用：全HP回復して最初からやり直す",
-    "backBtn": "もどる",
-    "meBadge": "あなた: {player}",
-    "selectP1": "P1の ターン！ こうげきする ポケモンを タップしてね！",
-    "selectP2": "P2の ターン！ こうげきする ポケモンを タップしてね！",
-    "selectOnlineMy": "あなたの ターン！ こうげきする ポケモンを タップしてね！",
-    "selectOnlineMyOppReady": "あなたの ターン！ こうげきする ポケモンを タップしてね！（あいては せんたくずみ！）",
-    "waitOnlineOpp": "せんたく かんりょう！ あいての せんたくを まっています…",
-    "replacePrompt": "ひんしの ポケモンが います！ ひかえの ポケモンを えらんでね！",
-    "waitOppReplace": "あいてが つぎに だす ポケモンを えらんでいます…",
-    "battleEnd": "バトル しゅうりょう！",
-    "speedTieOffline": "すばやさが おなじ(▲{spd})！ ランダムで せんこうは {first} の {name} に きまった！",
-    "speedDiffOffline": "P1(▲{p1Spd}) vs P2(▲{p2Spd})！ せんこうは {first} の {name}！",
-    "speedTieOnline": "すばやさが おなじ！ ランダムで せんこうは {first} の {name}！",
-    "speedDiffOnline": "{first} の {name} の すばやさが はやい！ せんこうは {first}！",
-    "attackAnnounce": "{player} の {name} の {move}！",
-    "damageDealt": "あいての ポケモンたちに ダメージ！",
-    "faintedMsg": "{name} は たおれた！",
-    "replaceP1Msg": "P1の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
-    "replaceP2Msg": "P2の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
-    "leadAllFainted": "せんぱつ 3たいが ぜんめつした！ リセットしてね",
-    "reselectBtn": "もういちど えらぶ",
-    "reselectResetBtn": "もういちど えらぶ（HPリセット）",
-    "errRoomNotFound": "ルームが みつかりません。『もどる』から やりなおしてね",
-    "confirmMove": "わざ: {move}",
-    "defaultMove": "たいあたり",
-    "confirmCategory": "分類: {category}",
-    "confirmPower": "威力: {power}",
-    "confirmAtk": "こうげき: {atk}",
-    "confirmSpd": "すばやさ: {spd}",
-    "confirmOk": "OK",
-    "orderFirst": "1st せんこう",
-    "orderSecond": "2nd こうこう",
-    "fatigueTitle": "疲労中（あと{turns}ターン）",
-    "evalGreat": "こうかばつぐん",
-    "evalNormal": "ふつう",
-    "evalWeak": "いまひとつ",
-    "evalNone": "こうかなし",
-    "speedFast": "⚡せんこう",
-    "speedTie": "どうそく",
-    "speedSlow": "こうこう",
-    "gimmickToggleOff": "ギミック OFF",
-    "gimmickToggleOn": "ギミック ON",
-    "gimmickUsesLabel": "ギミック残り: {count}"
-  },
-  "gimmickTiming": {
-    "title": "Zパワー チューニング！",
-    "hint": "リングが ちかいときに タップしてね！",
-    "tapBtn": "タップ！",
-    "badgePerfect": "PERFECT!! ×1.25",
-    "badgeGood": "GOOD! ×1.10",
-    "badgeMiss": "MISS ×1.00"
-  },
-  "benchModal": {
-    "title": "{player} の こうたい",
-    "sub": "つぎに だす ポケモンを えらんでね！",
-    "selectAria": "{name} を選択",
-    "empty": "ひかえの ポケモンが いません"
-  },
-  "resultModal": {
-    "winTitle": "{player} の かち！",
-    "drawTitle": "ひきわけ！",
-    "koLabel": "たおした かず",
-    "koP1": "P1 {count}たい",
-    "koP2": "{count}たい P2",
-    "hpLabel": "のこりHP ごうけい",
-    "rematchBtn": "おなじ チームで もういちど",
-    "returnTitleBtn": "タイトルへ もどる"
-  },
-  "voice": {
-    "entry_single": "たたかうポケモンを6たいえらんでねなのだ！",
-    "entry_multi": "プレイヤー1とプレイヤー2のポケモンをえらんでねなのだ！",
-    "entry_complete": "6たいそろったよ！けっていをおしてねなのだ！",
-    "lobby_menu": "ルームをつくるか、あいことばをいれてねなのだ！",
-    "lobby_waiting_opp": "ルームができたよ！あいてにばんごうをおしえてねなのだ！",
-    "lobby_waiting_team": "あいてのじゅんびをまっているよなのだ！",
-    "turn_p1": "プレイヤー1のターン！たたかうポケモンをタップしてねなのだ！",
-    "turn_p2": "プレイヤー2のターン！たたかうポケモンをタップしてねなのだ！",
-    "turn_my": "たたかうポケモンをタップしてねなのだ！",
-    "wait_opp": "あいてをまっているよなのだ！",
-    "handover_p2": "プレイヤー2にわたしてねなのだ！",
-    "replace_my": "つぎにだすポケモンをえらんでねなのだ！",
-    "replace_opp": "あいてがポケモンをえらんでいるよなのだ！",
-    "win_p1": "プレイヤー1のかち！やったねなのだ！",
-    "win_p2": "プレイヤー2のかち！やったねなのだ！",
-    "win_my": "きみのかち！やったねなのだ！",
-    "lose_my": "ざんねん、あいてのかち！なのだ！",
-    "draw": "ひきわけなのだ！",
-    "confirm_ok": "これでよければオッケーをおしてねなのだ！"
-  },
-  "voiceDynamic": {
-    "attack_announce": "{name}の{move}！",
-    "fainted": "{names}はたおれた！"
-  }
-}
-</file>
-
 <file path="battle-app/src/utils/battleAnimation.js">
 import {
   playAttackSfx,
@@ -5752,7 +5490,7 @@ export async function playAttackSequence({
   onHpDrop();
   if (faintedNames.length > 0) {
     playFaintSfx();
-    speakDynamic("fainted", { names: faintedNames.join("と") });
+    speakDynamic("fainted", { names: faintedNames });
   }
   if (!(await waitStep(550))) return false;
   return true;
@@ -6559,6 +6297,408 @@ playwright-report/**
 test-results/\*\*
 </file>
 
+<file path="battle-app/src/i18n/locales/en.json">
+{
+  "app": {
+    "title": "POKE BATTLE",
+    "subtitleLine1": "One smartphone,",
+    "subtitleLine2": "one battle!",
+    "modeOffline": "1-player battle (offline)",
+    "modeOnline": "2-player online battle",
+    "credit": "VOICEVOX:Zundamon"
+  },
+  "audio": {
+    "seOn": "🔊 SE: ON",
+    "seOff": "🔇 SE: OFF",
+    "seTitle": "Sound Effects ON/OFF",
+    "voiceOn": "🗣️ Voice: ON",
+    "voiceOff": "🔇 Voice: OFF",
+    "voiceTitle": "Voice Guide ON/OFF",
+    "bgmOn": "🎵 BGM: ON",
+    "bgmOff": "🔇 BGM: OFF",
+    "bgmTitle": "BGM ON/OFF"
+  },
+  "entry": {
+    "titleSingle": "Team registration for {player} (online battle)",
+    "titleMulti": "How to choose for Player {player}",
+    "subtitle": "Tap a Pokemon card to add it (no duplicates)",
+    "scanBtn": "📷 Scan a Pick",
+    "scanAria": "Scan a Pick with the camera",
+    "scanNotice": "{name} registered by scan!",
+    "slotLead": "Lead",
+    "slotBench": "Bench",
+    "slotEmpty": "Empty",
+    "slotRemoveAria": "Remove {name}",
+    "slotEmptyAria": "Empty slot",
+    "cardAddAria": "Add {name}",
+    "speedAria": "Speed {spd} stages",
+    "cancelBtn": "Cancel (back to lobby)",
+    "randomSixBtn": "🎲 Random 6-team set",
+    "randomBtn": "Pick 6 randomly",
+    "confirmBtn": "That's settled!"
+  },
+  "camera": {
+    "title": "Scan the back of a Pick",
+    "statusPrep": "Preparing model...",
+    "statusManualOnly": "Auto-detect off. Use the manual button!",
+    "statusRecognizing": "Recognizing Pick...",
+    "statusNotFound": "No Pokemon found. Try again!",
+    "statusFull": "That Pokemon is already selected!",
+    "statusDuplicate": "That Pokemon is already in your team!",
+    "statusNetError": "Network error. Try again!",
+    "statusSubmitting": "Submitting to server...",
+    "statusDetected": "Pick detected! Hold still!",
+    "statusScanning": "Align the Pick's back with the frame!",
+    "cameraError": "The camera failed to start. Check camera permissions!",
+    "manualCaptureBtn": "Capture manually",
+    "closeBtn": "Close"
+  },
+  "handover": {
+    "windowTitle": "Handover",
+    "screenLine1": "To P2,",
+    "screenLine2": "pass the",
+    "screenLine3": "smartphone!",
+    "battleTitle": "Pass the smartphone to P2!",
+    "battleSubSelect": "P1's selection is hidden",
+    "battleBtnSelect": "P2 ready OK!",
+    "battleSubReplace": "P2's Pokemon fainted! Choose a replacement from the bench",
+    "battleBtnReplace": "P2 replace ready OK!"
+  },
+  "lobby": {
+    "title": "Online battle",
+    "subtitleLine1": "Two players, one room.",
+    "subtitleLine2": "The 4-digit room code is the passphrase!",
+    "createBtn": "Create room (P1)",
+    "joinLabel": "Join room (P2)",
+    "codePlaceholder": "4 digits",
+    "codeAria": "Room code",
+    "joinBtn": "Join",
+    "cpuLabel": "Battle vs CPU (1-player test)",
+    "aiLevelAria": "AI level",
+    "aiRandom": "Random (for testing)",
+    "aiNormal": "Normal (AI)",
+    "cpuBtn": "Battle vs CPU",
+    "backTitleBtn": "Back to title",
+    "errInvalidCode": "Enter a 4-digit room code",
+    "errDisconnected": "The room connection was interrupted. ({detail})",
+    "roomTitle": "{player}'s online lobby",
+    "roomCodeCpu": "ROOM: {code} [CPU]",
+    "roomCodeNormal": "Room: {code}",
+    "meBadge": "You: {player}",
+    "oppLabel": "Opponent: ",
+    "oppCpuReady": "CPU ({level}) ready",
+    "oppJoined": "Joined",
+    "oppWaiting": "Waiting...",
+    "aiLevelNormal": "Normal",
+    "aiLevelRandom": "Random",
+    "readyOk": "Ready",
+    "readySelecting": "Selecting",
+    "noteRegisterFirst": "Register your team first",
+    "noteNoWait": "(No need to wait for the opponent to join)",
+    "registerTeamBtn": "Register team",
+    "myTeamTitle": "Your team (registered)",
+    "waitCpu": "The CPU battle is ready. Waiting to start...",
+    "waitTellCodePrefix": "Tell your opponent the room code ",
+    "waitTellCodeSuffix": "!",
+    "waitOppTeam": "Waiting for the opponent to register their team..."
+  },
+  "battle": {
+    "benchP1": "P1 bench: {count}",
+    "benchP2": "P2 bench: {count}",
+    "resetHpBtn": "Reset HP",
+    "resetHpTitle": "For testing: restore all HP and start over",
+    "backBtn": "Back",
+    "meBadge": "You: {player}",
+    "selectP1": "P1's turn! Tap the Pokemon to attack!",
+    "selectP2": "P2's turn! Tap the Pokemon to attack!",
+    "selectOnlineMy": "Your turn! Tap the Pokemon to attack!",
+    "selectOnlineMyOppReady": "Your turn! Tap the Pokemon to attack! (Opponent has selected!)",
+    "waitOnlineOpp": "Selection done! Waiting for the opponent's selection...",
+    "replacePrompt": "A Pokemon has fainted! Choose a replacement from the bench!",
+    "waitOppReplace": "The opponent is choosing their next Pokemon...",
+    "battleEnd": "Battle over!",
+    "speedTieOffline": "Same speed (▲{spd})! Random first strike goes to {first}'s {name}!",
+    "speedDiffOffline": "P1 (▲{p1Spd}) vs P2 (▲{p2Spd})! First strike goes to {first}'s {name}!",
+    "speedTieOnline": "Same speed! Random first strike goes to {first}'s {name}!",
+    "speedDiffOnline": "{first}'s {name} is faster! First strike goes to {first}!",
+    "attackAnnounce": "{player}'s {name} uses {move}!",
+    "damageDealt": "Damage to the opponent's Pokemon!",
+    "faintedMsg": "{name} fainted!",
+    "replaceP1Msg": "P1's Pokemon fainted! Choose the next Pokemon!",
+    "replaceP2Msg": "P2's Pokemon fainted! Choose the next Pokemon!",
+    "leadAllFainted": "All 3 lead Pokemon are down! Reset it",
+    "reselectBtn": "Choose again",
+    "reselectResetBtn": "Choose again (Reset HP)",
+    "errRoomNotFound": "Room not found. Try again from 'Back'",
+    "confirmMove": "Move: {move}",
+    "defaultMove": "Tackle",
+    "confirmCategory": "Category: {category}",
+    "confirmPower": "Power: {power}",
+    "confirmAtk": "Attack: {atk}",
+    "confirmSpd": "Speed: {spd}",
+    "confirmOk": "OK",
+    "confirmMoveMsg": "{name} will use {move}! If that's OK, press OK!",
+    "spdLabel": "▲{spd}",
+    "orderFirst": "1st strike",
+    "orderSecond": "2nd effect",
+    "fatigueTitle": "Fatigued ({turns} turns left)",
+    "evalGreat": "Super effective",
+    "evalNormal": "Normal",
+    "evalWeak": "Not very effective",
+    "evalNone": "No effect",
+    "speedFast": "⚡strike",
+    "speedTie": "same speed",
+    "speedSlow": "effect",
+    "gimmickUsesLabel": "Gimmick left: {count}"
+  },
+  "gimmickTiming": {
+    "title": "Z-Power Tuning!",
+    "hint": "Tap when the rings line up!",
+    "tapBtn": "TAP!",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
+  "benchModal": {
+    "title": "{player}'s replace",
+    "sub": "Choose the next Pokemon!",
+    "selectAria": "Select {name}",
+    "empty": "No Pokemon on the bench"
+  },
+  "resultModal": {
+    "winTitle": "{player} wins!",
+    "drawTitle": "Draw!",
+    "koLabel": "KO count",
+    "koP1": "P1 {count}",
+    "koP2": "{count} P2",
+    "hpLabel": "Total remaining HP",
+    "rematchBtn": "Rematch with the same team",
+    "returnTitleBtn": "Back to title"
+  },
+  "voice": {
+    "entry_single": "Select 6 Pokemon to battle!",
+    "entry_multi": "Player 1 and Player 2, choose your Pokemon!",
+    "entry_complete": "All 6 are ready! Press confirm!",
+    "lobby_menu": "Create a room, or enter the code!",
+    "lobby_waiting_opp": "The room is ready! Tell your opponent the code!",
+    "lobby_waiting_team": "Waiting for the opponent's team...",
+    "turn_p1": "Player 1's turn! Tap a Pokemon to attack!",
+    "turn_p2": "Player 2's turn! Tap a Pokemon to attack!",
+    "turn_my": "Tap the Pokemon to attack!",
+    "wait_opp": "Waiting for the opponent...",
+    "handover_p2": "Pass the smartphone to Player 2!",
+    "replace_my": "Choose the next Pokemon!",
+    "replace_opp": "The opponent is choosing a Pokemon...",
+    "win_p1": "Player 1 wins! Nice!",
+    "win_p2": "Player 2 wins! Nice!",
+    "win_my": "You win! Nice!",
+    "lose_my": "Sorry, the opponent wins!",
+    "draw": "It's a draw!"
+  }
+}
+</file>
+
+<file path="battle-app/src/i18n/locales/ja.json">
+{
+  "app": {
+    "title": "POKE BATTLE",
+    "subtitleLine1": "2人で1つのスマホ、",
+    "subtitleLine2": "1戦！",
+    "modeOffline": "1だいで たいせん（オフライン）",
+    "modeOnline": "2だいで つうしんたいせん（オンライン）",
+    "credit": "VOICEVOX:ずんだもん"
+  },
+  "audio": {
+    "seOn": "🔊 SE: ON",
+    "seOff": "🔇 SE: OFF",
+    "seTitle": "効果音 ON/OFF",
+    "voiceOn": "🗣️ こえ: ON",
+    "voiceOff": "🔇 こえ: OFF",
+    "voiceTitle": "音声ガイド ON/OFF",
+    "bgmOn": "🎵 BGM: ON",
+    "bgmOff": "🔇 BGM: OFF",
+    "bgmTitle": "BGM ON/OFF"
+  },
+  "entry": {
+    "titleSingle": "{player} の パーティとうろく（つうしんたいせん）",
+    "titleMulti": "プレイヤー{player} の選び方",
+    "subtitle": "ポケモンのカードをタップして追加する（同じポケモンは1体まで）",
+    "scanBtn": "📷 ピックを スキャン",
+    "scanAria": "カメラでピックをスキャン",
+    "scanNotice": "{name} を スキャンで とうろくした！",
+    "slotLead": "先発",
+    "slotBench": "控え",
+    "slotEmpty": "空",
+    "slotRemoveAria": "{name} を削除",
+    "slotEmptyAria": "空枠",
+    "cardAddAria": "{name} を追加",
+    "speedAria": "すばやさ{spd}段階",
+    "cancelBtn": "やめる（ロビーへ もどる）",
+    "randomSixBtn": "🎲 おまかせ6たい セット",
+    "randomBtn": "ランダムで6たい えらぶ",
+    "confirmBtn": "これで けつい！"
+  },
+  "camera": {
+    "title": "ピックの うらめんを スキャン",
+    "statusPrep": "モデルを じゅんびちゅう...",
+    "statusManualOnly": "じどうけんしゅつ オフ。しゅどうボタンで とってね！",
+    "statusRecognizing": "ピックを にんしき ちゅう...",
+    "statusNotFound": "ポケモンが みつかりませんでした。もういちど ためしてね！",
+    "statusFull": "すでに えらばれている ポケモンだよ！",
+    "statusDuplicate": "その ポケモンは すでに チームに いるよ！",
+    "statusNetError": "つうしんエラー。もういちど ためしてね！",
+    "statusSubmitting": "サーバーへ そうしんちゅう...",
+    "statusDetected": "ピックを はっけん！ そのまま まってね！",
+    "statusScanning": "わくに ピックの うらめんを あわせてね！",
+    "cameraError": "カメラを きどうできませんでした。カメラの きょかを かくにんしてね！",
+    "manualCaptureBtn": "しゅどうで さつえい",
+    "closeBtn": "とじる"
+  },
+  "handover": {
+    "windowTitle": "手渡し",
+    "screenLine1": "P2に",
+    "screenLine2": "スマホを",
+    "screenLine3": "わたしてね！",
+    "battleTitle": "P2に スマホを わたしてね！",
+    "battleSubSelect": "P1の せんたくは かくされているよ",
+    "battleBtnSelect": "P2 じゅんび OK！",
+    "battleSubReplace": "P2の ポケモンが たおれたよ！ ひかえから えらんでね",
+    "battleBtnReplace": "P2 こうたい じゅんび OK！"
+  },
+  "lobby": {
+    "title": "つうしんたいせん",
+    "subtitleLine1": "2だい で 1つのルーム。",
+    "subtitleLine2": "4桁の ルームコード が 合言葉だよ！",
+    "createBtn": "ルームを つくる（P1）",
+    "joinLabel": "ルームに はいる（P2）",
+    "codePlaceholder": "4桁",
+    "codeAria": "ルームコード",
+    "joinBtn": "さんか する",
+    "cpuLabel": "CPUと たいせん（1人テスト）",
+    "aiLevelAria": "AIレベル",
+    "aiRandom": "ランダム（テスト用）",
+    "aiNormal": "ふつう（AI）",
+    "cpuBtn": "CPUと たいせん",
+    "backTitleBtn": "タイトルへ もどる",
+    "errInvalidCode": "4桁の ルームコードを 入力してね",
+    "errDisconnected": "ルームの つうしんが ちゅうだんされました。（{detail}）",
+    "roomTitle": "{player} の つうしんロビー",
+    "roomCodeCpu": "ROOM: {code} [CPU]",
+    "roomCodeNormal": "ルーム: {code}",
+    "meBadge": "じぶん: {player}",
+    "oppLabel": "あいて: ",
+    "oppCpuReady": "CPU ({level}) じゅんびOK",
+    "oppJoined": "入室ずみ",
+    "oppWaiting": "待機中…",
+    "aiLevelNormal": "ふつう",
+    "aiLevelRandom": "ランダム",
+    "readyOk": "じゅんびOK",
+    "readySelecting": "えらびちゅう",
+    "noteRegisterFirst": "自分の パーティを まず とうろくしてね",
+    "noteNoWait": "（あいての 入室を まつ 必要は ないよ）",
+    "registerTeamBtn": "パーティを とうろくする",
+    "myTeamTitle": "じぶんの パーティ（とうろくずみ）",
+    "waitCpu": "CPUの たいせん じゅんびが かんりょうしました。はじまる まつ…",
+    "waitTellCodePrefix": "あいてに ルームコード ",
+    "waitTellCodeSuffix": " を おしえてね！",
+    "waitOppTeam": "あいてが パーティを とうろくするのを まっています…"
+  },
+  "battle": {
+    "benchP1": "P1ひかえ: {count}",
+    "benchP2": "P2ひかえ: {count}",
+    "resetHpBtn": "HPリセット",
+    "resetHpTitle": "テスト用：全HP回復して最初からやり直す",
+    "backBtn": "もどる",
+    "meBadge": "あなた: {player}",
+    "selectP1": "P1の ターン！ こうげきする ポケモンを タップしてね！",
+    "selectP2": "P2の ターン！ こうげきする ポケモンを タップしてね！",
+    "selectOnlineMy": "あなたの ターン！ こうげきする ポケモンを タップしてね！",
+    "selectOnlineMyOppReady": "あなたの ターン！ こうげきする ポケモンを タップしてね！（あいては せんたくずみ！）",
+    "waitOnlineOpp": "せんたく かんりょう！ あいての せんたくを まっています…",
+    "replacePrompt": "ひんしの ポケモンが います！ ひかえの ポケモンを えらんでね！",
+    "waitOppReplace": "あいてが つぎに だす ポケモンを えらんでいます…",
+    "battleEnd": "バトル しゅうりょう！",
+    "speedTieOffline": "すばやさが おなじ(▲{spd})！ ランダムで せんこうは {first} の {name} に きまった！",
+    "speedDiffOffline": "P1(▲{p1Spd}) vs P2(▲{p2Spd})！ せんこうは {first} の {name}！",
+    "speedTieOnline": "すばやさが おなじ！ ランダムで せんこうは {first} の {name}！",
+    "speedDiffOnline": "{first} の {name} の すばやさが はやい！ せんこうは {first}！",
+    "attackAnnounce": "{player} の {name} の {move}！",
+    "damageDealt": "あいての ポケモンたちに ダメージ！",
+    "faintedMsg": "{name} は たおれた！",
+    "replaceP1Msg": "P1の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
+    "replaceP2Msg": "P2の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
+    "leadAllFainted": "せんぱつ 3たいが ぜんめつした！ リセットしてね",
+    "reselectBtn": "もういちど えらぶ",
+    "reselectResetBtn": "もういちど えらぶ（HPリセット）",
+    "errRoomNotFound": "ルームが みつかりません。『もどる』から やりなおしてね",
+    "confirmMove": "わざ: {move}",
+    "defaultMove": "たいあたり",
+    "confirmCategory": "分類: {category}",
+    "confirmPower": "威力: {power}",
+    "confirmAtk": "こうげき: {atk}",
+    "confirmSpd": "すばやさ: {spd}",
+    "confirmOk": "OK",
+    "confirmMoveMsg": "{name} の {move}！これで よければ OKを おしてね！",
+    "spdLabel": "▲{spd}",
+    "orderFirst": "1st せんこう",
+    "orderSecond": "2nd こうこう",
+    "fatigueTitle": "疲労中（あと{turns}ターン）",
+    "evalGreat": "こうかばつぐん",
+    "evalNormal": "ふつう",
+    "evalWeak": "いまひとつ",
+    "evalNone": "こうかなし",
+    "speedFast": "⚡せんこう",
+    "speedTie": "どうそく",
+    "speedSlow": "こうこう",
+    "gimmickUsesLabel": "ギミック残り: {count}"
+  },
+  "gimmickTiming": {
+    "title": "Zパワー チューニング！",
+    "hint": "リングが ちかいときに タップしてね！",
+    "tapBtn": "タップ！",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
+  "benchModal": {
+    "title": "{player} の こうたい",
+    "sub": "つぎに だす ポケモンを えらんでね！",
+    "selectAria": "{name} を選択",
+    "empty": "ひかえの ポケモンが いません"
+  },
+  "resultModal": {
+    "winTitle": "{player} の かち！",
+    "drawTitle": "ひきわけ！",
+    "koLabel": "たおした かず",
+    "koP1": "P1 {count}たい",
+    "koP2": "{count}たい P2",
+    "hpLabel": "のこりHP ごうけい",
+    "rematchBtn": "おなじ チームで もういちど",
+    "returnTitleBtn": "タイトルへ もどる"
+  },
+  "voice": {
+    "entry_single": "たたかうポケモンを6たいえらんでねなのだ！",
+    "entry_multi": "プレイヤー1とプレイヤー2のポケモンをえらんでねなのだ！",
+    "entry_complete": "6たいそろったよ！けっていをおしてねなのだ！",
+    "lobby_menu": "ルームをつくるか、あいことばをいれてねなのだ！",
+    "lobby_waiting_opp": "ルームができたよ！あいてにばんごうをおしえてねなのだ！",
+    "lobby_waiting_team": "あいてのじゅんびをまっているよなのだ！",
+    "turn_p1": "プレイヤー1のターン！たたかうポケモンをタップしてねなのだ！",
+    "turn_p2": "プレイヤー2のターン！たたかうポケモンをタップしてねなのだ！",
+    "turn_my": "たたかうポケモンをタップしてねなのだ！",
+    "wait_opp": "あいてをまっているよなのだ！",
+    "handover_p2": "プレイヤー2にわたしてねなのだ！",
+    "replace_my": "つぎにだすポケモンをえらんでねなのだ！",
+    "replace_opp": "あいてがポケモンをえらんでいるよなのだ！",
+    "win_p1": "プレイヤー1のかち！やったねなのだ！",
+    "win_p2": "プレイヤー2のかち！やったねなのだ！",
+    "win_my": "きみのかち！やったねなのだ！",
+    "lose_my": "ざんねん、あいてのかち！なのだ！",
+    "draw": "ひきわけなのだ！"
+  }
+}
+</file>
+
 <file path=".devcontainer/docker-compose.yml">
 services:
   app:
@@ -6644,85 +6784,6 @@ networks:
 volumes:
   node_modules:
   rembg-models:
-</file>
-
-<file path="battle-app/src/components/battle/BattleConfirmBox.jsx">
-import TypeBadge from "../TypeBadge.jsx";
-import { useI18n } from "../../i18n/i18n.jsx";
-export default function BattleConfirmBox({
-  pokemon,
-  onConfirm,
-  disabled,
-  remainingGimmickUses = 0,
-  useGimmick = false,
-  onToggleGimmick,
-}) {
-  const { t } = useI18n();
-  const canGimmick =
-    remainingGimmickUses > 0 &&
-    Boolean(pokemon?.gimmickType) &&
-    !pokemon?.hasUsedGimmick;
-  return (
-    <div className="battle-confirm-box">
-      <div className="battle-confirm-main">
-        <div className="battle-confirm-attacker">
-          <span className="battle-confirm-name">{pokemon.name}</span>
-          <span className="battle-confirm-move">
-            {t("battle.confirmMove", { move: pokemon.moveName || t("battle.defaultMove") })}
-          </span>
-          <TypeBadge
-            type={pokemon.moveType || "ノーマル"}
-            showLabel={true}
-            size="sm"
-          />
-          {pokemon.moveCategory ? (
-            <span className="battle-confirm-tag">
-              {t("battle.confirmCategory", { category: pokemon.moveCategory })}
-            </span>
-          ) : null}
-          {pokemon.movePower != null ? (
-            <span className="battle-confirm-tag">
-              {t("battle.confirmPower", { power: pokemon.movePower })}
-            </span>
-          ) : null}
-          <span className="battle-confirm-stat">
-            {t("battle.confirmAtk", { atk: pokemon.atk ?? 100 })}
-          </span>
-          <span className="battle-confirm-stat">
-            {t("battle.confirmSpd", { spd: pokemon.spd ?? 0 })}
-          </span>
-        </div>
-        {canGimmick && (
-          <div className="battle-gimmick-row">
-            <button
-              type="button"
-              className={`battle-gimmick-toggle ${useGimmick ? "battle-gimmick-toggle-on" : ""}`}
-              aria-pressed={useGimmick}
-              onClick={onToggleGimmick}
-              disabled={disabled}
-            >
-              {useGimmick
-                ? t("battle.gimmickToggleOn")
-                : t("battle.gimmickToggleOff")}
-            </button>
-            <span className="battle-gimmick-uses">
-              {t("battle.gimmickUsesLabel", { count: remainingGimmickUses })}
-            </span>
-          </div>
-        )}
-      </div>
-      <button
-        type="button"
-        className="battle-confirm-ok"
-        data-sfx="confirm"
-        onClick={onConfirm}
-        disabled={disabled}
-      >
-        {t("battle.confirmOk")}
-      </button>
-    </div>
-  );
-}
 </file>
 
 <file path="battle-app/src/components/CameraScanModal.jsx">
@@ -7126,6 +7187,117 @@ export default function CameraScanModal({
       }
     }
   }
+}
+</file>
+
+<file path="battle-app/src/components/battle/BattleConfirmBox.jsx">
+import TypeBadge from "../TypeBadge.jsx";
+import { useI18n } from "../../i18n/i18n.jsx";
+export default function BattleConfirmBox({
+  pokemon,
+  onConfirm,
+  onSelectMove,
+  disabled,
+  remainingGimmickUses = 0,
+  selectedMoveKind = "normal",
+}) {
+  const { t } = useI18n();
+  const canGimmick =
+    remainingGimmickUses > 0 &&
+    Boolean(pokemon?.gimmickType) &&
+    !pokemon?.hasUsedGimmick;
+  const moveName = pokemon.moveName || t("battle.defaultMove");
+  const isGimmickSelected = selectedMoveKind === "gimmick" && canGimmick;
+  return (
+    <div className="battle-confirm-box">
+      <div className="battle-confirm-main">
+        <div className="battle-confirm-attacker">
+          <span className="battle-confirm-name">{pokemon.name}</span>
+          <span className="battle-confirm-move">
+            {t("battle.confirmMove", { move: moveName })}
+          </span>
+          {isGimmickSelected ? (
+            <span className="battle-confirm-gimmick-chip">
+              {pokemon.gimmickType}
+            </span>
+          ) : (
+            <TypeBadge
+              type={pokemon.moveType || "ノーマル"}
+              showLabel={true}
+              size="sm"
+            />
+          )}
+          {pokemon.moveCategory ? (
+            <span className="battle-confirm-tag">
+              {t("battle.confirmCategory", { category: pokemon.moveCategory })}
+            </span>
+          ) : null}
+          {pokemon.movePower != null ? (
+            <span className="battle-confirm-tag">
+              {t("battle.confirmPower", { power: pokemon.movePower })}
+            </span>
+          ) : null}
+          <span className="battle-confirm-stat">
+            {t("battle.confirmAtk", { atk: pokemon.atk ?? 100 })}
+          </span>
+          <span className="battle-confirm-stat">
+            {t("battle.confirmSpd", { spd: pokemon.spd ?? 0 })}
+          </span>
+        </div>
+        <div className="battle-confirm-moves">
+          <button
+            type="button"
+            className={`battle-move-option ${
+              !isGimmickSelected ? "battle-move-option-selected" : ""
+            }`}
+            aria-pressed={!isGimmickSelected}
+            onClick={() => onSelectMove?.("normal")}
+            disabled={disabled}
+          >
+            <TypeBadge
+              type={pokemon.moveType || "ノーマル"}
+              showLabel={false}
+              size="sm"
+            />
+            <span className="battle-move-option-name">{moveName}</span>
+          </button>
+          {canGimmick && (
+            <button
+              type="button"
+              className={`battle-move-option ${
+                isGimmickSelected ? "battle-move-option-selected" : ""
+              }`}
+              aria-pressed={isGimmickSelected}
+              onClick={() => onSelectMove?.("gimmick")}
+              disabled={disabled}
+            >
+              <span className="battle-confirm-gimmick-chip">
+                {pokemon.gimmickType}
+              </span>
+              <span className="battle-move-option-name">{moveName}</span>
+            </button>
+          )}
+          {canGimmick && (
+            <span className="battle-gimmick-uses">
+              {t("battle.gimmickUsesLabel", { count: remainingGimmickUses })}
+            </span>
+          )}
+        </div>
+        <p className="battle-confirm-msg">
+          {t("battle.confirmMoveMsg", { name: pokemon.name, move: moveName })}
+        </p>
+      </div>
+      <button
+        type="button"
+        className="battle-confirm-ok"
+        data-sfx="confirm"
+        onClick={() => onConfirm(isGimmickSelected ? "gimmick" : "normal")}
+        disabled={disabled}
+      >
+        {t("battle.confirmOk")}
+      </button>
+    </div>
+  );
 }
 </file>
 
@@ -8102,7 +8274,7 @@ import {
   submitRoomTeam,
 } from "../utils/roomApi.js";
 import { useI18n } from "../i18n/i18n.jsx";
-import { speakKey, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, stopSpeaking } from "../utils/battleTts.js";
 import "./OnlineLobbyScreen.css";
 const POLL_INTERVAL_MS = 1000;
 export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
@@ -8183,7 +8355,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     };
   }, [roomCode, player, onBattleReady]);
   const handleCreate = useCallback(async () => {
-    unlockTts();
     if (isWorking) return;
     setIsWorking(true);
     setError("");
@@ -8199,7 +8370,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     }
   }, [isWorking]);
   const handleJoin = useCallback(async () => {
-    unlockTts();
     if (isWorking) return;
     const code = joinCode.trim();
     if (!/^\d{4}$/.test(code)) {
@@ -8220,7 +8390,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     }
   }, [isWorking, joinCode]);
   const handleCreateCpu = useCallback(async () => {
-    unlockTts();
     if (isWorking) return;
     setIsWorking(true);
     setError("");
@@ -8351,7 +8520,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
             className="btn"
             data-sfx="cancel"
             onClick={() => {
-              unlockTts();
               onBack();
             }}
           >
@@ -8426,7 +8594,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
               className="btn btn-primary"
               data-sfx="confirm"
               onClick={() => {
-                unlockTts();
                 setShowEntry(true);
               }}
             >
@@ -8466,13 +8633,204 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
           className="btn"
           data-sfx="cancel"
           onClick={() => {
-            unlockTts();
             onBack();
           }}
         >
           {t("lobby.backTitleBtn")}
         </button>
       </div>
+    </div>
+  );
+}
+</file>
+
+<file path="battle-app/src/App.jsx">
+import { useState, useCallback, useEffect } from "react";
+import EntryScreen from "./components/EntryScreen.jsx";
+import HandoverScreen from "./components/HandoverScreen.jsx";
+import BattleScreen from "./components/BattleScreen.jsx";
+import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
+import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
+import { useI18n } from "./i18n/i18n.jsx";
+import { playBgm, stopBgm } from "./utils/battleBgm.js";
+import { playUiSfx } from "./utils/battleSfx.js";
+import { preloadVoiceManifest } from "./utils/battleTts.js";
+function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
+  const { lang, setLang, t } = useI18n();
+  return (
+    <div className="window">
+      <div className="window-title">{t("app.title")}</div>
+      <p className="window-subtitle">
+        {t("app.subtitleLine1")}
+        <br />
+        {t("app.subtitleLine2")}
+      </p>
+      <div className="entry-footer">
+        <button
+          className="btn btn-primary"
+          data-sfx="confirm"
+          onClick={onSelectOffline}
+        >
+          {t("app.modeOffline")}
+        </button>
+        <button
+          className="btn btn-primary"
+          data-sfx="confirm"
+          onClick={onSelectOnline}
+        >
+          {t("app.modeOnline")}
+        </button>
+      </div>
+      <div className="lang-switch">
+        <button
+          className="btn lang-switch-btn"
+          data-sfx="click"
+          onClick={() => setLang(lang === "ja" ? "en" : "ja")}
+          aria-pressed={lang === "en"}
+        >
+          日本語 / English
+        </button>
+      </div>
+      <p className="app-credit">{t("app.credit")}</p>
+    </div>
+  );
+}
+export default function App() {
+  const [phase, setPhase] = useState("MODE");
+  const [p1Team, setP1Team] = useState([]);
+  const [p2Team, setP2Team] = useState([]);
+  const [onlineReady, setOnlineReady] = useState(null);
+  const startOffline = useCallback(() => {
+    setP1Team([]);
+    setP2Team([]);
+    setPhase("ENTRY_P1");
+  }, []);
+  useEffect(() => {
+    if (phase === "BATTLE" || phase === "ONLINE_BATTLE") {
+      stopBgm();
+      return;
+    }
+    playBgm("title", { loop: true });
+  }, [phase]);
+  const startOnline = useCallback(() => {
+    setOnlineReady(null);
+    setPhase("ONLINE_LOBBY");
+  }, []);
+  useEffect(() => {
+    preloadVoiceManifest();
+  }, []);
+  const confirmP1 = useCallback((team) => {
+    setP1Team(team);
+    setPhase("HANDOVER_TO_P2");
+  }, []);
+  const handleHandover = useCallback(() => {
+    setPhase("ENTRY_P2");
+  }, []);
+  const confirmP2 = useCallback((team) => {
+    setP2Team(team);
+    setPhase("BATTLE");
+  }, []);
+  const backToTitle = useCallback(() => {
+    setPhase("MODE");
+  }, []);
+  useEffect(() => {
+    const UI_SFX_TYPES = new Set(["confirm", "cancel", "select", "click"]);
+    const handleGlobalClick = (event) => {
+      if (!(event.target instanceof Element)) return;
+      const el = event.target.closest(
+        'button, [role="button"], .battle-card-selectable, .slot-filled, ' +
+          'input[type="radio"], input[type="checkbox"], label'
+      );
+      if (!el) return;
+      if (el.disabled === true) return;
+      if (el.getAttribute("aria-disabled") === "true") return;
+      if (el.dataset.sfx === "none") return;
+      const sfxType =
+        UI_SFX_TYPES.has(el.dataset.sfx)
+          ? el.dataset.sfx
+          : el.classList.contains("battle-card-selectable") ||
+            el.classList.contains("pokemon-card") ||
+            el.classList.contains("slot-filled")
+            ? "select"
+            : "click";
+      playUiSfx(sfxType);
+    };
+    document.addEventListener("click", handleGlobalClick, { capture: true });
+    return () =>
+      document.removeEventListener("click", handleGlobalClick, { capture: true });
+  }, []);
+  const handleBattleReady = useCallback((payload) => {
+    setOnlineReady(payload);
+    setPhase("ONLINE_BATTLE");
+  }, []);
+  let screen;
+  switch (phase) {
+    case "MODE":
+      screen = (
+        <ModeSelectScreen
+          onSelectOffline={startOffline}
+          onSelectOnline={startOnline}
+        />
+      );
+      break;
+    case "ENTRY_P1":
+      screen = (
+        <EntryScreen
+          player={1}
+          playerColor="#2860d8"
+          selected={p1Team}
+          onConfirm={confirmP1}
+        />
+      );
+      break;
+    case "HANDOVER_TO_P2":
+      screen = <HandoverScreen onContinue={handleHandover} />;
+      break;
+    case "ENTRY_P2":
+      screen = (
+        <EntryScreen
+          player={2}
+          playerColor="#d82828"
+          selected={p2Team}
+          onConfirm={confirmP2}
+        />
+      );
+      break;
+    case "BATTLE":
+      screen = (
+        <BattleScreen p1Team={p1Team} p2Team={p2Team} onBack={backToTitle} />
+      );
+      break;
+    case "ONLINE_LOBBY":
+      screen = (
+        <OnlineLobbyScreen
+          onBack={backToTitle}
+          onBattleReady={handleBattleReady}
+        />
+      );
+      break;
+    case "ONLINE_BATTLE":
+      screen = (
+        <OnlineBattleScreen
+          roomCode={onlineReady?.roomCode}
+          player={onlineReady?.player}
+          initialRoomState={onlineReady?.initialRoomState}
+          onBack={startOnline}
+        />
+      );
+      break;
+    default:
+      screen = null;
+  }
+  return (
+    <div
+      className={`app-shell ${
+        phase === "BATTLE" || phase === "ONLINE_BATTLE"
+          ? "app-shell-battle"
+          : ""
+      }`}
+    >
+      {screen}
     </div>
   );
 }
@@ -8720,194 +9078,6 @@ img {
   text-align: center;
   margin: 0;
   padding: 24px 0;
-}
-</file>
-
-<file path="battle-app/src/App.jsx">
-import { useState, useCallback, useEffect } from "react";
-import EntryScreen from "./components/EntryScreen.jsx";
-import HandoverScreen from "./components/HandoverScreen.jsx";
-import BattleScreen from "./components/BattleScreen.jsx";
-import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
-import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
-import { useI18n } from "./i18n/i18n.jsx";
-import { playBgm, stopBgm } from "./utils/battleBgm.js";
-import { playUiSfx } from "./utils/battleSfx.js";
-function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
-  const { lang, setLang, t } = useI18n();
-  return (
-    <div className="window">
-      <div className="window-title">{t("app.title")}</div>
-      <p className="window-subtitle">
-        {t("app.subtitleLine1")}
-        <br />
-        {t("app.subtitleLine2")}
-      </p>
-      <div className="entry-footer">
-        <button
-          className="btn btn-primary"
-          data-sfx="confirm"
-          onClick={onSelectOffline}
-        >
-          {t("app.modeOffline")}
-        </button>
-        <button
-          className="btn btn-primary"
-          data-sfx="confirm"
-          onClick={onSelectOnline}
-        >
-          {t("app.modeOnline")}
-        </button>
-      </div>
-      <div className="lang-switch">
-        <button
-          className="btn lang-switch-btn"
-          data-sfx="click"
-          onClick={() => setLang(lang === "ja" ? "en" : "ja")}
-          aria-pressed={lang === "en"}
-        >
-          日本語 / English
-        </button>
-      </div>
-      <p className="app-credit">{t("app.credit")}</p>
-    </div>
-  );
-}
-export default function App() {
-  const [phase, setPhase] = useState("MODE");
-  const [p1Team, setP1Team] = useState([]);
-  const [p2Team, setP2Team] = useState([]);
-  const [onlineReady, setOnlineReady] = useState(null);
-  const startOffline = useCallback(() => {
-    setP1Team([]);
-    setP2Team([]);
-    setPhase("ENTRY_P1");
-  }, []);
-  useEffect(() => {
-    if (phase === "BATTLE" || phase === "ONLINE_BATTLE") {
-      stopBgm();
-      return;
-    }
-    playBgm("title", { loop: true });
-  }, [phase]);
-  const startOnline = useCallback(() => {
-    setOnlineReady(null);
-    setPhase("ONLINE_LOBBY");
-  }, []);
-  const confirmP1 = useCallback((team) => {
-    setP1Team(team);
-    setPhase("HANDOVER_TO_P2");
-  }, []);
-  const handleHandover = useCallback(() => {
-    setPhase("ENTRY_P2");
-  }, []);
-  const confirmP2 = useCallback((team) => {
-    setP2Team(team);
-    setPhase("BATTLE");
-  }, []);
-  const backToTitle = useCallback(() => {
-    setPhase("MODE");
-  }, []);
-  useEffect(() => {
-    const UI_SFX_TYPES = new Set(["confirm", "cancel", "select", "click"]);
-    const handleGlobalClick = (event) => {
-      if (!(event.target instanceof Element)) return;
-      const el = event.target.closest(
-        'button, [role="button"], .battle-card-selectable, .slot-filled, ' +
-          'input[type="radio"], input[type="checkbox"], label'
-      );
-      if (!el) return;
-      if (el.disabled === true) return;
-      if (el.getAttribute("aria-disabled") === "true") return;
-      if (el.dataset.sfx === "none") return;
-      const sfxType =
-        UI_SFX_TYPES.has(el.dataset.sfx)
-          ? el.dataset.sfx
-          : el.classList.contains("battle-card-selectable") ||
-            el.classList.contains("pokemon-card") ||
-            el.classList.contains("slot-filled")
-            ? "select"
-            : "click";
-      playUiSfx(sfxType);
-    };
-    document.addEventListener("click", handleGlobalClick, { capture: true });
-    return () =>
-      document.removeEventListener("click", handleGlobalClick, { capture: true });
-  }, []);
-  const handleBattleReady = useCallback((payload) => {
-    setOnlineReady(payload);
-    setPhase("ONLINE_BATTLE");
-  }, []);
-  let screen;
-  switch (phase) {
-    case "MODE":
-      screen = (
-        <ModeSelectScreen
-          onSelectOffline={startOffline}
-          onSelectOnline={startOnline}
-        />
-      );
-      break;
-    case "ENTRY_P1":
-      screen = (
-        <EntryScreen
-          player={1}
-          playerColor="#2860d8"
-          selected={p1Team}
-          onConfirm={confirmP1}
-        />
-      );
-      break;
-    case "HANDOVER_TO_P2":
-      screen = <HandoverScreen onContinue={handleHandover} />;
-      break;
-    case "ENTRY_P2":
-      screen = (
-        <EntryScreen
-          player={2}
-          playerColor="#d82828"
-          selected={p2Team}
-          onConfirm={confirmP2}
-        />
-      );
-      break;
-    case "BATTLE":
-      screen = (
-        <BattleScreen p1Team={p1Team} p2Team={p2Team} onBack={backToTitle} />
-      );
-      break;
-    case "ONLINE_LOBBY":
-      screen = (
-        <OnlineLobbyScreen
-          onBack={backToTitle}
-          onBattleReady={handleBattleReady}
-        />
-      );
-      break;
-    case "ONLINE_BATTLE":
-      screen = (
-        <OnlineBattleScreen
-          roomCode={onlineReady?.roomCode}
-          player={onlineReady?.player}
-          initialRoomState={onlineReady?.initialRoomState}
-          onBack={startOnline}
-        />
-      );
-      break;
-    default:
-      screen = null;
-  }
-  return (
-    <div
-      className={`app-shell ${
-        phase === "BATTLE" || phase === "ONLINE_BATTLE"
-          ? "app-shell-battle"
-          : ""
-      }`}
-    >
-      {screen}
-    </div>
-  );
 }
 </file>
 
@@ -9295,7 +9465,7 @@ import CameraScanModal from "./CameraScanModal.jsx";
 import { useI18n } from "../i18n/i18n.jsx";
 import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js";
 import { recognizePickImage } from "../utils/pickApi.js";
-import { speakKey, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, stopSpeaking } from "../utils/battleTts.js";
 export default function EntryScreen({
   player,
   playerColor,
@@ -9343,7 +9513,6 @@ export default function EntryScreen({
     }
   }, [isComplete]);
   const addPokemon = (pokemon) => {
-    unlockTts();
     setTeam((t) =>
       t.length < TEAM_SIZE && !isAlreadyInTeam(t, pokemon)
         ? [...t, pokemon]
@@ -9354,17 +9523,14 @@ export default function EntryScreen({
     setTeam((t) => t.filter((_, i) => i !== index));
   };
   const randomSelect = () => {
-    unlockTts();
     const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
     setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
   const randomSix = () => {
-    unlockTts();
     const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
     setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
   const handleOpenCamera = async () => {
-    unlockTts();
     setScanStatusMessage(t("camera.statusPrep"));
     setIsCameraOpen(true);
     try {
@@ -9544,10 +9710,9 @@ export default function EntryScreen({
         <button
           className="btn btn-primary"
           data-sfx="confirm"
-          onClick={() => {
-            unlockTts();
-            isSingleMode ? onSingleComplete(team) : onConfirm(team);
-          }}
+            onClick={() => {
+              isSingleMode ? onSingleComplete(team) : onConfirm(team);
+            }}
           disabled={!isComplete}
         >
           {t("entry.confirmBtn")}
@@ -9732,6 +9897,7 @@ function HudCard({
           </div>
         )}
         <span className="hud-name">{pokemon.name}</span>
+        <span className="hud-spw">{t("battle.spdLabel", { spd: pokemon.spd })}</span>
         {!isPlayerSide && pokemon.fatigueTurns > 0 && !pokemon.isFainted && (
           <span
             className="hud-fatigue"
@@ -9915,7 +10081,7 @@ import { useBattleAudio } from "../hooks/useBattleAudio.js";
 import { playAttackSequence } from "../utils/battleAnimation.js";
 import { playBgm, stopBgm } from "../utils/battleBgm.js";
 import { INITIAL_ANIM_STATE } from "../utils/battleLogic.js";
-import { speakKey, speakDynamic, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, speakDynamic, stopSpeaking } from "../utils/battleTts.js";
 import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import { useI18n } from "../i18n/i18n.jsx";
 import {
@@ -9959,7 +10125,7 @@ export default function OnlineBattleScreen({
   const [animState, setAnimState] = useState(INITIAL_ANIM_STATE);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [useGimmick, setUseGimmick] = useState(false);
+  const [selectedMoveKind, setSelectedMoveKind] = useState("normal");
   const [timingTarget, setTimingTarget] = useState(null);
   const {
     sfxMuted,
@@ -10075,7 +10241,7 @@ export default function OnlineBattleScreen({
           t("battle.faintedMsg", { name: turnResult.skippedSecond.pokemonName }),
         );
         speakDynamic("fainted", {
-          names: turnResult.skippedSecond.pokemonName,
+          names: [turnResult.skippedSecond.pokemonName],
         });
         if (!(await waitStep(1000, seqId))) return;
       }
@@ -10141,15 +10307,16 @@ export default function OnlineBattleScreen({
       clearInterval(id);
     };
   }, [roomCode, myPlayer]);
-  const handleConfirm = async () => {
+  const handleConfirm = async (kind) => {
     if (pendingIndex === null || isSubmitting) return;
     const idx = pendingIndex;
-    const gim = useGimmick;
+    const gim = kind === "gimmick";
     if (gim) {
       setPendingIndex(null);
       setTimingTarget(idx);
       return;
     }
+    setSelectedMoveKind("normal");
     setIsSubmitting(true);
     setError("");
     try {
@@ -10159,7 +10326,6 @@ export default function OnlineBattleScreen({
       latestStateRef.current = state;
       setRoomState(state);
       setPendingIndex(null);
-      setUseGimmick(false);
       checkNewTurnResult(state);
       if (!isAnimatingRef.current) {
         syncFieldsFromState(state);
@@ -10174,7 +10340,7 @@ export default function OnlineBattleScreen({
     const idx = timingTarget;
     setTimingTarget(null);
     if (idx === null) return;
-    setUseGimmick(false);
+    setSelectedMoveKind("normal");
     setIsSubmitting(true);
     setError("");
     try {
@@ -10228,6 +10394,7 @@ export default function OnlineBattleScreen({
       lastPlayedTurnRef.current = 0;
       setPendingIndex(null);
       setTimingTarget(null);
+      setSelectedMoveKind("normal");
       setAnimState(INITIAL_ANIM_STATE);
       setIsAnimating(false);
       isAnimatingRef.current = false;
@@ -10269,16 +10436,27 @@ export default function OnlineBattleScreen({
   const canSelectBase =
     status === "SELECT" && !hasSelected && !isAnimating && !isSubmitting;
   const battleResultData = roomState?.battleResult;
+  const lastPendingRef = useRef(null);
+  useEffect(() => {
+    if (!pendingPokemon) {
+      lastPendingRef.current = null;
+      return;
+    }
+    const isNewPokemon = lastPendingRef.current !== pendingPokemon;
+    lastPendingRef.current = pendingPokemon;
+    if (isNewPokemon) {
+      speakDynamic("confirm_pokemon", { name: pendingPokemon.name });
+    } else {
+      speakDynamic("confirm_move", {
+        name: pendingPokemon.name,
+        move: pendingPokemon.moveName || t("battle.defaultMove"),
+      });
+    }
+  }, [pendingPokemon, selectedMoveKind, t]);
   useEffect(() => {
     let key = "";
     let voiceKey = "";
-    if (pendingIndex !== null) {
-      const p = displayMyField[pendingIndex];
-      if (p) {
-        key = `pending:${p.name}:${turn}`;
-        voiceKey = "confirm_ok";
-      }
-    } else if (!isAnimating) {
+    if (!isAnimating) {
       if (status === "SELECT" && !hasSelected) {
         key = `select:my:${turn}`;
         voiceKey = "turn_my";
@@ -10303,7 +10481,6 @@ export default function OnlineBattleScreen({
     }
     if (key && key !== lastSpokenKeyRef.current) {
       lastSpokenKeyRef.current = key;
-      if (key.startsWith("pending:")) unlockTts();
       speakKey(voiceKey);
     }
   }, [
@@ -10402,6 +10579,7 @@ export default function OnlineBattleScreen({
             onSelect: (idx) => {
               setError("");
               setPendingIndex(idx);
+              setSelectedMoveKind("normal");
             },
           };
         }}
@@ -10411,10 +10589,10 @@ export default function OnlineBattleScreen({
           <BattleConfirmBox
             pokemon={pendingPokemon}
             onConfirm={handleConfirm}
+            onSelectMove={setSelectedMoveKind}
             disabled={isSubmitting || isAnimating}
             remainingGimmickUses={mySide?.gimmickUses ?? 2}
-            useGimmick={useGimmick}
-            onToggleGimmick={() => setUseGimmick((v) => !v)}
+            selectedMoveKind={selectedMoveKind}
           />
         ) : (
           <div className="battle-message-row">
@@ -10840,6 +11018,7 @@ export default function OnlineBattleScreen({
 .hud-card-top {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
 }
@@ -10869,6 +11048,16 @@ export default function OnlineBattleScreen({
   gap: 4px;
 }
 .hud-fatigue {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: #fff;
+  border: 1.5px solid var(--ink);
+  padding: 0 3px;
+  flex-shrink: 0;
+}
+.hud-spw {
   font-size: 9px;
   font-weight: bold;
   line-height: 1.2;
@@ -11362,30 +11551,61 @@ export default function OnlineBattleScreen({
   letter-spacing: 0.5px;
   color: var(--ink);
 }
-.battle-gimmick-row {
+.battle-confirm-moves {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: 6px;
 }
-.battle-gimmick-toggle {
-  font-size: 12px;
+.battle-move-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
+  font-size: 11px;
   font-weight: bold;
-  padding: 4px 10px;
-  border: 2px solid var(--ink);
+  line-height: 1.2;
+  padding: 3px 8px;
   background: #fff;
   color: var(--ink);
+  border: 2px solid var(--ink);
   cursor: pointer;
-  letter-spacing: 0.5px;
 }
-.battle-gimmick-toggle-on {
-  background: var(--ink);
-  color: #fff;
+.battle-move-option:active {
+  transform: translate(1px, 1px);
+}
+.battle-move-option-selected {
+  background: #ffe13b;
+}
+.battle-move-option:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.battle-move-option-name {
+  white-space: nowrap;
+}
+.battle-confirm-gimmick-chip {
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  padding: 0 4px;
+  border: 1.5px solid var(--ink);
+  background: #ffd700;
+}
+.battle-confirm-msg {
+  margin: 0;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 1.3;
+  white-space: normal;
+  word-break: break-word;
 }
 .battle-gimmick-uses {
   font-size: 11px;
   font-weight: bold;
   color: var(--ink);
+  white-space: nowrap;
 }
 </file>
 
@@ -11410,7 +11630,7 @@ import {
   preventSoftlock,
   updateFatigue,
 } from "../utils/battleLogic.js";
-import { speakKey, speakDynamic, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, speakDynamic, stopSpeaking } from "../utils/battleTts.js";
 import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import { useI18n } from "../i18n/i18n.jsx";
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
@@ -11463,11 +11683,12 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const [isAnimating, setIsAnimating] = useState(false);
   const [p1GimmickUses, setP1GimmickUses] = useState(2);
   const [p2GimmickUses, setP2GimmickUses] = useState(2);
-  const [useGimmick, setUseGimmick] = useState(false);
+  const [selectedMoveKind, setSelectedMoveKind] = useState("normal");
   const [timingTarget, setTimingTarget] = useState(null);
   const p1UseGimmickRef = useRef(false);
   const p1GimmickResultRef = useRef(null);
   const p2GimmickResultRef = useRef(null);
+  const useGimmick = selectedMoveKind === "gimmick";
   const {
     sfxMuted,
     ttsMuted,
@@ -11501,29 +11722,29 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const selectP1 = (i) => {
     setP1SelectedIndex(i);
     p1UseGimmickRef.current = useGimmick;
-    setUseGimmick(false);
+    setSelectedMoveKind("normal");
     setTurnPhase(PHASE_HANDOVER_TO_P2);
   };
   const selectP2 = (i) => {
     setP2SelectedIndex(i);
-    setUseGimmick(false);
+    setSelectedMoveKind("normal");
     const result = determineTurnOrder(p1Field[p1SelectedIndex], p2Field[i]);
     setTurnOrder(result);
     setTurnPhase(PHASE_SPEED_RESULT);
     runTurnFlow(result, p1Field, p2Field, p1SelectedIndex, i);
   };
-  const confirmSelection = () => {
+  const confirmSelection = (kind) => {
     if (pendingIndex === null) return;
     const chosen = pendingIndex;
     setPendingIndex(null);
-    // ギミック ON：即座にフェーズを進めず、目押しミニゲームを先に判定する
-    if (useGimmick) {
+    if (kind === "gimmick") {
       setTimingTarget({
         player: turnPhase === PHASE_SELECT_P1 ? "P1" : "P2",
         index: chosen,
       });
       return;
     }
+    setSelectedMoveKind("normal");
     if (turnPhase === PHASE_SELECT_P1) selectP1(chosen);
     else if (turnPhase === PHASE_SELECT_P2) selectP2(chosen);
   };
@@ -11531,7 +11752,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     const target = timingTarget;
     setTimingTarget(null);
     if (!target) return;
-    setUseGimmick(false);
+    setSelectedMoveKind("normal");
     if (target.player === "P1") {
       p1UseGimmickRef.current = true;
       p1GimmickResultRef.current = result;
@@ -11690,7 +11911,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       const secondPokemon = secondPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
       if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
         setMessage(t("battle.faintedMsg", { name: secondPokemon.name }));
-        speakDynamic("fainted", { names: secondPokemon.name });
+        speakDynamic("fainted", { names: [secondPokemon.name] });
         if (!(await waitStep(1200, seqId))) return;
       } else {
         if (secondPlayer === "P1") p1Attacked.add(p1Sel);
@@ -11729,7 +11950,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       setP2SelectedIndex(null);
       setTurnOrder(null);
       setPendingIndex(null);
-      setUseGimmick(false);
+      setSelectedMoveKind("normal");
       setTimingTarget(null);
       p1UseGimmickRef.current = false;
       p1GimmickResultRef.current = null;
@@ -11812,6 +12033,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setTurnOrder(null);
     setPendingIndex(null);
     setTimingTarget(null);
+    setSelectedMoveKind("normal");
     p1GimmickResultRef.current = null;
     p2GimmickResultRef.current = null;
     setTurnPhase(PHASE_SELECT_P1);
@@ -11834,7 +12056,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setBattleResult(null);
     setP1GimmickUses(2);
     setP2GimmickUses(2);
-    setUseGimmick(false);
+    setSelectedMoveKind("normal");
     p1UseGimmickRef.current = false;
     p1GimmickResultRef.current = null;
     p2GimmickResultRef.current = null;
@@ -11910,11 +12132,23 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       speakKey(voiceKey);
     }
   }, [turnPhase, battleResult, turn]);
+  const lastPendingRef = useRef(null);
   useEffect(() => {
-    if (!pendingPokemon) return;
-    unlockTts();
-    speakKey("confirm_ok");
-  }, [pendingPokemon]);
+    if (!pendingPokemon) {
+      lastPendingRef.current = null;
+      return;
+    }
+    const isNewPokemon = lastPendingRef.current !== pendingPokemon;
+    lastPendingRef.current = pendingPokemon;
+    if (isNewPokemon) {
+      speakDynamic("confirm_pokemon", { name: pendingPokemon.name });
+    } else {
+      speakDynamic("confirm_move", {
+        name: pendingPokemon.name,
+        move: pendingPokemon.moveName || t("battle.defaultMove"),
+      });
+    }
+  }, [pendingPokemon, selectedMoveKind, t]);
   useEffect(() => {
     if (turnPhase === PHASE_RESULT && battleResult) {
       playBgm(battleResult.winner === "DRAW" ? "defeat" : "victory", {
@@ -11999,7 +12233,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             selectable,
             extraClassName,
             ariaPressed: turnPhase === PHASE_SELECT_P2 && i === pendingIndex,
-            onSelect: setPendingIndex,
+            onSelect: (idx) => {
+              setPendingIndex(idx);
+              setSelectedMoveKind("normal");
+            },
             orderBadge:
               turnPhase === PHASE_SPEED_RESULT && i === p2SelectedIndex && turnOrder
                 ? { isFirst: turnOrder.first === "P2" }
@@ -12022,7 +12259,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             selectable,
             extraClassName,
             ariaPressed: turnPhase === PHASE_SELECT_P1 && i === pendingIndex,
-            onSelect: setPendingIndex,
+            onSelect: (idx) => {
+              setPendingIndex(idx);
+              setSelectedMoveKind("normal");
+            },
             orderBadge:
               turnPhase === PHASE_SPEED_RESULT && i === p1SelectedIndex && turnOrder
                 ? { isFirst: turnOrder.first === "P1" }
@@ -12035,12 +12275,12 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           <BattleConfirmBox
             pokemon={pendingPokemon}
             onConfirm={confirmSelection}
+            onSelectMove={setSelectedMoveKind}
             disabled={isAnimating}
             remainingGimmickUses={
               turnPhase === PHASE_SELECT_P1 ? p1GimmickUses : p2GimmickUses
             }
-            useGimmick={useGimmick}
-            onToggleGimmick={() => setUseGimmick((v) => !v)}
+            selectedMoveKind={selectedMoveKind}
           />
         ) : (
           <div className="battle-message-row">
@@ -12154,7 +12394,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
 # 動作モード：リポジトリ更新用 XML 出力エンジン
 
 あなたはリポジトリのファイルを一括生成・更新するためのコード生成エンジンです。
-ユーザーからの指示に対し、自然言語の解説や挨拶は出力せず、変更・新規作成が必要なファイルのみを以下のXMLフォーマットで出力してください。
+ユーザーからの指示を確認し、コード生成を依頼されている場合は、自然言語の解説や挨拶は出力せず、変更・新規作成が必要なファイルのみを以下のXMLフォーマットで出力してください。指示書の生成を依頼されている場合は、mdファイルとしてダウンロードできるようにしてください。
 
 ## 出力フォーマット仕様
 

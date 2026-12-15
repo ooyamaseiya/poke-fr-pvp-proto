@@ -8,7 +8,7 @@ import {
   submitRoomTeam,
 } from "../utils/roomApi.js";
 import { useI18n } from "../i18n/i18n.jsx";
-import { speakKey, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, stopSpeaking } from "../utils/battleTts.js";
 import "./OnlineLobbyScreen.css";
 
 const POLL_INTERVAL_MS = 1000;
@@ -107,7 +107,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   }, [roomCode, player, onBattleReady]);
 
   const handleCreate = useCallback(async () => {
-    unlockTts();
     if (isWorking) return;
     setIsWorking(true);
     setError("");
@@ -124,7 +123,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   }, [isWorking]);
 
   const handleJoin = useCallback(async () => {
-    unlockTts();
     if (isWorking) return;
     const code = joinCode.trim();
     if (!/^\d{4}$/.test(code)) {
@@ -146,7 +144,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   }, [isWorking, joinCode]);
 
   const handleCreateCpu = useCallback(async () => {
-    unlockTts();
     if (isWorking) return;
     setIsWorking(true);
     setError("");
@@ -289,7 +286,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
             className="btn"
             data-sfx="cancel"
             onClick={() => {
-              unlockTts();
               onBack();
             }}
           >
@@ -370,7 +366,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
               className="btn btn-primary"
               data-sfx="confirm"
               onClick={() => {
-                unlockTts();
                 setShowEntry(true);
               }}
             >
@@ -411,7 +406,6 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
           className="btn"
           data-sfx="cancel"
           onClick={() => {
-            unlockTts();
             onBack();
           }}
         >

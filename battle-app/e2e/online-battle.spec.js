@@ -152,11 +152,12 @@ test("仮選択：スプライトカード＋HUDカード、確認ボックス�
   await selectable.first().click();
 
   // 確認ボックス：ポケモン名・技名・こうげき・すばやさ・OKボタン
+  // （先頭は POKEMON_MASTER 先頭のラプラス：atk 112 / spd 3）
   const confirmBox = page.locator(".battle-confirm-box");
   await expect(confirmBox).toBeVisible();
-  await expect(page.locator(".battle-confirm-name")).toContainText("グラードン");
-  await expect(page.locator(".battle-confirm-move")).toContainText("だんがいのつるぎ");
-  await expect(confirmBox).toContainText("こうげき: 110");
+  await expect(page.locator(".battle-confirm-name")).toContainText("ラプラス");
+  await expect(page.locator(".battle-confirm-move")).toContainText("れいとうビーム");
+  await expect(confirmBox).toContainText("こうげき: 112");
   await expect(confirmBox).toContainText("すばやさ: 3");
   await expect(page.locator(".battle-confirm-ok")).toBeVisible();
   // 旧 .battle-confirm-target は存在しないこと
@@ -173,9 +174,9 @@ test("仮選択：スプライトカード＋HUDカード、確認ボックス�
   const hudSelectable = page.locator(".hud-card-selectable");
   expect(await hudSelectable.count()).toBe(3);
   await hudSelectable.nth(1).click();
-  // 確認ボックスが選択変更された内容（2体目：ディアルガ）に更新される
-  await expect(page.locator(".battle-confirm-name")).toContainText("ディアルガ");
-  await expect(page.locator(".battle-confirm-move")).toContainText("ダイアウール");
+  // 確認ボックスが選択変更された内容（2体目：ユキノオー）に更新される
+  await expect(page.locator(".battle-confirm-name")).toContainText("ユキノオー");
+  await expect(page.locator(".battle-confirm-move")).toContainText("ふぶき");
   expect(pageErrors).toEqual([]);
 });
 
@@ -220,7 +221,7 @@ test("攻撃実行：演出完了で TURN 2/6、疲労バッジ（💦2）と選
     timeout: 30_000,
   });
 
-  // 攻撃した2体（味方グラードン + 敵=CPUのグラードン）のHUDに疲労マーク（💦2）：
+  // 攻撃した2体（味方ラプラス + 敵=CPUのラプラス）のHUDに疲労マーク（💦2）：
   // 演出完了まで待機：演出中の表示フィールドはダメージのみで疲労は 0。
   // 演出終了後の syncFieldsFromState で疲労付きフィールドが反映されマーク出現。
   await expect(page.locator(".hud-fatigue")).toHaveCount(2, {

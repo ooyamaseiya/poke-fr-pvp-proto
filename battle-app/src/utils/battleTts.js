@@ -1,33 +1,16 @@
-// 音声ガイドモジュール：ja の固定ガイダンスは VOICEVOX 生成 wav（/voices/ja/*.wav）で
-// 確実に再生する。ja 固定ガイダンスは Web Speech API へのフォールバックを禁止し、
-// 再生失敗時は console.error するだけで静かに中止する（policy reject を TTS 読上げに変換しない）。
-// en は Web Speech API のみ（locales[lang].voice / voiceDynamic のテキストを読む）
-// 自動再生ポリシー対策（iOS / Safari）：未解除時のみ unlockTts() により空文字・
-// 非常に短い無音発話を 1 回だけ実行して音声エンジンを起こす
+// 音声ガイドモジュール：固定・動的ガイダンスすべてを VOICEVOX（ずんだもん）生成 wav で再生する。
+// ブラウザ標準 TTS は完全に廃止。wav 未生成・404・自動再生ブロック時は
+// フォールバックせず console.warn で無音のまま安全に終了する（en にも wav ソースがないため
+// 同様に無音で扱う）。
 // 全処理は try/catch で囲む：非対応環境・例外・ミュート中は静かに無視する（絶対にアプリをクラッシュさせない）
 
-import jaLocale from "../i18n/locales/ja.json";
-import enLocale from "../i18n/locales/en.json";
-
-const LOCALES = { ja: jaLocale, en: enLocale };
 const TTS_MUTED_KEY = "pokemon_battle_tts_muted";
-const LANG_KEY = "pokemon_battle_lang";
 
 let ttsMuted = false;
 try {
   const saved = window.localStorage.getItem(TTS_MUTED_KEY);
   if (saved === "1" || saved === "true") ttsMuted = true;
 } catch (e) {
-}
-
-// 言語判定は React コンテキストに依存させない（非 React モジュールから呼ばれるため）
-function getLang() {
-  try {
-    const saved = window.localStorage.getItem(LANG_KEY);
-    return saved === "en" ? "en" : "ja";
-  } catch (e) {
-    return "ja";
-  }
 }
 
 export function getTtsMuted() {
@@ -45,132 +28,151 @@ export function setTtsMuted(muted) {
   }
 }
 
-// ja 読み上げ用のローマ字・表記正規化（en では P1/P2 のまま読みたいため非適用）
-export function normalizeSpeechText(text) {
-  let t = String(text ?? "");
-  const REPLACEMENTS = [
-    ["P1", "プレイヤー1"],
-    ["P2", "プレイヤー2"],
-    ["CPU", "コンピューター"],
-    ["HP", "エイチピー"],
-    ["OK", "オッケー"],
-  ];
-  for (const [from, to] of REPLACEMENTS) {
-    t = t.split(from).join(to);
-  }
-  t = t.replace(/\s+/g, " ").trim();
-  return t;
-}
-
-function canSpeak() {
-  return typeof window !== "undefined" && "speechSynthesis" in window;
-}
-
-// 再生中の wav 音声（speakKey 由来）を停止する。
-// Audio.play() の rejection は握りつぶして pageerror 化させない
-let currentAudioEl = null;
-function stopCurrentAudio() {
-  if (currentAudioEl) {
-    const el = currentAudioEl;
-    currentAudioEl = null;
-    try {
-      el.pause();
-      // 次発話で同じファイルの先頭から再生されるよう位置もリセット
-      el.currentTime = 0;
-    } catch (e) {
-    }
-  }
-}
+// 単一再生スロット：新シークエンスは旧 Audio を無効化し、旧 onended/onerror の
+// 遅延コールバックで旧キューを復活させない（連打・画面遷移の競合防止）
+let activeSession = null;
 
 export function stopSpeaking() {
-  stopCurrentAudio();
-  if (!canSpeak()) return;
-  try {
-    window.speechSynthesis.cancel();
-  } catch (e) {
+  const session = activeSession;
+  activeSession = null;
+  if (session) {
+    for (const audio of session.audios) {
+      try {
+        audio.pause();
+      } catch (e) {
+      }
+    }
   }
 }
 
-// interrupt=true のとき cancel() してから新しい発話を再生（連打による渋滞防止）
-export function speak(text, { interrupt = true, rate = 1.05, pitch = 1.15 } = {}) {
-  if (!canSpeak()) return;
+// 複数 WAV を順番に再生する。
+// 1 トラックが 404・未生成のときはブラウザ TTS へフォールバックせず警告して
+// そのシークエンス全体を安全に終了する
+export function playVoiceSequence(paths, { interrupt = true } = {}) {
   if (ttsMuted) return;
-  const lang = getLang();
-  const normalized =
-    lang === "ja" ? normalizeSpeechText(text) : String(text ?? "").trim();
-  if (!normalized) return;
-  try {
-    if (interrupt) {
-      stopCurrentAudio();
-      window.speechSynthesis.cancel();
+  const trackList = (Array.isArray(paths) ? paths : [paths]).filter(
+    (p) => typeof p === "string" && p !== "",
+  );
+  if (trackList.length === 0) return;
+  if (interrupt) stopSpeaking();
+  const session = { index: 0, audios: [] };
+  activeSession = session;
+
+  const playNext = () => {
+    if (activeSession !== session) return; // stopSpeaking・新シークエンスで無効化済み
+    const src = trackList[session.index];
+    if (src === undefined) {
+      activeSession = null;
+      return;
     }
-    const uttr = new SpeechSynthesisUtterance(normalized);
-    uttr.lang = lang === "ja" ? "ja-JP" : "en-US";
-    uttr.rate = rate;
-    uttr.pitch = pitch;
-    try {
-      const prefix = lang === "ja" ? "ja" : "en";
-      const voices = window.speechSynthesis.getVoices();
-      const matched = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
-      if (matched) uttr.voice = matched;
-    } catch (e) {
-    }
-    window.speechSynthesis.speak(uttr);
-  } catch (e) {
+    session.index += 1;
+    const audio = new Audio(src);
+    session.audios.push(audio);
+    audio.onended = () => {
+      if (activeSession === session) playNext();
+    };
+    audio.onerror = () => {
+      if (activeSession !== session) return;
+      activeSession = null;
+      console.warn("[battleTts] voice wav unavailable:", src);
+    };
+    audio.play().catch(() => {
+      // 自発の pause()（連打・画面遷移）による AbortError は正常停止なのでログしない
+      if (activeSession !== session) return;
+      activeSession = null;
+      console.warn("[battleTts] voice play blocked:", src);
+    });
+  };
+  playNext();
+}
+
+const VOICE_BASE = "/voices/ja";
+
+// 動的シークエンスの接続パーツ（固定パス：scripts/generate-voices.mjs が生成）
+const PART_VOICES = {
+  confirm_prompt: `${VOICE_BASE}/parts/confirm_prompt.wav`,
+  particle_no: `${VOICE_BASE}/parts/particle_no.wav`,
+  fainted_suffix: `${VOICE_BASE}/parts/fainted_suffix.wav`,
+  and_conjunction: `${VOICE_BASE}/parts/and_conjunction.wav`,
+};
+
+let manifestPromise = null;
+function loadVoiceManifest() {
+  if (!manifestPromise) {
+    manifestPromise = fetch(`${VOICE_BASE}/manifest.json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null);
   }
+  return manifestPromise;
+}
+
+// 起動時プリロード：最初の動的音声で manifest fetch の往復を待たせない
+export function preloadVoiceManifest() {
+  loadVoiceManifest();
 }
 
 // ja の固定ガイダンスは voicevox 生成 wav のみで再生する。
-// 再生失敗（404・自動再生ブロック等）はログ出力のみで、ja 固定ガイダンスの
-// Web Speech API 読上げは行わない（元 TTS の「〜なのだ！」読上げ混入を防止）
-export function speakKey(voiceKey, { interrupt = true } = {}) {
+// 再生失敗（404・自動再生ブロック等）はログ出力のみで Web Speech API 読上げは行わない
+export function speakKey(voiceKey, options = {}) {
+  playVoiceSequence([`${VOICE_BASE}/${voiceKey}.wav`], options);
+}
+
+// manifest.json（名→相対 wav パス）から動的シークエンスを組み立てて再生する。
+// 参照 wav が未生成のときは警告してシークエンス全体をスキップする（TTS フォールバック禁止）
+export async function speakDynamic(dynamicKey, params, options = {}) {
   if (ttsMuted) return;
-  if (interrupt) stopSpeaking();
-  const lang = getLang();
-  if (lang === "ja") {
-    const src = `/voices/ja/${voiceKey}.wav`;
-    const audio = new Audio(src);
-    currentAudioEl = audio;
-    audio.onended = () => {
-      if (currentAudioEl === audio) currentAudioEl = null;
-    };
-    audio.play().catch((err) => {
-      // 自発の pause()（連打・画面遷移）による AbortError は正常停止なのでログしない
-      if (currentAudioEl === audio) {
-        currentAudioEl = null;
-        console.error("[battleTts] voice play failed:", src, err);
-      }
-    });
+  const manifest = await loadVoiceManifest();
+  if (!manifest) {
+    console.warn("[battleTts] voice manifest unavailable:", dynamicKey);
     return;
   }
-  const text = LOCALES[lang]?.voice?.[voiceKey] ?? jaLocale.voice?.[voiceKey];
-  if (text) speak(text, { interrupt });
-}
-
-// 動的パラメータ付きテキスト（ポケモン名等）を現在言語の voiceDynamic テンプレートで読み上げる
-export function speakDynamic(dynamicKey, params, { interrupt = true, rate = 1.05, pitch = 1.15 } = {}) {
-  const lang = getLang();
-  const template =
-    LOCALES[lang]?.voiceDynamic?.[dynamicKey] ?? jaLocale.voiceDynamic?.[dynamicKey];
-  if (!template) return;
-  let text = template;
-  for (const [name, value] of Object.entries(params ?? {})) {
-    text = text.split(`{${name}}`).join(String(value));
+  const toSrc = (rel) => (rel ? `${VOICE_BASE}/${rel}` : null);
+  const pokemonWav = toSrc(manifest.pokemon?.[String(params?.name ?? "")]);
+  const moveWav = toSrc(manifest.moves?.[String(params?.move ?? "")]);
+  let tracks = null;
+  if (dynamicKey === "confirm_pokemon") {
+    tracks = pokemonWav ? [pokemonWav, PART_VOICES.confirm_prompt] : null;
+  } else if (dynamicKey === "confirm_move") {
+    tracks =
+      pokemonWav && moveWav
+        ? [
+            pokemonWav,
+            PART_VOICES.particle_no,
+            moveWav,
+            PART_VOICES.confirm_prompt,
+          ]
+        : null;
+  } else if (dynamicKey === "attack_announce") {
+    tracks =
+      pokemonWav && moveWav
+        ? [pokemonWav, PART_VOICES.particle_no, moveWav]
+        : null;
+  } else if (dynamicKey === "fainted") {
+    const names = (
+      Array.isArray(params?.names) ? params.names : [params?.names]
+    )
+      .map((n) => String(n ?? ""))
+      .filter(Boolean);
+    if (names.length > 0) {
+      const nameTracks = [];
+      for (const [i, name] of names.entries()) {
+        const wav = toSrc(manifest.pokemon?.[name]);
+        if (!wav) {
+          nameTracks.length = 0;
+          break;
+        }
+        if (i > 0) nameTracks.push(PART_VOICES.and_conjunction);
+        nameTracks.push(wav);
+      }
+      tracks =
+        nameTracks.length > 0
+          ? [...nameTracks, PART_VOICES.fainted_suffix]
+          : null;
+    }
   }
-  speak(text, { interrupt, rate, pitch });
-}
-
-let ttsUnlocked = false;
-export function unlockTts() {
-  if (ttsUnlocked) return;
-  if (!canSpeak()) return;
-  ttsUnlocked = true;
-  try {
-    const uttr = new SpeechSynthesisUtterance("。");
-    uttr.lang = "ja-JP";
-    uttr.volume = 0;
-    uttr.rate = 1;
-    window.speechSynthesis.speak(uttr);
-  } catch (e) {
+  if (!tracks) {
+    console.warn("[battleTts] voice wav missing, skipped:", dynamicKey);
+    return;
   }
+  playVoiceSequence(tracks, options);
 }

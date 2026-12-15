@@ -187,7 +187,7 @@ try {
   // =========================================================================
   console.log("\n--- シナリオ 3：CPU対戦 完走〜再戦 ---");
 
-  // fixedDamage=200：1回の攻撃でフィールド上の全ポケモン（maxHp ≤ 180）を倒せる
+  // fixedDamage=200：KO 数での速決で数ターン内にリザルトへ（テスト所要時間の抑制）
   const cfg3 = await fetch(`${BATTLE_BASE}/__mock/config`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -228,17 +228,21 @@ try {
       break;
     }
 
-    // 控え交代モーダル：先頭の控えで交代
+    // 控え交代モーダル：先頭の控えで交代。
+    // 複数ひんし時は交代ごとにモーダルが再表示されるため、
+    // 行が1減るかモーダル消滅・リザルト到達まで待機する。
     const benchModal = page.locator(".bench-select-modal");
     if (await benchModal.isVisible()) {
+      const rowsBefore = await benchModal.locator(".bench-select-modal-row").count();
       await benchModal.locator(".bench-select-modal-row").first().click();
-      // 交代完了（モーダル消滅）またはリザルト到達まで待機
       await page
         .waitForFunction(
-          () =>
-            !document.querySelector(".bench-select-modal") ||
-            !!document.querySelector(".result-modal"),
-          null,
+          (before) => {
+            const modal = document.querySelector(".bench-select-modal");
+            const rows = modal ? modal.querySelectorAll(".bench-select-modal-row").length : 0;
+            return !!document.querySelector(".result-modal") || !modal || rows < before;
+          },
+          rowsBefore,
           { timeout: 10000 },
         )
         .catch(() => {});

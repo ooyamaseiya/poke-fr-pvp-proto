@@ -18,7 +18,7 @@ import {
   preventSoftlock,
   updateFatigue,
 } from "../utils/battleLogic.js";
-import { speakKey, speakDynamic, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, speakDynamic, stopSpeaking } from "../utils/battleTts.js";
 import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import { useI18n } from "../i18n/i18n.jsx";
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
@@ -328,7 +328,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       const secondPokemon = secondPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
       if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
         setMessage(t("battle.faintedMsg", { name: secondPokemon.name }));
-        speakDynamic("fainted", { names: secondPokemon.name });
+        speakDynamic("fainted", { names: [secondPokemon.name] });
         if (!(await waitStep(1200, seqId))) return;
       } else {
         if (secondPlayer === "P1") p1Attacked.add(p1Sel);
@@ -567,15 +567,24 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     }
   }, [turnPhase, battleResult, turn]);
 
-  // 技選択状態の変化（ポケモン切替・通常/ギミック切替）のたびに
-  // 選択中の技名を含む確認音声を流す
+  // ポケモン選択時は confirm_pokemon、技タイプ（通常/ギミック）切替時は
+  // confirm_move を再生する（連打時は interrupt で直前の音声を即座に停止）
+  const lastPendingRef = useRef(null);
   useEffect(() => {
-    if (!pendingPokemon) return;
-    unlockTts();
-    speakDynamic("confirm_move", {
-      name: pendingPokemon.name,
-      move: pendingPokemon.moveName || t("battle.defaultMove"),
-    });
+    if (!pendingPokemon) {
+      lastPendingRef.current = null;
+      return;
+    }
+    const isNewPokemon = lastPendingRef.current !== pendingPokemon;
+    lastPendingRef.current = pendingPokemon;
+    if (isNewPokemon) {
+      speakDynamic("confirm_pokemon", { name: pendingPokemon.name });
+    } else {
+      speakDynamic("confirm_move", {
+        name: pendingPokemon.name,
+        move: pendingPokemon.moveName || t("battle.defaultMove"),
+      });
+    }
   }, [pendingPokemon, selectedMoveKind, t]);
 
   useEffect(() => {

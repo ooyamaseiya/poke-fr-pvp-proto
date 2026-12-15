@@ -50,7 +50,7 @@ export async function playAttackSequence({
 
   if (faintedNames.length > 0) {
     playFaintSfx();
-    speakDynamic("fainted", { names: faintedNames.join("と") });
+    speakDynamic("fainted", { names: faintedNames });
   }
   if (!(await waitStep(550))) return false;
 

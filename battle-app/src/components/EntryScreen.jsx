@@ -4,7 +4,7 @@ import CameraScanModal from "./CameraScanModal.jsx";
 import { useI18n } from "../i18n/i18n.jsx";
 import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js";
 import { recognizePickImage } from "../utils/pickApi.js";
-import { speakKey, stopSpeaking, unlockTts } from "../utils/battleTts.js";
+import { speakKey, stopSpeaking } from "../utils/battleTts.js";
 
 // 6体エントリー画面（P1 / P2 共用）：singlePlayerLabel 指定時は 1プレイヤー専用モード
 export default function EntryScreen({
@@ -61,7 +61,6 @@ export default function EntryScreen({
   }, [isComplete]);
 
   const addPokemon = (pokemon) => {
-    unlockTts();
     setTeam((t) =>
       t.length < TEAM_SIZE && !isAlreadyInTeam(t, pokemon)
         ? [...t, pokemon]
@@ -76,19 +75,16 @@ export default function EntryScreen({
   // POKEMON_MASTER は固有ポケモンのみの配列のため、シャッフル先頭6体で重複なし。
   // マスタ総数が6未満のときは重複なしで選べる最大数まで選出する。
   const randomSelect = () => {
-    unlockTts();
     const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
     setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
 
   const randomSix = () => {
-    unlockTts();
     const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
     setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
 
   const handleOpenCamera = async () => {
-    unlockTts();
     setScanStatusMessage(t("camera.statusPrep"));
     setIsCameraOpen(true);
     try {
@@ -292,10 +288,9 @@ export default function EntryScreen({
         <button
           className="btn btn-primary"
           data-sfx="confirm"
-          onClick={() => {
-            unlockTts();
-            isSingleMode ? onSingleComplete(team) : onConfirm(team);
-          }}
+            onClick={() => {
+              isSingleMode ? onSingleComplete(team) : onConfirm(team);
+            }}
           disabled={!isComplete}
         >
           {t("entry.confirmBtn")}
