@@ -1,6 +1,7 @@
-// 音声ガイドモジュール：ja の固定ガイダンスは VOICEVOX 生成 wav（/voices/ja/*.wav）を
-// 優先再生し、ファイル欠如・再生失敗時は Web Speech API にフォールバック。
-// en などは Web Speech API のみ（locales[lang].voice / voiceDynamic のテキストを読む）。
+// 音声ガイドモジュール：ja の固定ガイダンスは VOICEVOX 生成 wav（/voices/ja/*.wav）で
+// 確実に再生する。ja 固定ガイダンスは Web Speech API へのフォールバックを禁止し、
+// 再生失敗時は console.error するだけで静かに中止する（policy reject を TTS 読上げに変換しない）。
+// en は Web Speech API のみ（locales[lang].voice / voiceDynamic のテキストを読む）
 // 自動再生ポリシー対策（iOS / Safari）：未解除時のみ unlockTts() により空文字・
 // 非常に短い無音発話を 1 回だけ実行して音声エンジンを起こす
 // 全処理は try/catch で囲む：非対応環境・例外・ミュート中は静かに無視する（絶対にアプリをクラッシュさせない）
@@ -74,6 +75,8 @@ function stopCurrentAudio() {
     currentAudioEl = null;
     try {
       el.pause();
+      // 次発話で同じファイルの先頭から再生されるよう位置もリセット
+      el.currentTime = 0;
     } catch (e) {
     }
   }
@@ -117,23 +120,26 @@ export function speak(text, { interrupt = true, rate = 1.05, pitch = 1.15 } = {}
   }
 }
 
-// ja の固定ガイダンスは voicevox 生成 wav を優先再生、失敗時は ja テキストの TTS にフォールバック。
-// en などの非 ja 言語は locales[lang].voice のテキストを Web Speech API で読む
+// ja の固定ガイダンスは voicevox 生成 wav のみで再生する。
+// 再生失敗（404・自動再生ブロック等）はログ出力のみで、ja 固定ガイダンスの
+// Web Speech API 読上げは行わない（元 TTS の「〜なのだ！」読上げ混入を防止）
 export function speakKey(voiceKey, { interrupt = true } = {}) {
   if (ttsMuted) return;
   if (interrupt) stopSpeaking();
   const lang = getLang();
   if (lang === "ja") {
-    const audio = new Audio(`/voices/ja/${voiceKey}.wav`);
+    const src = `/voices/ja/${voiceKey}.wav`;
+    const audio = new Audio(src);
     currentAudioEl = audio;
     audio.onended = () => {
       if (currentAudioEl === audio) currentAudioEl = null;
     };
-    // ファイル欠如・自動再生ブロック等で play() が拒否されても pageerror 化させず TTS 補完
-    audio.play().catch(() => {
-      if (currentAudioEl === audio) currentAudioEl = null;
-      const text = jaLocale.voice?.[voiceKey];
-      if (text) speak(text);
+    audio.play().catch((err) => {
+      // 自発の pause()（連打・画面遷移）による AbortError は正常停止なのでログしない
+      if (currentAudioEl === audio) {
+        currentAudioEl = null;
+        console.error("[battleTts] voice play failed:", src, err);
+      }
     });
     return;
   }
