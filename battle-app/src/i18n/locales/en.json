@@ -137,6 +137,8 @@
     "confirmAtk": "Attack: {atk}",
     "confirmSpd": "Speed: {spd}",
     "confirmOk": "OK",
+    "confirmMoveMsg": "{name} will use {move}! If that's OK, press OK!",
+    "spdLabel": "▲{spd}",
     "orderFirst": "1st strike",
     "orderSecond": "2nd effect",
     "fatigueTitle": "Fatigued ({turns} turns left)",
@@ -147,8 +149,6 @@
     "speedFast": "⚡strike",
     "speedTie": "same speed",
     "speedSlow": "effect",
-    "gimmickToggleOff": "Gimmick OFF",
-    "gimmickToggleOn": "Gimmick ON",
     "gimmickUsesLabel": "Gimmick left: {count}"
   },
   "gimmickTiming": {
@@ -193,11 +193,11 @@
     "win_p2": "Player 2 wins! Nice!",
     "win_my": "You win! Nice!",
     "lose_my": "Sorry, the opponent wins!",
-    "draw": "It's a draw!",
-    "confirm_ok": "If this is OK, press OK!"
+    "draw": "It's a draw!"
   },
   "voiceDynamic": {
     "attack_announce": "{name} uses {move}!",
-    "fainted": "{names} fainted!"
+    "fainted": "{names} fainted!",
+    "confirm_move": "{name} is going with {move}! If that's OK, press OK!"
   }
 }

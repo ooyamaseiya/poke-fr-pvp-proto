@@ -51,7 +51,7 @@ export default function OnlineBattleScreen({
   const [animState, setAnimState] = useState(INITIAL_ANIM_STATE);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [useGimmick, setUseGimmick] = useState(false);
+  const [selectedMoveKind, setSelectedMoveKind] = useState("normal");
   const [timingTarget, setTimingTarget] = useState(null);
 
   const {
@@ -252,16 +252,17 @@ export default function OnlineBattleScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomCode, myPlayer]);
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (kind) => {
     if (pendingIndex === null || isSubmitting) return;
     const idx = pendingIndex;
-    const gim = useGimmick;
-    // ギミック ON：即座に送信せず、目押しミニゲームを先に判定する
+    const gim = kind === "gimmick";
+    // ギミック技：即座に送信せず、目押しミニゲームを先に判定する
     if (gim) {
       setPendingIndex(null);
       setTimingTarget(idx);
       return;
     }
+    setSelectedMoveKind("normal");
     setIsSubmitting(true);
     setError("");
     try {
@@ -271,7 +272,6 @@ export default function OnlineBattleScreen({
       latestStateRef.current = state;
       setRoomState(state);
       setPendingIndex(null);
-      setUseGimmick(false);
       checkNewTurnResult(state);
       if (!isAnimatingRef.current) {
         syncFieldsFromState(state);
@@ -287,7 +287,7 @@ export default function OnlineBattleScreen({
     const idx = timingTarget;
     setTimingTarget(null);
     if (idx === null) return;
-    setUseGimmick(false);
+    setSelectedMoveKind("normal");
     setIsSubmitting(true);
     setError("");
     try {
@@ -343,6 +343,7 @@ export default function OnlineBattleScreen({
       lastPlayedTurnRef.current = 0;
       setPendingIndex(null);
       setTimingTarget(null);
+      setSelectedMoveKind("normal");
       setAnimState(INITIAL_ANIM_STATE);
       setIsAnimating(false);
       isAnimatingRef.current = false;
@@ -388,16 +389,21 @@ export default function OnlineBattleScreen({
     status === "SELECT" && !hasSelected && !isAnimating && !isSubmitting;
 
   const battleResultData = roomState?.battleResult;
+  // 技選択状態の変化（ポケモン切替・通常/ギミック切替）のたびに
+  // 選択中の技名を含む確認音声を流す
+  useEffect(() => {
+    if (!pendingPokemon) return;
+    unlockTts();
+    speakDynamic("confirm_move", {
+      name: pendingPokemon.name,
+      move: pendingPokemon.moveName || t("battle.defaultMove"),
+    });
+  }, [pendingPokemon, selectedMoveKind, t]);
+
   useEffect(() => {
     let key = "";
     let voiceKey = "";
-    if (pendingIndex !== null) {
-      const p = displayMyField[pendingIndex];
-      if (p) {
-        key = `pending:${p.name}:${turn}`;
-        voiceKey = "confirm_ok";
-      }
-    } else if (!isAnimating) {
+    if (!isAnimating) {
       if (status === "SELECT" && !hasSelected) {
         key = `select:my:${turn}`;
         voiceKey = "turn_my";
@@ -422,7 +428,6 @@ export default function OnlineBattleScreen({
     }
     if (key && key !== lastSpokenKeyRef.current) {
       lastSpokenKeyRef.current = key;
-      if (key.startsWith("pending:")) unlockTts();
       speakKey(voiceKey);
     }
   }, [
@@ -525,6 +530,7 @@ export default function OnlineBattleScreen({
             onSelect: (idx) => {
               setError("");
               setPendingIndex(idx);
+              setSelectedMoveKind("normal");
             },
           };
         }}
@@ -535,10 +541,10 @@ export default function OnlineBattleScreen({
           <BattleConfirmBox
             pokemon={pendingPokemon}
             onConfirm={handleConfirm}
+            onSelectMove={setSelectedMoveKind}
             disabled={isSubmitting || isAnimating}
             remainingGimmickUses={mySide?.gimmickUses ?? 2}
-            useGimmick={useGimmick}
-            onToggleGimmick={() => setUseGimmick((v) => !v)}
+            selectedMoveKind={selectedMoveKind}
           />
         ) : (
           <div className="battle-message-row">

@@ -137,6 +137,8 @@
     "confirmAtk": "こうげき: {atk}",
     "confirmSpd": "すばやさ: {spd}",
     "confirmOk": "OK",
+    "confirmMoveMsg": "{name} の {move}！これで よければ OKを おしてね！",
+    "spdLabel": "▲{spd}",
     "orderFirst": "1st せんこう",
     "orderSecond": "2nd こうこう",
     "fatigueTitle": "疲労中（あと{turns}ターン）",
@@ -147,8 +149,6 @@
     "speedFast": "⚡せんこう",
     "speedTie": "どうそく",
     "speedSlow": "こうこう",
-    "gimmickToggleOff": "ギミック OFF",
-    "gimmickToggleOn": "ギミック ON",
     "gimmickUsesLabel": "ギミック残り: {count}"
   },
   "gimmickTiming": {
@@ -193,11 +193,11 @@
     "win_p2": "プレイヤー2のかち！やったねなのだ！",
     "win_my": "きみのかち！やったねなのだ！",
     "lose_my": "ざんねん、あいてのかち！なのだ！",
-    "draw": "ひきわけなのだ！",
-    "confirm_ok": "これでよければオッケーをおしてねなのだ！"
+    "draw": "ひきわけなのだ！"
   },
   "voiceDynamic": {
     "attack_announce": "{name}の{move}！",
-    "fainted": "{names}はたおれた！"
+    "fainted": "{names}はたおれた！",
+    "confirm_move": "{name}の{move}！これでよければオッケーをおしてね！"
   }
 }

@@ -1,19 +1,23 @@
 import TypeBadge from "../TypeBadge.jsx";
 import { useI18n } from "../../i18n/i18n.jsx";
 
+// ギミック技は独立データを持たず、通常技の同一技名に gimmickType 種別を付与する
+// 仕様のため、ギミック選択肢の技名は pokemon.moveName を流用する
 export default function BattleConfirmBox({
   pokemon,
   onConfirm,
+  onSelectMove,
   disabled,
   remainingGimmickUses = 0,
-  useGimmick = false,
-  onToggleGimmick,
+  selectedMoveKind = "normal",
 }) {
   const { t } = useI18n();
   const canGimmick =
     remainingGimmickUses > 0 &&
     Boolean(pokemon?.gimmickType) &&
     !pokemon?.hasUsedGimmick;
+  const moveName = pokemon.moveName || t("battle.defaultMove");
+  const isGimmickSelected = selectedMoveKind === "gimmick" && canGimmick;
 
   return (
     <div className="battle-confirm-box">
@@ -21,13 +25,19 @@ export default function BattleConfirmBox({
         <div className="battle-confirm-attacker">
           <span className="battle-confirm-name">{pokemon.name}</span>
           <span className="battle-confirm-move">
-            {t("battle.confirmMove", { move: pokemon.moveName || t("battle.defaultMove") })}
+            {t("battle.confirmMove", { move: moveName })}
           </span>
-          <TypeBadge
-            type={pokemon.moveType || "ノーマル"}
-            showLabel={true}
-            size="sm"
-          />
+          {isGimmickSelected ? (
+            <span className="battle-confirm-gimmick-chip">
+              {pokemon.gimmickType}
+            </span>
+          ) : (
+            <TypeBadge
+              type={pokemon.moveType || "ノーマル"}
+              showLabel={true}
+              size="sm"
+            />
+          )}
           {pokemon.moveCategory ? (
             <span className="battle-confirm-tag">
               {t("battle.confirmCategory", { category: pokemon.moveCategory })}
@@ -45,31 +55,55 @@ export default function BattleConfirmBox({
             {t("battle.confirmSpd", { spd: pokemon.spd ?? 0 })}
           </span>
         </div>
-        {canGimmick && (
-          <div className="battle-gimmick-row">
+        <div className="battle-confirm-moves">
+          <button
+            type="button"
+            className={`battle-move-option ${
+              !isGimmickSelected ? "battle-move-option-selected" : ""
+            }`}
+            aria-pressed={!isGimmickSelected}
+            onClick={() => onSelectMove?.("normal")}
+            disabled={disabled}
+          >
+            <TypeBadge
+              type={pokemon.moveType || "ノーマル"}
+              showLabel={false}
+              size="sm"
+            />
+            <span className="battle-move-option-name">{moveName}</span>
+          </button>
+          {canGimmick && (
             <button
               type="button"
-              className={`battle-gimmick-toggle ${useGimmick ? "battle-gimmick-toggle-on" : ""}`}
-              aria-pressed={useGimmick}
-              onClick={onToggleGimmick}
+              className={`battle-move-option ${
+                isGimmickSelected ? "battle-move-option-selected" : ""
+              }`}
+              aria-pressed={isGimmickSelected}
+              onClick={() => onSelectMove?.("gimmick")}
               disabled={disabled}
             >
-              {useGimmick
-                ? t("battle.gimmickToggleOn")
-                : t("battle.gimmickToggleOff")}
+              <span className="battle-confirm-gimmick-chip">
+                {pokemon.gimmickType}
+              </span>
+              <span className="battle-move-option-name">{moveName}</span>
             </button>
+          )}
+          {canGimmick && (
             <span className="battle-gimmick-uses">
               {t("battle.gimmickUsesLabel", { count: remainingGimmickUses })}
             </span>
-          </div>
-        )}
+          )}
+        </div>
+        <p className="battle-confirm-msg">
+          {t("battle.confirmMoveMsg", { name: pokemon.name, move: moveName })}
+        </p>
       </div>
 
       <button
         type="button"
         className="battle-confirm-ok"
         data-sfx="confirm"
-        onClick={onConfirm}
+        onClick={() => onConfirm(isGimmickSelected ? "gimmick" : "normal")}
         disabled={disabled}
       >
         {t("battle.confirmOk")}

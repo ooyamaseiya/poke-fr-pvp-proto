@@ -171,6 +171,7 @@ function HudCard({
           </div>
         )}
         <span className="hud-name">{pokemon.name}</span>
+        <span className="hud-spw">{t("battle.spdLabel", { spd: pokemon.spd })}</span>
         {!isPlayerSide && pokemon.fatigueTurns > 0 && !pokemon.isFainted && (
           <span
             className="hud-fatigue"

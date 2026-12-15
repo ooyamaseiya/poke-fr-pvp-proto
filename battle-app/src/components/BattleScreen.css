@@ -451,9 +451,12 @@
   min-width: 0;
 }
 
+/* 幅360px〜の味方HUD（3分割）では1行に収まらなくなるため、
+   素早さ・疲労バッジは2行目に折り返して常時表示を保つ */
 .hud-card-top {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
 }
@@ -497,6 +500,17 @@
   border: 1.5px solid var(--ink);
   padding: 0 3px;
   /* 敵HUDの .hud-card-top は縦3枚の紧凑レイアウトのため、名前を潰さないよう縮小禁止 */
+  flex-shrink: 0;
+}
+
+.hud-spw {
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: #fff;
+  border: 1.5px solid var(--ink);
+  padding: 0 3px;
   flex-shrink: 0;
 }
 
@@ -1066,31 +1080,67 @@
   color: var(--ink);
 }
 
-.battle-gimmick-row {
+.battle-confirm-moves {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: 6px;
 }
 
-.battle-gimmick-toggle {
-  font-size: 12px;
+.battle-move-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
+  font-size: 11px;
   font-weight: bold;
-  padding: 4px 10px;
-  border: 2px solid var(--ink);
+  line-height: 1.2;
+  padding: 3px 8px;
   background: #fff;
   color: var(--ink);
+  border: 2px solid var(--ink);
   cursor: pointer;
-  letter-spacing: 0.5px;
 }
 
-.battle-gimmick-toggle-on {
-  background: var(--ink);
-  color: #fff;
+.battle-move-option:active {
+  transform: translate(1px, 1px);
+}
+
+.battle-move-option-selected {
+  background: #ffe13b;
+}
+
+.battle-move-option:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.battle-move-option-name {
+  white-space: nowrap;
+}
+
+.battle-confirm-gimmick-chip {
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+  padding: 0 4px;
+  border: 1.5px solid var(--ink);
+  background: #ffd700;
+}
+
+.battle-confirm-msg {
+  margin: 0;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 1.3;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .battle-gimmick-uses {
   font-size: 11px;
   font-weight: bold;
   color: var(--ink);
+  white-space: nowrap;
 }

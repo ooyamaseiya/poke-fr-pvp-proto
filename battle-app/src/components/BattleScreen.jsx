@@ -76,11 +76,13 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const [isAnimating, setIsAnimating] = useState(false);
   const [p1GimmickUses, setP1GimmickUses] = useState(2);
   const [p2GimmickUses, setP2GimmickUses] = useState(2);
-  const [useGimmick, setUseGimmick] = useState(false);
+  const [selectedMoveKind, setSelectedMoveKind] = useState("normal");
   const [timingTarget, setTimingTarget] = useState(null);
   const p1UseGimmickRef = useRef(false);
   const p1GimmickResultRef = useRef(null);
   const p2GimmickResultRef = useRef(null);
+
+  const useGimmick = selectedMoveKind === "gimmick";
 
   const {
     sfxMuted,
@@ -121,31 +123,32 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const selectP1 = (i) => {
     setP1SelectedIndex(i);
     p1UseGimmickRef.current = useGimmick;
-    setUseGimmick(false);
+    setSelectedMoveKind("normal");
     setTurnPhase(PHASE_HANDOVER_TO_P2);
   };
 
   const selectP2 = (i) => {
     setP2SelectedIndex(i);
-    setUseGimmick(false);
+    setSelectedMoveKind("normal");
     const result = determineTurnOrder(p1Field[p1SelectedIndex], p2Field[i]);
     setTurnOrder(result);
     setTurnPhase(PHASE_SPEED_RESULT);
     runTurnFlow(result, p1Field, p2Field, p1SelectedIndex, i);
   };
 
-  const confirmSelection = () => {
+  const confirmSelection = (kind) => {
     if (pendingIndex === null) return;
     const chosen = pendingIndex;
     setPendingIndex(null);
-    // ギミック ON：即座にフェーズを進めず、目押しミニゲームを先に判定する
-    if (useGimmick) {
+    // ギミック技：即座にフェーズを進めず、目押しミニゲームを先に判定する
+    if (kind === "gimmick") {
       setTimingTarget({
         player: turnPhase === PHASE_SELECT_P1 ? "P1" : "P2",
         index: chosen,
       });
       return;
     }
+    setSelectedMoveKind("normal");
     if (turnPhase === PHASE_SELECT_P1) selectP1(chosen);
     else if (turnPhase === PHASE_SELECT_P2) selectP2(chosen);
   };
@@ -154,7 +157,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     const target = timingTarget;
     setTimingTarget(null);
     if (!target) return;
-    setUseGimmick(false);
+    setSelectedMoveKind("normal");
     if (target.player === "P1") {
       p1UseGimmickRef.current = true;
       p1GimmickResultRef.current = result;
@@ -368,7 +371,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       setP2SelectedIndex(null);
       setTurnOrder(null);
       setPendingIndex(null);
-      setUseGimmick(false);
+      setSelectedMoveKind("normal");
       setTimingTarget(null);
       p1UseGimmickRef.current = false;
       p1GimmickResultRef.current = null;
@@ -460,6 +463,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setTurnOrder(null);
     setPendingIndex(null);
     setTimingTarget(null);
+    setSelectedMoveKind("normal");
     p1GimmickResultRef.current = null;
     p2GimmickResultRef.current = null;
     setTurnPhase(PHASE_SELECT_P1);
@@ -483,7 +487,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     setBattleResult(null);
     setP1GimmickUses(2);
     setP2GimmickUses(2);
-    setUseGimmick(false);
+    setSelectedMoveKind("normal");
     p1UseGimmickRef.current = false;
     p1GimmickResultRef.current = null;
     p2GimmickResultRef.current = null;
@@ -563,11 +567,16 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     }
   }, [turnPhase, battleResult, turn]);
 
+  // 技選択状態の変化（ポケモン切替・通常/ギミック切替）のたびに
+  // 選択中の技名を含む確認音声を流す
   useEffect(() => {
     if (!pendingPokemon) return;
     unlockTts();
-    speakKey("confirm_ok");
-  }, [pendingPokemon]);
+    speakDynamic("confirm_move", {
+      name: pendingPokemon.name,
+      move: pendingPokemon.moveName || t("battle.defaultMove"),
+    });
+  }, [pendingPokemon, selectedMoveKind, t]);
 
   useEffect(() => {
     if (turnPhase === PHASE_RESULT && battleResult) {
@@ -655,7 +664,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             selectable,
             extraClassName,
             ariaPressed: turnPhase === PHASE_SELECT_P2 && i === pendingIndex,
-            onSelect: setPendingIndex,
+            onSelect: (idx) => {
+              setPendingIndex(idx);
+              setSelectedMoveKind("normal");
+            },
             orderBadge:
               turnPhase === PHASE_SPEED_RESULT && i === p2SelectedIndex && turnOrder
                 ? { isFirst: turnOrder.first === "P2" }
@@ -678,7 +690,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
             selectable,
             extraClassName,
             ariaPressed: turnPhase === PHASE_SELECT_P1 && i === pendingIndex,
-            onSelect: setPendingIndex,
+            onSelect: (idx) => {
+              setPendingIndex(idx);
+              setSelectedMoveKind("normal");
+            },
             orderBadge:
               turnPhase === PHASE_SPEED_RESULT && i === p1SelectedIndex && turnOrder
                 ? { isFirst: turnOrder.first === "P1" }
@@ -692,12 +707,12 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           <BattleConfirmBox
             pokemon={pendingPokemon}
             onConfirm={confirmSelection}
+            onSelectMove={setSelectedMoveKind}
             disabled={isAnimating}
             remainingGimmickUses={
               turnPhase === PHASE_SELECT_P1 ? p1GimmickUses : p2GimmickUses
             }
-            useGimmick={useGimmick}
-            onToggleGimmick={() => setUseGimmick((v) => !v)}
+            selectedMoveKind={selectedMoveKind}
           />
         ) : (
           <div className="battle-message-row">

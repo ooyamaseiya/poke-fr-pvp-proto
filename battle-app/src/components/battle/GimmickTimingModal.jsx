@@ -5,7 +5,9 @@ import { useI18n } from "../../i18n/i18n.jsx";
 import "./GimmickTimingModal.css";
 
 // 判定は経過時間（progress）基準：reduced-motion 環境や E2E でも
-// クリック／タップ・Space/Enter で即座に判定できる
+// クリック／タップ・Space/Enter で即座に判定できる。
+// 時間による自動判定（タイムアウト確定）はせず、収縮サイクルは
+// ボタン押下まで無限に繰り返す
 const SHRINK_TOTAL_MS = 1800;
 const RESULT_SHOW_MS = 550;
 const TARGET_PROGRESS = 0.75;
@@ -41,7 +43,8 @@ export default function GimmickTimingModal({ isOpen, onComplete }) {
     if (judgedRef.current) return;
     judgedRef.current = true;
     cancelAnimationFrame(rafRef.current);
-    const p = Math.min(1, Math.max(0, (performance.now() - startRef.current) / SHRINK_TOTAL_MS));
+    // 押下瞬間のサイクル位置（0〜1 のループ位置）を確定値として採用する
+    const p = (Math.max(0, performance.now() - startRef.current) / SHRINK_TOTAL_MS) % 1;
     const r = evaluateGimmickTiming(p);
     setResult(r);
     setProgress(p);
@@ -64,13 +67,9 @@ export default function GimmickTimingModal({ isOpen, onComplete }) {
     startRef.current = performance.now();
 
     const tick = (now) => {
-      const elapsed = now - startRef.current;
-      const p = Math.min(1, elapsed / SHRINK_TOTAL_MS);
+      // 1.0 に到達しても判定せず 0 に折り返して無限ループさせる
+      const p = ((now - startRef.current) / SHRINK_TOTAL_MS) % 1;
       setProgress(p);
-      if (p >= 1) {
-        judge();
-        return;
-      }
       rafRef.current = window.requestAnimationFrame(tick);
     };
     rafRef.current = window.requestAnimationFrame(tick);
