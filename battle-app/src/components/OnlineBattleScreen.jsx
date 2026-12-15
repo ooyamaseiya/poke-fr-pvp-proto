@@ -395,7 +395,7 @@ export default function OnlineBattleScreen({
       const p = displayMyField[pendingIndex];
       if (p) {
         key = `pending:${p.name}:${turn}`;
-        voiceKey = "confirm_pokemon";
+        voiceKey = "confirm_ok";
       }
     } else if (!isAnimating) {
       if (status === "SELECT" && !hasSelected) {
@@ -423,11 +423,7 @@ export default function OnlineBattleScreen({
     if (key && key !== lastSpokenKeyRef.current) {
       lastSpokenKeyRef.current = key;
       if (key.startsWith("pending:")) unlockTts();
-      if (voiceKey === "confirm_pokemon") {
-        speakDynamic(voiceKey, { name: displayMyField[pendingIndex].name });
-      } else {
-        speakKey(voiceKey);
-      }
+      speakKey(voiceKey);
     }
   }, [
     pendingIndex,

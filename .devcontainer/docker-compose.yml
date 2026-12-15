@@ -59,7 +59,7 @@ services:
     volumes:
       - /etc/devcon-egress/squid.conf:/etc/squid/squid.conf:ro
       - /etc/devcon-egress/allowed_domains.txt:/etc/squid/allowed_domains.txt:ro
-      - /etc/devcon-egress/allowed_ips.txt:/etc/devcon-egress/allowed_ips.txt:ro
+      - /etc/devcon-egress/allowed_ips.txt:/etc/squid/allowed_ips.txt:ro
 
   egress-dns:
     image: dockurr/dnsmasq:latest

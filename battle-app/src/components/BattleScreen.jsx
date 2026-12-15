@@ -566,7 +566,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   useEffect(() => {
     if (!pendingPokemon) return;
     unlockTts();
-    speakDynamic("confirm_pokemon", { name: pendingPokemon.name });
+    speakKey("confirm_ok");
   }, [pendingPokemon]);
 
   useEffect(() => {

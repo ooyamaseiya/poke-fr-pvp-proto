@@ -193,10 +193,10 @@
     "win_p2": "プレイヤー2のかち！やったねなのだ！",
     "win_my": "きみのかち！やったねなのだ！",
     "lose_my": "ざんねん、あいてのかち！なのだ！",
-    "draw": "ひきわけなのだ！"
+    "draw": "ひきわけなのだ！",
+    "confirm_ok": "これでよければオッケーをおしてねなのだ！"
   },
   "voiceDynamic": {
-    "confirm_pokemon": "{name}！これでよければオッケーをおしてね",
     "attack_announce": "{name}の{move}！",
     "fainted": "{names}はたおれた！"
   }

@@ -193,10 +193,10 @@
     "win_p2": "Player 2 wins! Nice!",
     "win_my": "You win! Nice!",
     "lose_my": "Sorry, the opponent wins!",
-    "draw": "It's a draw!"
+    "draw": "It's a draw!",
+    "confirm_ok": "If this is OK, press OK!"
   },
   "voiceDynamic": {
-    "confirm_pokemon": "{name}! If this is OK, press OK",
     "attack_announce": "{name} uses {move}!",
     "fainted": "{names} fainted!"
   }
