@@ -15,7 +15,8 @@
     "test:e2e:ui": "playwright test --ui-host=0.0.0.0 --ui-port=8080",
     "test:e2e:report": "playwright show-report --host 0.0.0.0 --port 9323",
     "test:e2e:mock": "node e2e/verify-mock-e2e.mjs",
-    "test:e2e:cpu": "node e2e/test-online-cpu-battle.mjs"
+    "test:e2e:cpu": "node e2e/test-online-cpu-battle.mjs",
+    "simulate": "node scripts/simulate-battles.mjs"
   },
   "dependencies": {
     "@tabler/icons-react": "^3.55.0",
