@@ -3,6 +3,7 @@ _.jpeg
 _.jpg
 _.wasm
 _.onnx
+ocr_server/models/frienda_orient_cls.onnx
 _.mp3
 _.wav
 _.webp

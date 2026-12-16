@@ -175,6 +175,17 @@
     "rematchBtn": "Rematch with the same team",
     "returnTitleBtn": "Back to title"
   },
+  "splash": {
+    "turnSub": "TURN {turn}/{maxTurns}",
+    "turnPlayer": "{player}'s TURN!",
+    "yourTurn": "YOUR TURN!",
+    "waitOpponent": "WAITING FOR OPPONENT...",
+    "replacePlayer": "{player} REPLACE!",
+    "replaceYour": "CHOOSE REPLACEMENT!",
+    "replaceSub": "Pick your next Pokemon!",
+    "waitOppReplace": "OPPONENT REPLACING...",
+    "battleFinish": "BATTLE FINISH!"
+  },
   "voice": {
     "entry_single": "Select 6 Pokemon to battle!",
     "entry_multi": "Player 1 and Player 2, choose your Pokemon!",

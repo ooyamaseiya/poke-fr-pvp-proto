@@ -175,6 +175,17 @@
     "rematchBtn": "おなじ チームで もういちど",
     "returnTitleBtn": "タイトルへ もどる"
   },
+  "splash": {
+    "turnSub": "TURN {turn}/{maxTurns}",
+    "turnPlayer": "{player}の ターン！",
+    "yourTurn": "きみの ターン！",
+    "waitOpponent": "あいての せんたくまち…",
+    "replacePlayer": "{player}の こうたい！",
+    "replaceYour": "こうたい タイム！",
+    "replaceSub": "つぎの ポケモンを えらぼう！",
+    "waitOppReplace": "あいての こうたいまち…",
+    "battleFinish": "バトル しゅうりょう！"
+  },
   "voice": {
     "entry_single": "たたかうポケモンを6たいえらんでねなのだ！",
     "entry_multi": "プレイヤー1とプレイヤー2のポケモンをえらんでねなのだ！",

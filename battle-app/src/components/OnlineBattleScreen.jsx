@@ -16,6 +16,7 @@ import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
 import GimmickTimingModal from "./battle/GimmickTimingModal.jsx";
+import PhaseSplashOverlay from "./battle/PhaseSplashOverlay.jsx";
 import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
 import ResultModal from "./ResultModal.jsx";
@@ -53,6 +54,7 @@ export default function OnlineBattleScreen({
   const [error, setError] = useState("");
   const [selectedMoveKind, setSelectedMoveKind] = useState("normal");
   const [timingTarget, setTimingTarget] = useState(null);
+  const [splash, setSplash] = useState(null);
 
   const {
     sfxMuted,
@@ -68,6 +70,9 @@ export default function OnlineBattleScreen({
   const latestStateRef = useRef(initialRoomState);
   const sequenceIdRef = useRef(0);
   const lastSpokenKeyRef = useRef("");
+  const lastSplashKeyRef = useRef("");
+
+  const myVariant = myPlayer === "P1" ? "p1" : "p2";
 
   useEffect(() => {
     return () => {
@@ -221,6 +226,8 @@ export default function OnlineBattleScreen({
           lastPlayedTurnRef.current > 0;
         if (oppRematched) {
           lastPlayedTurnRef.current = 0;
+          lastSplashKeyRef.current = "";
+          setSplash(null);
           setPendingIndex(null);
           setAnimState(INITIAL_ANIM_STATE);
           setIsAnimating(false);
@@ -341,6 +348,9 @@ export default function OnlineBattleScreen({
       );
       sequenceIdRef.current += 1;
       lastPlayedTurnRef.current = 0;
+      // 再戦時に「きみの ターン！」が再発火するよう、キー履歴をリセット
+      lastSplashKeyRef.current = "";
+      setSplash(null);
       setPendingIndex(null);
       setTimingTarget(null);
       setSelectedMoveKind("normal");
@@ -445,6 +455,71 @@ export default function OnlineBattleScreen({
     myPlayer,
   ]);
 
+  // フェーズ遷移スプラッシュ：攻撃アニメ中は出さない（アニメ終了後に遷移したフェーズに対してのみ）。
+  // displayMyField のような 1 秒ポーリングで参照が変わる状態には依存させず、
+  // キーが変化しただけで発火（ポーリング再描画・選択やり直しでの再発火を防止）。
+  useEffect(() => {
+    if (isAnimating) return;
+    let next = null;
+    if (status === "SELECT" && !hasSelected) {
+      next = {
+        key: "select:my:" + turn,
+        title: t("splash.yourTurn"),
+        subtitle: t("splash.turnSub", { turn, maxTurns }),
+        variant: myVariant,
+      };
+    } else if (status === "SELECT" && hasSelected) {
+      next = {
+        key: "select:wait:" + turn,
+        title: t("splash.waitOpponent"),
+        subtitle: "",
+        variant: "neutral",
+      };
+    } else if (showMyReplaceModal) {
+      next = {
+        key: "replace:my:" + turn,
+        title: t("splash.replaceYour"),
+        subtitle: t("splash.replaceSub"),
+        variant: myVariant,
+      };
+    } else if (waitingOppReplace) {
+      next = {
+        key: "replace:wait:" + turn,
+        title: t("splash.waitOppReplace"),
+        subtitle: "",
+        variant: "neutral",
+      };
+    } else if (status === "RESULT" && battleResultData) {
+      next = {
+        key: "result:" + battleResultData.winner,
+        title: t("splash.battleFinish"),
+        subtitle: "",
+        variant: "gold",
+      };
+    }
+    if (next && next.key !== lastSplashKeyRef.current) {
+      lastSplashKeyRef.current = next.key;
+      setSplash(next);
+    }
+  }, [
+    isAnimating,
+    status,
+    hasSelected,
+    showMyReplaceModal,
+    waitingOppReplace,
+    battleResultData?.winner,
+    turn,
+    maxTurns,
+    myVariant,
+    t,
+  ]);
+
+  useEffect(() => {
+    if (!splash) return;
+    const id = window.setTimeout(() => setSplash(null), 950);
+    return () => window.clearTimeout(id);
+  }, [splash]);
+
   useEffect(() => {
     if (!isAnimating && status === "RESULT" && roomState?.battleResult) {
       playBgm(roomState.battleResult.winner === myPlayer ? "victory" : "defeat", {
@@ -537,6 +612,8 @@ export default function OnlineBattleScreen({
           };
         }}
       />
+
+      <PhaseSplashOverlay splash={splash} />
 
       <div className="battle-message">
         {showConfirm && pendingPokemon ? (

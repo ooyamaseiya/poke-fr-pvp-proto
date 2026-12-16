@@ -26,6 +26,7 @@ import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
 import GimmickTimingModal from "./battle/GimmickTimingModal.jsx";
+import PhaseSplashOverlay from "./battle/PhaseSplashOverlay.jsx";
 import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
 import ResultModal from "./ResultModal.jsx";
@@ -79,6 +80,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const [p2GimmickUses, setP2GimmickUses] = useState(2);
   const [selectedMoveKind, setSelectedMoveKind] = useState("normal");
   const [timingTarget, setTimingTarget] = useState(null);
+  const [splash, setSplash] = useState(null);
   const p1UseGimmickRef = useRef(false);
   const p1GimmickResultRef = useRef(null);
   const p2GimmickResultRef = useRef(null);
@@ -96,6 +98,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
 
   const lastSpokenKeyRef = useRef("");
   const sequenceIdRef = useRef(0);
+  const lastSplashKeyRef = useRef("");
 
   useEffect(() => {
     return () => {
@@ -474,6 +477,9 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     sequenceIdRef.current += 1;
     setAnimState(INITIAL_ANIM_STATE);
     setIsAnimating(false);
+    // 再戦時に 1 ターン目のスプラッシュが再発火するよう、キー履歴をリセット
+    lastSplashKeyRef.current = "";
+    setSplash(null);
     setP1Field(makeField(p1));
     setP2Field(makeField(p2));
     setP1Bench((p1Team || []).slice(3, 6));
@@ -593,6 +599,58 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     p1GimmickUses,
     p2GimmickUses,
   ]);
+
+  // フェーズ遷移スプラッシュ：キーが変化しただけで発火（キャンセル・選び直し・ポーリング再描画では出ない）。
+  // pendingIndex には依存させないことで、ポケモン選択中・キャンセル時の誤爆を防ぐ。
+  useEffect(() => {
+    let next = null;
+    if (turnPhase === PHASE_SELECT_P1) {
+      next = {
+        key: "p1-select:" + turn,
+        title: t("splash.turnPlayer", { player: "P1" }),
+        subtitle: t("splash.turnSub", { turn, maxTurns: MAX_TURNS }),
+        variant: "p1",
+      };
+    } else if (turnPhase === PHASE_SELECT_P2) {
+      next = {
+        key: "p2-select:" + turn,
+        title: t("splash.turnPlayer", { player: "P2" }),
+        subtitle: t("splash.turnSub", { turn, maxTurns: MAX_TURNS }),
+        variant: "p2",
+      };
+    } else if (turnPhase === PHASE_REPLACE_P1) {
+      next = {
+        key: "p1-replace:" + turn,
+        title: t("splash.replacePlayer", { player: "P1" }),
+        subtitle: t("splash.replaceSub"),
+        variant: "p1",
+      };
+    } else if (turnPhase === PHASE_REPLACE_P2) {
+      next = {
+        key: "p2-replace:" + turn,
+        title: t("splash.replacePlayer", { player: "P2" }),
+        subtitle: t("splash.replaceSub"),
+        variant: "p2",
+      };
+    } else if (turnPhase === PHASE_RESULT && battleResult) {
+      next = {
+        key: "result:" + battleResult.winner,
+        title: t("splash.battleFinish"),
+        subtitle: "",
+        variant: "gold",
+      };
+    }
+    if (next && next.key !== lastSplashKeyRef.current) {
+      lastSplashKeyRef.current = next.key;
+      setSplash(next);
+    }
+  }, [turnPhase, turn, battleResult, t]);
+
+  useEffect(() => {
+    if (!splash) return;
+    const id = window.setTimeout(() => setSplash(null), 950);
+    return () => window.clearTimeout(id);
+  }, [splash]);
 
   useEffect(() => {
     if (turnPhase === PHASE_RESULT && battleResult) {
@@ -717,6 +775,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
           };
         }}
       />
+
+      <PhaseSplashOverlay splash={splash} />
 
       <div className="battle-message">
         {pendingPokemon ? (
