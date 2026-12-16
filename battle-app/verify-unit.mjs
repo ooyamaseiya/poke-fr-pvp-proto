@@ -405,6 +405,11 @@ const T6 = 6;
     "canUseGimmick: gimmickTypeなし = false",
     canUseGimmick({ hasUsedGimmick: false }, 2) === false,
   );
+  // DB が出力する "なし" はギミック非所持扱い → false
+  check(
+    'canUseGimmick: gimmickType "なし" = false',
+    canUseGimmick({ gimmickType: "なし", hasUsedGimmick: false }, 2) === false,
+  );
   // 残り0 → false
   check(
     "canUseGimmick: 残り0 = false",

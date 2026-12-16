@@ -1,9 +1,32 @@
 import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
 
-export const MAX_TURNS = 6;
+// バランス係数の単一出力源。個別定数は後方互換のため維持する。
+export const BALANCE_CONFIG = {
+  maxTurns: 6,
+  maxGimmickUses: 2,
+  gimmickAtkBonus: 20,
+  atkMultiplier: 0.55,
+  defMultiplier: 0.25,
+  minDamage: 10,
+  criticalRate: 0.1,
+  criticalMultiplier: 1.5,
+  spreadMultipliers: {
+    1: 1.0,
+    2: 0.85,
+    3: 0.7,
+  },
+  switchInGuardMultiplier: 0.75,
+  timingMultipliers: {
+    PERFECT: 1.25,
+    GOOD: 1.1,
+    MISS: 1.0,
+  },
+};
+
+export const MAX_TURNS = BALANCE_CONFIG.maxTurns;
 export const FALLBACK_TEAM = POKEMON_MASTER.slice(0, LEAD_COUNT);
-export const MAX_GIMMICK_USES = 2;
-export const GIMMICK_ATK_BONUS = 20;
+export const MAX_GIMMICK_USES = BALANCE_CONFIG.maxGimmickUses;
+export const GIMMICK_ATK_BONUS = BALANCE_CONFIG.gimmickAtkBonus;
 
 export const INITIAL_ANIM_STATE = {
   phase: "idle",
@@ -35,9 +58,21 @@ export const INITIAL_ANIM_STATE = {
 // MISS・時間切れでも 1.0 倍で保証し、入力が苦手でも通常ギミック発動と
 // 同じダメージを保つバランスにする。
 export const GIMMICK_TIMING_RESULTS = {
-  PERFECT: { rank: "PERFECT", label: "パーフェクト！", multiplier: 1.25 },
-  GOOD: { rank: "GOOD", label: "グッド！", multiplier: 1.1 },
-  MISS: { rank: "MISS", label: "ミス…", multiplier: 1.0 },
+  PERFECT: {
+    rank: "PERFECT",
+    label: "パーフェクト！",
+    multiplier: BALANCE_CONFIG.timingMultipliers.PERFECT,
+  },
+  GOOD: {
+    rank: "GOOD",
+    label: "グッド！",
+    multiplier: BALANCE_CONFIG.timingMultipliers.GOOD,
+  },
+  MISS: {
+    rank: "MISS",
+    label: "ミス…",
+    multiplier: BALANCE_CONFIG.timingMultipliers.MISS,
+  },
 };
 
 // ジャスト位置（0.75）からのズレ幅で判定する純粋関数
@@ -65,20 +100,25 @@ export function makeField(team) {
   }));
 }
 
-export const CRITICAL_RATE = 0.1;
-export const CRITICAL_MULTIPLIER = 1.5;
-export const MIN_DAMAGE = 10;
-export const SPREAD_MULTIPLIERS = {
-  1: 1.0,
-  2: 0.85,
-  3: 0.7,
-};
-export const SWITCH_IN_GUARD_MULTIPLIER = 0.75;
+export const CRITICAL_RATE = BALANCE_CONFIG.criticalRate;
+export const CRITICAL_MULTIPLIER = BALANCE_CONFIG.criticalMultiplier;
+export const MIN_DAMAGE = BALANCE_CONFIG.minDamage;
+export const SPREAD_MULTIPLIERS = BALANCE_CONFIG.spreadMultipliers;
+export const SWITCH_IN_GUARD_MULTIPLIER = BALANCE_CONFIG.switchInGuardMultiplier;
+
+// DB はギミック非所持を "なし" という文字列で出力するため除外する
+export function hasValidGimmick(pokemon) {
+  const g =
+    typeof pokemon?.gimmickType === "string"
+      ? pokemon.gimmickType.trim()
+      : "";
+  return g !== "" && g !== "なし";
+}
 
 export function canUseGimmick(pokemon, remainingUses) {
   return (
     Number(remainingUses) > 0 &&
-    Boolean(pokemon?.gimmickType) &&
+    hasValidGimmick(pokemon) &&
     !pokemon?.hasUsedGimmick
   );
 }
@@ -91,8 +131,12 @@ export function calculateBaseDamage(attacker, defender, options = {}) {
   const defStat = Number(defender?.def) || 80;
   const movePower = Number(attacker?.movePower) || 100;
   const gimmickBonus =
-    options.useGimmick && attacker?.gimmickType ? GIMMICK_ATK_BONUS : 0;
-  const statDiff = (atkStat + gimmickBonus) * 0.55 - defStat * 0.25;
+    options.useGimmick && hasValidGimmick(attacker)
+      ? BALANCE_CONFIG.gimmickAtkBonus
+      : 0;
+  const statDiff =
+    (atkStat + gimmickBonus) * BALANCE_CONFIG.atkMultiplier -
+    defStat * BALANCE_CONFIG.defMultiplier;
   return Math.max(1, statDiff * (movePower / 100));
 }
 
@@ -110,7 +154,7 @@ export function calculateDamage(attacker, defender, options = {}) {
   const isCritical =
     typeof options.isCritical === "boolean"
       ? options.isCritical
-      : Math.random() < CRITICAL_RATE;
+      : Math.random() < BALANCE_CONFIG.criticalRate;
   const variance =
     typeof options.variance === "number"
       ? options.variance
@@ -119,11 +163,11 @@ export function calculateDamage(attacker, defender, options = {}) {
     useGimmick: options.useGimmick,
   });
   // 全体攻撃の分散補正：相手の生存数が多いほど一撃あたりのダメージを減衰させる
-  const spreadMult = SPREAD_MULTIPLIERS[options.spreadCount] ?? 1.0;
+  const spreadMult = BALANCE_CONFIG.spreadMultipliers[options.spreadCount] ?? 1.0;
   // 交代出しの初回被弾軽減（被弾後に hasSwitchInGuard は消費される）
   const guardBroken = Boolean(defender?.hasSwitchInGuard);
-  const guardMult = guardBroken ? SWITCH_IN_GUARD_MULTIPLIER : 1.0;
-  const critMult = isCritical ? CRITICAL_MULTIPLIER : 1.0;
+  const guardMult = guardBroken ? BALANCE_CONFIG.switchInGuardMultiplier : 1.0;
+  const critMult = isCritical ? BALANCE_CONFIG.criticalMultiplier : 1.0;
   // 目押し結果の追加倍率：useGimmick が false のときは常に 1.0
   const chargeMult =
     options.useGimmick === true
@@ -131,7 +175,7 @@ export function calculateDamage(attacker, defender, options = {}) {
       : 1.0;
   const rawDamage = Math.floor(base * effectiveness * spreadMult * guardMult * critMult * chargeMult * variance);
   return {
-    damage: Math.max(MIN_DAMAGE, rawDamage),
+    damage: Math.max(BALANCE_CONFIG.minDamage, rawDamage),
     effectiveness,
     isCritical,
     guardBroken,
@@ -352,12 +396,17 @@ export function evaluateAttackTarget(attacker, defender, options = {}) {
   const base = calculateBaseDamage(atk, def, {
     useGimmick: options.useGimmick,
   });
-  const spreadMult = SPREAD_MULTIPLIERS[options.spreadCount] ?? 1.0;
-  const guardMult = def?.hasSwitchInGuard ? SWITCH_IN_GUARD_MULTIPLIER : 1.0;
+  const spreadMult = BALANCE_CONFIG.spreadMultipliers[options.spreadCount] ?? 1.0;
+  const guardMult = def?.hasSwitchInGuard
+    ? BALANCE_CONFIG.switchInGuardMultiplier
+    : 1.0;
   const estDamage =
     effectiveness === 0
       ? 0
-      : Math.max(MIN_DAMAGE, Math.floor(base * effectiveness * spreadMult * guardMult));
+      : Math.max(
+          BALANCE_CONFIG.minDamage,
+          Math.floor(base * effectiveness * spreadMult * guardMult),
+        );
   const maxHp = Number(def.maxHp) || 100;
   const ratio = maxHp > 0 ? estDamage / maxHp : 0;
   const damageHint =

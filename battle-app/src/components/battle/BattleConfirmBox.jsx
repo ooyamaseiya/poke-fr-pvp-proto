@@ -1,5 +1,6 @@
 import TypeBadge from "../TypeBadge.jsx";
 import { useI18n } from "../../i18n/i18n.jsx";
+import { canUseGimmick } from "../../utils/battleLogic.js";
 
 // ギミック技は独立データを持たず、通常技の同一技名に gimmickType 種別を付与する
 // 仕様のため、ギミック選択肢の技名は pokemon.moveName を流用する
@@ -12,10 +13,7 @@ export default function BattleConfirmBox({
   selectedMoveKind = "normal",
 }) {
   const { t } = useI18n();
-  const canGimmick =
-    remainingGimmickUses > 0 &&
-    Boolean(pokemon?.gimmickType) &&
-    !pokemon?.hasUsedGimmick;
+  const canGimmick = canUseGimmick(pokemon, remainingGimmickUses);
   const moveName = pokemon.moveName || t("battle.defaultMove");
   const isGimmickSelected = selectedMoveKind === "gimmick" && canGimmick;
 

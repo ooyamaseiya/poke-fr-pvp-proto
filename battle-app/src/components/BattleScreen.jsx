@@ -13,6 +13,7 @@ import {
   countAlive,
   determineTurnOrder,
   evaluateGimmickTiming,
+  hasValidGimmick,
   judgeBattleResult,
   makeField,
   normalizeTeam,
@@ -188,7 +189,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   }) => {
     const didUseGimmick =
       atkUseGimmick &&
-      Boolean(attacker?.gimmickType) &&
+      hasValidGimmick(attacker) &&
       !attacker?.hasUsedGimmick;
     const { nextField, totalDamage, effectiveness } = computeDamageResult(
       attacker,
