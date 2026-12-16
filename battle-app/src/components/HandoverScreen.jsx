@@ -3,7 +3,7 @@ import { useI18n } from "../i18n/i18n.jsx";
 
 export default function HandoverScreen({ onContinue }) {
   const { t } = useI18n();
-  const delayMs = 2500;
+  const delayMs = 3000;
 
   useEffect(() => {
     const timer = setTimeout(() => onContinue(), delayMs);

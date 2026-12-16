@@ -1,4 +1,4 @@
-// 音声ガイドモジュール：固定・動的ガイダンスすべてを VOICEVOX（ずんだもん）生成 wav で再生する。
+// 音声ガイドモジュール：固定ガイダンスを VOICEVOX（ずんだもん）生成 wav で再生する。
 // ブラウザ標準 TTS は完全に廃止。wav 未生成・404・自動再生ブロック時は
 // フォールバックせず console.warn で無音のまま安全に終了する（en にも wav ソースがないため
 // 同様に無音で扱う）。
@@ -88,78 +88,8 @@ export function playVoiceSequence(paths, { interrupt = true } = {}) {
 
 const VOICE_BASE = "/voices/ja";
 
-// 動的シークエンスの接続パーツ（固定パス：scripts/generate-voices.mjs が生成）
-const PART_VOICES = {
-  particle_no: `${VOICE_BASE}/parts/particle_no.wav`,
-  fainted_suffix: `${VOICE_BASE}/parts/fainted_suffix.wav`,
-  and_conjunction: `${VOICE_BASE}/parts/and_conjunction.wav`,
-};
-
-let manifestPromise = null;
-function loadVoiceManifest() {
-  if (!manifestPromise) {
-    manifestPromise = fetch(`${VOICE_BASE}/manifest.json`)
-      .then((res) => (res.ok ? res.json() : null))
-      .catch(() => null);
-  }
-  return manifestPromise;
-}
-
-// 起動時プリロード：最初の動的音声で manifest fetch の往復を待たせない
-export function preloadVoiceManifest() {
-  loadVoiceManifest();
-}
-
 // ja の固定ガイダンスは voicevox 生成 wav のみで再生する。
 // 再生失敗（404・自動再生ブロック等）はログ出力のみで Web Speech API 読上げは行わない
 export function speakKey(voiceKey, options = {}) {
   playVoiceSequence([`${VOICE_BASE}/${voiceKey}.wav`], options);
-}
-
-// manifest.json（名→相対 wav パス）から動的シークエンスを組み立てて再生する。
-// 参照 wav が未生成のときは警告してシークエンス全体をスキップする（TTS フォールバック禁止）
-export async function speakDynamic(dynamicKey, params, options = {}) {
-  if (ttsMuted) return;
-  const manifest = await loadVoiceManifest();
-  if (!manifest) {
-    console.warn("[battleTts] voice manifest unavailable:", dynamicKey);
-    return;
-  }
-  const toSrc = (rel) => (rel ? `${VOICE_BASE}/${rel}` : null);
-  const pokemonWav = toSrc(manifest.pokemon?.[String(params?.name ?? "")]);
-  const moveWav = toSrc(manifest.moves?.[String(params?.move ?? "")]);
-  let tracks = null;
-  if (dynamicKey === "attack_announce") {
-    tracks =
-      pokemonWav && moveWav
-        ? [pokemonWav, PART_VOICES.particle_no, moveWav]
-        : null;
-  } else if (dynamicKey === "fainted") {
-    const names = (
-      Array.isArray(params?.names) ? params.names : [params?.names]
-    )
-      .map((n) => String(n ?? ""))
-      .filter(Boolean);
-    if (names.length > 0) {
-      const nameTracks = [];
-      for (const [i, name] of names.entries()) {
-        const wav = toSrc(manifest.pokemon?.[name]);
-        if (!wav) {
-          nameTracks.length = 0;
-          break;
-        }
-        if (i > 0) nameTracks.push(PART_VOICES.and_conjunction);
-        nameTracks.push(wav);
-      }
-      tracks =
-        nameTracks.length > 0
-          ? [...nameTracks, PART_VOICES.fainted_suffix]
-          : null;
-    }
-  }
-  if (!tracks) {
-    console.warn("[battleTts] voice wav missing, skipped:", dynamicKey);
-    return;
-  }
-  playVoiceSequence(tracks, options);
 }

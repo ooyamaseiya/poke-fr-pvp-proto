@@ -4,7 +4,6 @@ import {
   playFaintSfx,
   playHitSfx,
 } from "./battleSfx.js";
-import { speakDynamic } from "./battleTts.js";
 
 export async function playAttackSequence({
   baseAnim,
@@ -14,14 +13,10 @@ export async function playAttackSequence({
   setAnimState,
   setMessage,
   onHpDrop,
-  faintedNames = [],
+  hasFainted = false,
 }) {
   setAnimState({ ...baseAnim, phase: "announce" });
   setMessage(announceMessage);
-  speakDynamic("attack_announce", {
-    name: baseAnim.attackerName,
-    move: baseAnim.moveName,
-  });
   if (!(await waitStep(450))) return false;
 
   if (baseAnim.isSpecial) {
@@ -48,9 +43,8 @@ export async function playAttackSequence({
   setMessage(damageMessage);
   onHpDrop();
 
-  if (faintedNames.length > 0) {
+  if (hasFainted) {
     playFaintSfx();
-    speakDynamic("fainted", { names: faintedNames });
   }
   if (!(await waitStep(550))) return false;
 

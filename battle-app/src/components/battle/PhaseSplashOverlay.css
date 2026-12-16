@@ -1,4 +1,4 @@
-/* 演出総時間 950ms（フェードイン → 保持 → フェードアウト）で完走。
+/* 演出総時間 3000ms（フェードイン → 保持 → フェードアウト）で完走。
    表示終了後 DOM からアンマウントされ、残像は残さない。 */
 
 .phase-splash {
@@ -16,7 +16,7 @@
   inset: 0;
   background: rgba(0, 0, 0, 0.66);
   opacity: 0;
-  animation: phase-splash-backdrop 950ms linear forwards;
+  animation: phase-splash-backdrop 3000ms linear forwards;
 }
 
 @keyframes phase-splash-backdrop {
@@ -49,7 +49,7 @@
     8px 8px 0 rgba(0, 0, 0, 0.5);
   opacity: 0;
   transform: scale(0.9);
-  animation: phase-splash-banner 950ms cubic-bezier(0.2, 0.9, 0.2, 1) forwards;
+  animation: phase-splash-banner 3000ms cubic-bezier(0.2, 0.9, 0.2, 1) forwards;
 }
 
 @keyframes phase-splash-banner {
@@ -111,7 +111,7 @@
 @media (prefers-reduced-motion: reduce) {
   .phase-splash-banner {
     transform: none;
-    animation: phase-splash-reduced 950ms linear forwards !important;
+    animation: phase-splash-reduced 3000ms linear forwards !important;
   }
 }
 

@@ -3,7 +3,7 @@ import { useBattleAudio } from "../hooks/useBattleAudio.js";
 import { playAttackSequence } from "../utils/battleAnimation.js";
 import { playBgm, stopBgm } from "../utils/battleBgm.js";
 import { INITIAL_ANIM_STATE, canUseGimmick } from "../utils/battleLogic.js";
-import { speakKey, speakDynamic, stopSpeaking } from "../utils/battleTts.js";
+import { speakKey, stopSpeaking } from "../utils/battleTts.js";
 import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import { useI18n } from "../i18n/i18n.jsx";
 import {
@@ -115,7 +115,7 @@ export default function OnlineBattleScreen({
           ? t("battle.speedTieOnline", { first: order.first, name: firstName })
           : t("battle.speedDiffOnline", { first: order.first, name: firstName }),
       );
-      if (!(await waitStep(1000, seqId))) return;
+      if (!(await waitStep(3000, seqId))) return;
 
       for (const atk of turnResult.attacks) {
         const attackerSide = toVisualSide(atk.attackerPlayer);
@@ -153,12 +153,7 @@ export default function OnlineBattleScreen({
           sfxAttackId: recipe ? recipe.sfxAttackId : "",
           sfxHitId: recipe ? recipe.sfxHitId : "",
         };
-        const faintedNames =
-          atk.newlyFaintedIndices?.length > 0
-            ? (atk.fieldAfterAttack ?? [])
-                .filter((p) => p.isFainted)
-                .map((p) => p.name)
-            : [];
+        const hasFainted = atk.newlyFaintedIndices?.length > 0;
 
         const completed = await playAttackSequence({
           baseAnim,
@@ -175,7 +170,7 @@ export default function OnlineBattleScreen({
             if (defenderSide === "player") setDisplayMyField(atk.fieldAfterAttack);
             else setDisplayOppField(atk.fieldAfterAttack);
           },
-          faintedNames,
+          hasFainted,
         });
         if (!completed) return;
       }
@@ -184,10 +179,7 @@ export default function OnlineBattleScreen({
         setMessage(
           t("battle.faintedMsg", { name: turnResult.skippedSecond.pokemonName }),
         );
-        speakDynamic("fainted", {
-          names: [turnResult.skippedSecond.pokemonName],
-        });
-        if (!(await waitStep(1000, seqId))) return;
+        if (!(await waitStep(3000, seqId))) return;
       }
     } finally {
       setAnimState(INITIAL_ANIM_STATE);
@@ -516,7 +508,7 @@ export default function OnlineBattleScreen({
 
   useEffect(() => {
     if (!splash) return;
-    const id = window.setTimeout(() => setSplash(null), 950);
+    const id = window.setTimeout(() => setSplash(null), 3000);
     return () => window.clearTimeout(id);
   }, [splash]);
 

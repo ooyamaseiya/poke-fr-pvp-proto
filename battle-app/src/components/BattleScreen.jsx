@@ -20,7 +20,7 @@ import {
   preventSoftlock,
   updateFatigue,
 } from "../utils/battleLogic.js";
-import { speakKey, speakDynamic, stopSpeaking } from "../utils/battleTts.js";
+import { speakKey, stopSpeaking } from "../utils/battleTts.js";
 import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import { useI18n } from "../i18n/i18n.jsx";
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
@@ -227,7 +227,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       sfxAttackId: recipe ? recipe.sfxAttackId : "",
       sfxHitId: recipe ? recipe.sfxHitId : "",
     };
-    const faintedNames = nextField.filter((p) => p.isFainted).map((p) => p.name);
+    const hasFainted = nextField.some((p) => p.isFainted);
     const completed = await playAttackSequence({
       baseAnim,
       announceMessage: t("battle.attackAnnounce", {
@@ -243,7 +243,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         if (defenderSide === "player") setP1Field(nextField);
         else setP2Field(nextField);
       },
-      faintedNames,
+      hasFainted,
     });
 
     if (!completed) {
@@ -290,7 +290,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       order.second === "P1" ? p1GimmickResultRef.current : p2GimmickResultRef.current;
 
     try {
-      if (!(await waitStep(1200, seqId))) return;
+      if (!(await waitStep(3000, seqId))) return;
       setIsAnimating(true);
 
       const firstPlayer = order.first;
@@ -333,8 +333,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       const secondPokemon = secondPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
       if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
         setMessage(t("battle.faintedMsg", { name: secondPokemon.name }));
-        speakDynamic("fainted", { names: [secondPokemon.name] });
-        if (!(await waitStep(1200, seqId))) return;
+        if (!(await waitStep(3000, seqId))) return;
       } else {
         if (secondPlayer === "P1") p1Attacked.add(p1Sel);
         else p2Attacked.add(p2Sel);
@@ -649,7 +648,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
 
   useEffect(() => {
     if (!splash) return;
-    const id = window.setTimeout(() => setSplash(null), 950);
+    const id = window.setTimeout(() => setSplash(null), 3000);
     return () => window.clearTimeout(id);
   }, [splash]);
 
