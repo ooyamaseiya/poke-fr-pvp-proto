@@ -1,9 +1,9 @@
 // ブラウザなしで Node 単体対戦を高速に繰り返し、現在の POKEMON_MASTER の
-// 勝率ランキング・1ターン目先攻勝率・平均決着ターンを出力する基本シミュレーター。
+// 勝率ランキング・1ターン目先攻勝率・平均決着ターン・戦術別勝率を出力する基本シミュレーター。
+import { parseArgs } from "node:util";
 import { POKEMON_MASTER, TEAM_SIZE, LEAD_COUNT } from "../src/data/pokemonMaster.js";
 import {
-  MAX_TURNS,
-  MAX_GIMMICK_USES,
+  BALANCE_CONFIG,
   makeField,
   canUseGimmick,
   computeDamageResult,
@@ -11,6 +11,7 @@ import {
   updateFatigue,
   countAlive,
   judgeBattleResult,
+  evaluateAttackTarget,
 } from "../src/utils/battleLogic.js";
 
 const DEFAULT_MATCHES = 3000;
@@ -18,10 +19,13 @@ const GIMMICK_USE_PROB = 0.4;
 const TIMING_PROBS = { PERFECT: 0.2, GOOD: 0.5, MISS: 0.3 };
 const TIMING_MULT = { PERFECT: 1.25, GOOD: 1.1, MISS: 1.0 };
 
-// 先攻勝率 KPI 閾値（超過で [WARN]）
+// 先攻勝率・ポケモン勝率・戦術勝率の KPI 閾値（超過で [WARN]）
 const FIRST_ATTACK_WARN_THRESHOLD = 62;
 const POKEMON_WIN_WARN_HIGH = 60;
 const POKEMON_WIN_WARN_LOW = 40;
+const TACTIC_WIN_WARN_THRESHOLD = 58;
+
+const TACTIC_NAMES = ["random", "type-speed", "gimmick-rush", "gimmick-finisher"];
 
 function shuffle(arr) {
   const a = arr.slice();
@@ -32,8 +36,11 @@ function shuffle(arr) {
   return a;
 }
 
-function makeTeam() {
-  return shuffle(POKEMON_MASTER).slice(0, TEAM_SIZE);
+function makeTeam(focusPokemon = null) {
+  if (!focusPokemon) return shuffle(POKEMON_MASTER).slice(0, TEAM_SIZE);
+  // 仮説検証用：指定ポケモンを先発1番目に固定し、残り枠を他ポケモンで埋める
+  const rest = POKEMON_MASTER.filter((p) => p.id !== focusPokemon.id);
+  return [focusPokemon, ...shuffle(rest).slice(0, TEAM_SIZE - 1)];
 }
 
 // 疲労 0・生存ポケモンからランダムに1体を選ぶ。
@@ -54,11 +61,77 @@ function rollTiming() {
   return TIMING_MULT.MISS;
 }
 
+// 相手フィールド生存ポケモン全員に対する相性スコア。
+// 各被弾先を effectiveness（速攻なら +0.5）で合計し、
+// maxEffectiveness はギミック発動タイミングの判定に使う。
+function scoreAgainstField(attacker, defenderField) {
+  let score = 0;
+  let maxEffectiveness = 0;
+  for (const def of defenderField) {
+    if (def.isFainted) continue;
+    const ev = evaluateAttackTarget(attacker, def);
+    score += ev.effectiveness + (ev.speedTier === "fast" ? 0.5 : 0);
+    maxEffectiveness = Math.max(maxEffectiveness, ev.effectiveness);
+  }
+  return { score, maxEffectiveness };
+}
+
+// type-speed 系戦術：相手フィールドに対する相性スコア最大の行動可能ポケモンを選ぶ
+function pickTactical(field, oppField) {
+  let best = -1;
+  let bestScore = -Infinity;
+  for (let i = 0; i < field.length; i++) {
+    if (field[i].isFainted || field[i].fatigueTurns > 0) continue;
+    const { score } = scoreAgainstField(field[i], oppField);
+    if (score > bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  }
+  return best === -1 ? pickActionable(field) : best;
+}
+
+// 戦術ごとのギミック発動判定
+function decideGimmick(tactic, pokemon, oppField, turn, gimmickUses) {
+  if (!canUseGimmick(pokemon, gimmickUses)) return false;
+  const { maxEffectiveness } = scoreAgainstField(pokemon, oppField);
+  switch (tactic) {
+    case "random":
+      return Math.random() < GIMMICK_USE_PROB;
+    case "type-speed":
+      // ばつぐん対象がいないと温存し、火力集中の仮説を検証する
+      return maxEffectiveness > 1 && Math.random() < 0.7;
+    case "gimmick-rush":
+      return turn <= 2;
+    case "gimmick-finisher":
+      return (
+        oppField.filter((p) => !p.isFainted).length <= 2 ||
+        (turn >= 4 && maxEffectiveness >= 2)
+      );
+  }
+  return false;
+}
+
 // ひんしスロットを控え先頭から補充（初回被弾軽減ガード付き）
-function replenish(field, bench) {
+function replenish(field, bench, tactic, oppField) {
   for (let i = 0; i < field.length; i++) {
     if (field[i].isFainted && bench.length > 0) {
-      const next = bench.shift();
+      let next;
+      if (tactic === "random") {
+        next = bench.shift();
+      } else {
+        // type-speed 系戦術：相手フィールドの相性評価最大の控えを優先して出す
+        let bi = 0;
+        let best = -Infinity;
+        for (let j = 0; j < bench.length; j++) {
+          const s = scoreAgainstField(bench[j], oppField).score;
+          if (s > best) {
+            best = s;
+            bi = j;
+          }
+        }
+        next = bench.splice(bi, 1)[0];
+      }
       field[i] = {
         ...next,
         currentHp: next.maxHp,
@@ -72,8 +145,8 @@ function replenish(field, bench) {
 }
 
 // 1試合の対戦。勝者・1ターン目先攻・決着ターン・撃破貢献ポケモンを返す。
-function simulateBattle() {
-  const p1Team = makeTeam();
+function simulateBattle(tacticP1, tacticP2, focusPokemon) {
+  const p1Team = makeTeam(focusPokemon);
   const p2Team = makeTeam();
 
   let p1Field = makeField(p1Team.slice(0, LEAD_COUNT));
@@ -81,22 +154,34 @@ function simulateBattle() {
   const p1Bench = p1Team.slice(LEAD_COUNT, TEAM_SIZE);
   const p2Bench = p2Team.slice(LEAD_COUNT, TEAM_SIZE);
 
-  let p1GimmickUses = MAX_GIMMICK_USES;
-  let p2GimmickUses = MAX_GIMMICK_USES;
+  let p1GimmickUses = BALANCE_CONFIG.maxGimmickUses;
+  let p2GimmickUses = BALANCE_CONFIG.maxGimmickUses;
 
   const knockoutContributors = new Set();
   let firstPlayerTurn1 = null;
-  let resolutionTurn = MAX_TURNS;
+  let resolutionTurn = BALANCE_CONFIG.maxTurns;
   let winner = null;
 
-  for (let turn = 1; turn <= MAX_TURNS; turn++) {
-    const p1Sel = pickActionable(p1Field);
-    const p2Sel = pickActionable(p2Field);
+  for (let turn = 1; turn <= BALANCE_CONFIG.maxTurns; turn++) {
+    const p1Sel =
+      tacticP1 === "random" ? pickActionable(p1Field) : pickTactical(p1Field, p2Field);
+    const p2Sel =
+      tacticP2 === "random" ? pickActionable(p2Field) : pickTactical(p2Field, p1Field);
 
-    const p1UseGimmick =
-      canUseGimmick(p1Field[p1Sel], p1GimmickUses) && Math.random() < GIMMICK_USE_PROB;
-    const p2UseGimmick =
-      canUseGimmick(p2Field[p2Sel], p2GimmickUses) && Math.random() < GIMMICK_USE_PROB;
+    const p1UseGimmick = decideGimmick(
+      tacticP1,
+      p1Field[p1Sel],
+      p2Field,
+      turn,
+      p1GimmickUses,
+    );
+    const p2UseGimmick = decideGimmick(
+      tacticP2,
+      p2Field[p2Sel],
+      p1Field,
+      turn,
+      p2GimmickUses,
+    );
     const p1ChargeMult = p1UseGimmick ? rollTiming() : 1;
     const p2ChargeMult = p2UseGimmick ? rollTiming() : 1;
 
@@ -174,13 +259,13 @@ function simulateBattle() {
     p2Field = updateFatigue(p2Field, p2Attacked);
 
     // 補充
-    replenish(p1Field, p1Bench);
-    replenish(p2Field, p2Bench);
+    replenish(p1Field, p1Bench, tacticP1, p2Field);
+    replenish(p2Field, p2Bench, tacticP2, p1Field);
 
     // 勝敗判定
     const p1Alive = countAlive(p1Field, p1Bench);
     const p2Alive = countAlive(p2Field, p2Bench);
-    if (p1Alive === 0 || p2Alive === 0 || turn === MAX_TURNS) {
+    if (p1Alive === 0 || p2Alive === 0 || turn === BALANCE_CONFIG.maxTurns) {
       resolutionTurn = turn;
       winner = judgeBattleResult(
         p1Field,
@@ -204,18 +289,67 @@ function simulateBattle() {
   };
 }
 
-function parseMatches() {
-  const args = process.argv.slice(2);
-  const idx = args.indexOf("--matches");
-  if (idx !== -1 && args[idx + 1]) {
-    const n = parseInt(args[idx + 1], 10);
-    if (!Number.isFinite(n) || n <= 0) {
-      console.error(`エラー: --matches の値が不正です: ${args[idx + 1]}`);
+function parseCli() {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      options: {
+        matches: { type: "string" },
+        "focus-pokemon": { type: "string" },
+        override: { type: "string" },
+      },
+      strict: true,
+    }));
+  } catch (e) {
+    console.error(`エラー: ${e.message}`);
+    process.exit(1);
+  }
+
+  let matches = DEFAULT_MATCHES;
+  if (values.matches !== undefined) {
+    matches = parseInt(values.matches, 10);
+    if (!Number.isFinite(matches) || matches <= 0) {
+      console.error(`エラー: --matches の値が不正です: ${values.matches}`);
       process.exit(1);
     }
-    return n;
   }
-  return DEFAULT_MATCHES;
+
+  let focusPokemon = null;
+  if (values["focus-pokemon"] !== undefined) {
+    focusPokemon = POKEMON_MASTER.find((p) => p.name === values["focus-pokemon"]);
+    if (!focusPokemon) {
+      console.error(`エラー: --focus-pokemon が見つかりません: ${values["focus-pokemon"]}`);
+      console.error(`使用可能: ${POKEMON_MASTER.map((p) => p.name).join(", ")}`);
+      process.exit(1);
+    }
+  }
+
+  // --override はメモリ上の BALANCE_CONFIG だけを上書きし、
+  // calculateDamage 系が呼び出し時に参照するため反映される（ファイルは書き換えない）
+  let overrideApplied = null;
+  if (values.override !== undefined) {
+    let parsed;
+    try {
+      parsed = JSON.parse(values.override);
+    } catch (e) {
+      console.error(`エラー: --override が不正な JSON です: ${e.message}`);
+      process.exit(1);
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      console.error("エラー: --override は JSON オブジェクトを指定してください");
+      process.exit(1);
+    }
+    const unknown = Object.keys(parsed).filter((k) => !(k in BALANCE_CONFIG));
+    if (unknown.length > 0) {
+      console.error(`エラー: --override に不明なキーがあります: ${unknown.join(", ")}`);
+      console.error(`有効なキー: ${Object.keys(BALANCE_CONFIG).join(", ")}`);
+      process.exit(1);
+    }
+    Object.assign(BALANCE_CONFIG, parsed);
+    overrideApplied = parsed;
+  }
+
+  return { matches, focusPokemon, overrideApplied };
 }
 
 // 全角文字は等幅フォントで2セル占めるため、可視幅で揃える
@@ -228,7 +362,7 @@ function padDisplay(str, width) {
 }
 
 function run() {
-  const matches = parseMatches();
+  const { matches, focusPokemon, overrideApplied } = parseCli();
 
   const stats = {};
   for (const p of POKEMON_MASTER) {
@@ -242,12 +376,20 @@ function run() {
     };
   }
 
+  const tacticStats = {};
+  for (const t of TACTIC_NAMES) tacticStats[t] = { appearances: 0, wins: 0 };
+
   let firstAttackWins = 0;
   let draws = 0;
   let totalResolutionTurns = 0;
 
   for (let i = 0; i < matches; i++) {
-    const result = simulateBattle();
+    const tacticP1 = TACTIC_NAMES[Math.floor(Math.random() * TACTIC_NAMES.length)];
+    const tacticP2 = TACTIC_NAMES[Math.floor(Math.random() * TACTIC_NAMES.length)];
+    tacticStats[tacticP1].appearances++;
+    tacticStats[tacticP2].appearances++;
+
+    const result = simulateBattle(tacticP1, tacticP2, focusPokemon);
     const { winner, firstPlayerTurn1, resolutionTurn, p1Team, p2Team, knockoutContributors } = result;
 
     totalResolutionTurns += resolutionTurn;
@@ -259,8 +401,10 @@ function run() {
 
     if (winner === "P1") {
       for (const p of p1Team) stats[p.id].wins++;
+      tacticStats[tacticP1].wins++;
     } else if (winner === "P2") {
       for (const p of p2Team) stats[p.id].wins++;
+      tacticStats[tacticP2].wins++;
     }
 
     for (const id of knockoutContributors) stats[id].knockoutMatches++;
@@ -282,6 +426,12 @@ function run() {
 
   console.log("==========================================");
   console.log(` バトルシミュレーション結果（${matches} 戦）`);
+  if (focusPokemon) {
+    console.log(` フォーカスポケモン: ${focusPokemon.name}（P1 先発1番目固定）`);
+  }
+  if (overrideApplied) {
+    console.log(` パラメータ上書き: ${JSON.stringify(overrideApplied)}`);
+  }
   console.log("==========================================");
   console.log("");
   console.log("【全体サマリ】");
@@ -289,6 +439,28 @@ function run() {
   console.log(`  平均決着ターン数:    ${avgResolutionTurn.toFixed(2)}`);
   console.log(`  1ターン目先攻勝率:   ${firstAttackWinRate.toFixed(2)}%${firstWarn}`);
   console.log(`  引き分け率:          ${drawRate.toFixed(2)}%`);
+  console.log("");
+  console.log("【戦術別成績】");
+  console.log(
+    "  " +
+      padDisplay("戦術", 22) +
+      padDisplay("出場", 10) +
+      "勝率%",
+  );
+  console.log("  " + "-".repeat(44));
+  for (const t of TACTIC_NAMES) {
+    const s = tacticStats[t];
+    const winRate = s.appearances > 0 ? (s.wins / s.appearances) * 100 : 0;
+    const warn = winRate > TACTIC_WIN_WARN_THRESHOLD;
+    console.log(
+      "  " +
+        padDisplay(t, 22) +
+        padDisplay(String(s.appearances), 10) +
+        winRate.toFixed(1) +
+        "%" +
+        (warn ? "  [WARN]" : ""),
+    );
+  }
   console.log("");
   console.log("【ポケモン別成績】（勝率降順）");
   console.log(
@@ -310,7 +482,8 @@ function run() {
         padDisplay(r.gimmick, 14) +
         padDisplay(String(r.appearances), 8) +
         padDisplay(r.winRate.toFixed(1) + "%", 10) +
-        r.knockoutRate.toFixed(1) + "%" +
+        r.knockoutRate.toFixed(1) +
+        "%" +
         (warn ? "  [WARN]" : ""),
     );
   }

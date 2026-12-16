@@ -69,6 +69,7 @@ battle-app/
   scripts/
     export-pokemon-master.mjs
     generate-voices.mjs
+    simulate-battles.mjs
   src/
     components/
       battle/
@@ -306,154 +307,6 @@ fi
 
 echo "[gitleaks] ステージングされた変更のシークレット混入チェックを実行中..."
 gitleaks git --pre-commit --staged --redact --verbose
-</file>
-
-<file path="battle-app/src/components/battle/PhaseSplashOverlay.css">
-.phase-splash {
-  position: absolute;
-  inset: 0;
-  z-index: 45;
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.phase-splash-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.66);
-  opacity: 0;
-  animation: phase-splash-backdrop 950ms linear forwards;
-}
-@keyframes phase-splash-backdrop {
-  0% {
-    opacity: 0;
-  }
-  18% {
-    opacity: 1;
-  }
-  78% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-.phase-splash-banner {
-  position: relative;
-  min-width: 78%;
-  padding: 14px 22px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  background: #fff;
-  border: 4px solid var(--ink);
-  box-shadow:
-    0 0 0 4px var(--phase-splash-accent, #334155),
-    8px 8px 0 rgba(0, 0, 0, 0.5);
-  opacity: 0;
-  transform: scale(0.9);
-  animation: phase-splash-banner 950ms cubic-bezier(0.2, 0.9, 0.2, 1) forwards;
-}
-@keyframes phase-splash-banner {
-  0% {
-    opacity: 0;
-    transform: scale(0.9);
-  }
-  18% {
-    opacity: 1;
-    transform: scale(1.05);
-  }
-  30% {
-    transform: scale(1);
-  }
-  78% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1);
-  }
-}
-.phase-splash-title {
-  font-size: clamp(22px, 7vw, 34px);
-  font-weight: bold;
-  letter-spacing: 3px;
-  color: var(--ink);
-  text-align: center;
-}
-.phase-splash-subtitle {
-  font-size: clamp(11px, 3.2vw, 16px);
-  font-weight: bold;
-  letter-spacing: 1px;
-  color: #fff;
-  background: var(--phase-splash-accent, #334155);
-  border: 2px solid var(--ink);
-  padding: 2px 10px;
-}
-.phase-splash-p1 {
-  --phase-splash-accent: #2860d8;
-}
-.phase-splash-p2 {
-  --phase-splash-accent: #d82828;
-}
-.phase-splash-gold {
-  --phase-splash-accent: #ffd700;
-}
-.phase-splash-neutral {
-  --phase-splash-accent: #334155;
-}
-@media (prefers-reduced-motion: reduce) {
-  .phase-splash-banner {
-    transform: none;
-    animation: phase-splash-reduced 950ms linear forwards !important;
-  }
-}
-@keyframes phase-splash-reduced {
-  0% {
-    opacity: 0;
-  }
-  18% {
-    opacity: 1;
-  }
-  78% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-</file>
-
-<file path="battle-app/src/components/battle/PhaseSplashOverlay.jsx">
-import "./PhaseSplashOverlay.css";
-const VARIANT_CLASS = {
-  p1: "phase-splash-p1",
-  p2: "phase-splash-p2",
-  gold: "phase-splash-gold",
-  neutral: "phase-splash-neutral",
-};
-export default function PhaseSplashOverlay({ splash }) {
-  if (!splash) return null;
-  const variantClass = VARIANT_CLASS[splash.variant] ?? VARIANT_CLASS.neutral;
-  return (
-    <div
-      key={splash.key}
-      className={`phase-splash ${variantClass}`}
-      data-splash-key={splash.key}
-      aria-hidden="true"
-    >
-      <div className="phase-splash-backdrop" />
-      <div className="phase-splash-banner">
-        <span className="phase-splash-title">{splash.title}</span>
-        {splash.subtitle ? (
-          <span className="phase-splash-subtitle">{splash.subtitle}</span>
-        ) : null}
-      </div>
-    </div>
-  );
-}
 </file>
 
 <file path="dockerfiles/m5.Dockerfile">
@@ -978,6 +831,574 @@ const content = [
 ].join("\n");
 fs.writeFileSync(outPath, content);
 console.log(`エクスポート完了: ${entries.length} 件 → ${outPath}`);
+</file>
+
+<file path="battle-app/scripts/simulate-battles.mjs">
+import { parseArgs } from "node:util";
+import { POKEMON_MASTER, TEAM_SIZE, LEAD_COUNT } from "../src/data/pokemonMaster.js";
+import {
+  BALANCE_CONFIG,
+  makeField,
+  canUseGimmick,
+  computeDamageResult,
+  determineTurnOrder,
+  updateFatigue,
+  countAlive,
+  judgeBattleResult,
+  evaluateAttackTarget,
+} from "../src/utils/battleLogic.js";
+const DEFAULT_MATCHES = 3000;
+const GIMMICK_USE_PROB = 0.4;
+const TIMING_PROBS = { PERFECT: 0.2, GOOD: 0.5, MISS: 0.3 };
+const TIMING_MULT = { PERFECT: 1.25, GOOD: 1.1, MISS: 1.0 };
+const FIRST_ATTACK_WARN_THRESHOLD = 62;
+const POKEMON_WIN_WARN_HIGH = 60;
+const POKEMON_WIN_WARN_LOW = 40;
+const TACTIC_WIN_WARN_THRESHOLD = 58;
+const TACTIC_NAMES = ["random", "type-speed", "gimmick-rush", "gimmick-finisher"];
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function makeTeam(focusPokemon = null) {
+  if (!focusPokemon) return shuffle(POKEMON_MASTER).slice(0, TEAM_SIZE);
+  const rest = POKEMON_MASTER.filter((p) => p.id !== focusPokemon.id);
+  return [focusPokemon, ...shuffle(rest).slice(0, TEAM_SIZE - 1)];
+}
+function pickActionable(field) {
+  const candidates = [];
+  for (let i = 0; i < field.length; i++) {
+    if (!field[i].isFainted && field[i].fatigueTurns === 0) candidates.push(i);
+  }
+  return candidates[Math.floor(Math.random() * candidates.length)];
+}
+function rollTiming() {
+  const r = Math.random();
+  if (r < TIMING_PROBS.PERFECT) return TIMING_MULT.PERFECT;
+  if (r < TIMING_PROBS.PERFECT + TIMING_PROBS.GOOD) return TIMING_MULT.GOOD;
+  return TIMING_MULT.MISS;
+}
+function scoreAgainstField(attacker, defenderField) {
+  let score = 0;
+  let maxEffectiveness = 0;
+  for (const def of defenderField) {
+    if (def.isFainted) continue;
+    const ev = evaluateAttackTarget(attacker, def);
+    score += ev.effectiveness + (ev.speedTier === "fast" ? 0.5 : 0);
+    maxEffectiveness = Math.max(maxEffectiveness, ev.effectiveness);
+  }
+  return { score, maxEffectiveness };
+}
+function pickTactical(field, oppField) {
+  let best = -1;
+  let bestScore = -Infinity;
+  for (let i = 0; i < field.length; i++) {
+    if (field[i].isFainted || field[i].fatigueTurns > 0) continue;
+    const { score } = scoreAgainstField(field[i], oppField);
+    if (score > bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  }
+  return best === -1 ? pickActionable(field) : best;
+}
+function decideGimmick(tactic, pokemon, oppField, turn, gimmickUses) {
+  if (!canUseGimmick(pokemon, gimmickUses)) return false;
+  const { maxEffectiveness } = scoreAgainstField(pokemon, oppField);
+  switch (tactic) {
+    case "random":
+      return Math.random() < GIMMICK_USE_PROB;
+    case "type-speed":
+      return maxEffectiveness > 1 && Math.random() < 0.7;
+    case "gimmick-rush":
+      return turn <= 2;
+    case "gimmick-finisher":
+      return (
+        oppField.filter((p) => !p.isFainted).length <= 2 ||
+        (turn >= 4 && maxEffectiveness >= 2)
+      );
+  }
+  return false;
+}
+function replenish(field, bench, tactic, oppField) {
+  for (let i = 0; i < field.length; i++) {
+    if (field[i].isFainted && bench.length > 0) {
+      let next;
+      if (tactic === "random") {
+        next = bench.shift();
+      } else {
+        let bi = 0;
+        let best = -Infinity;
+        for (let j = 0; j < bench.length; j++) {
+          const s = scoreAgainstField(bench[j], oppField).score;
+          if (s > best) {
+            best = s;
+            bi = j;
+          }
+        }
+        next = bench.splice(bi, 1)[0];
+      }
+      field[i] = {
+        ...next,
+        currentHp: next.maxHp,
+        isFainted: false,
+        fatigueTurns: 0,
+        hasSwitchInGuard: true,
+        hasUsedGimmick: false,
+      };
+    }
+  }
+}
+function simulateBattle(tacticP1, tacticP2, focusPokemon) {
+  const p1Team = makeTeam(focusPokemon);
+  const p2Team = makeTeam();
+  let p1Field = makeField(p1Team.slice(0, LEAD_COUNT));
+  let p2Field = makeField(p2Team.slice(0, LEAD_COUNT));
+  const p1Bench = p1Team.slice(LEAD_COUNT, TEAM_SIZE);
+  const p2Bench = p2Team.slice(LEAD_COUNT, TEAM_SIZE);
+  let p1GimmickUses = BALANCE_CONFIG.maxGimmickUses;
+  let p2GimmickUses = BALANCE_CONFIG.maxGimmickUses;
+  const knockoutContributors = new Set();
+  let firstPlayerTurn1 = null;
+  let resolutionTurn = BALANCE_CONFIG.maxTurns;
+  let winner = null;
+  for (let turn = 1; turn <= BALANCE_CONFIG.maxTurns; turn++) {
+    const p1Sel =
+      tacticP1 === "random" ? pickActionable(p1Field) : pickTactical(p1Field, p2Field);
+    const p2Sel =
+      tacticP2 === "random" ? pickActionable(p2Field) : pickTactical(p2Field, p1Field);
+    const p1UseGimmick = decideGimmick(
+      tacticP1,
+      p1Field[p1Sel],
+      p2Field,
+      turn,
+      p1GimmickUses,
+    );
+    const p2UseGimmick = decideGimmick(
+      tacticP2,
+      p2Field[p2Sel],
+      p1Field,
+      turn,
+      p2GimmickUses,
+    );
+    const p1ChargeMult = p1UseGimmick ? rollTiming() : 1;
+    const p2ChargeMult = p2UseGimmick ? rollTiming() : 1;
+    const turnOrder = determineTurnOrder(p1Field[p1Sel], p2Field[p2Sel]);
+    if (turn === 1) firstPlayerTurn1 = turnOrder.first;
+    const firstPlayer = turnOrder.first;
+    const secondPlayer = turnOrder.second;
+    const p1Attacked = new Set();
+    const p2Attacked = new Set();
+    const firstSel = firstPlayer === "P1" ? p1Sel : p2Sel;
+    const firstPokemon = firstPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
+    const firstDefenderField = secondPlayer === "P1" ? p1Field : p2Field;
+    const firstUseGimmick = firstPlayer === "P1" ? p1UseGimmick : p2UseGimmick;
+    const firstChargeMult = firstPlayer === "P1" ? p1ChargeMult : p2ChargeMult;
+    if (firstPlayer === "P1") p1Attacked.add(p1Sel);
+    else p2Attacked.add(p2Sel);
+    const beforeFirst = firstDefenderField.map((p) => p.isFainted);
+    const firstRes = computeDamageResult(firstPokemon, firstDefenderField, {
+      useGimmick: firstUseGimmick,
+      gimmickChargeMult: firstUseGimmick ? firstChargeMult : 1,
+    });
+    let firstKnockouts = 0;
+    firstRes.nextField.forEach((p, i) => {
+      if (!beforeFirst[i] && p.isFainted) firstKnockouts++;
+    });
+    if (firstPlayer === "P1") p1Field = firstRes.nextField;
+    else p2Field = firstRes.nextField;
+    if (firstUseGimmick) {
+      if (firstPlayer === "P1") p1GimmickUses--;
+      else p2GimmickUses--;
+      const field = firstPlayer === "P1" ? p1Field : p2Field;
+      field[firstSel] = { ...field[firstSel], hasUsedGimmick: true };
+    }
+    if (firstKnockouts > 0) knockoutContributors.add(firstPokemon.id);
+    const secondSel = secondPlayer === "P1" ? p1Sel : p2Sel;
+    const secondPokemon = secondPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
+    if (!secondPokemon.isFainted && secondPokemon.currentHp > 0) {
+      if (secondPlayer === "P1") p1Attacked.add(p1Sel);
+      else p2Attacked.add(p2Sel);
+      const secondDefenderField = firstPlayer === "P1" ? p1Field : p2Field;
+      const secondUseGimmick = secondPlayer === "P1" ? p2UseGimmick : p1UseGimmick;
+      const secondChargeMult = secondPlayer === "P1" ? p2ChargeMult : p1ChargeMult;
+      const beforeSecond = secondDefenderField.map((p) => p.isFainted);
+      const secondRes = computeDamageResult(secondPokemon, secondDefenderField, {
+        useGimmick: secondUseGimmick,
+        gimmickChargeMult: secondUseGimmick ? secondChargeMult : 1,
+      });
+      let secondKnockouts = 0;
+      secondRes.nextField.forEach((p, i) => {
+        if (!beforeSecond[i] && p.isFainted) secondKnockouts++;
+      });
+      if (secondPlayer === "P1") p1Field = secondRes.nextField;
+      else p2Field = secondRes.nextField;
+      if (secondUseGimmick) {
+        if (secondPlayer === "P1") p1GimmickUses--;
+        else p2GimmickUses--;
+        const field = secondPlayer === "P1" ? p1Field : p2Field;
+        field[secondSel] = { ...field[secondSel], hasUsedGimmick: true };
+      }
+      if (secondKnockouts > 0) knockoutContributors.add(secondPokemon.id);
+    }
+    p1Field = updateFatigue(p1Field, p1Attacked);
+    p2Field = updateFatigue(p2Field, p2Attacked);
+    replenish(p1Field, p1Bench, tacticP1, p2Field);
+    replenish(p2Field, p2Bench, tacticP2, p1Field);
+    const p1Alive = countAlive(p1Field, p1Bench);
+    const p2Alive = countAlive(p2Field, p2Bench);
+    if (p1Alive === 0 || p2Alive === 0 || turn === BALANCE_CONFIG.maxTurns) {
+      resolutionTurn = turn;
+      winner = judgeBattleResult(
+        p1Field,
+        p1Bench,
+        p2Field,
+        p2Bench,
+        p1Team.length,
+        p2Team.length,
+      ).winner;
+      break;
+    }
+  }
+  return {
+    winner,
+    firstPlayerTurn1,
+    resolutionTurn,
+    p1Team,
+    p2Team,
+    knockoutContributors,
+  };
+}
+function parseCli() {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      options: {
+        matches: { type: "string" },
+        "focus-pokemon": { type: "string" },
+        override: { type: "string" },
+      },
+      strict: true,
+    }));
+  } catch (e) {
+    console.error(`エラー: ${e.message}`);
+    process.exit(1);
+  }
+  let matches = DEFAULT_MATCHES;
+  if (values.matches !== undefined) {
+    matches = parseInt(values.matches, 10);
+    if (!Number.isFinite(matches) || matches <= 0) {
+      console.error(`エラー: --matches の値が不正です: ${values.matches}`);
+      process.exit(1);
+    }
+  }
+  let focusPokemon = null;
+  if (values["focus-pokemon"] !== undefined) {
+    focusPokemon = POKEMON_MASTER.find((p) => p.name === values["focus-pokemon"]);
+    if (!focusPokemon) {
+      console.error(`エラー: --focus-pokemon が見つかりません: ${values["focus-pokemon"]}`);
+      console.error(`使用可能: ${POKEMON_MASTER.map((p) => p.name).join(", ")}`);
+      process.exit(1);
+    }
+  }
+  let overrideApplied = null;
+  if (values.override !== undefined) {
+    let parsed;
+    try {
+      parsed = JSON.parse(values.override);
+    } catch (e) {
+      console.error(`エラー: --override が不正な JSON です: ${e.message}`);
+      process.exit(1);
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      console.error("エラー: --override は JSON オブジェクトを指定してください");
+      process.exit(1);
+    }
+    const unknown = Object.keys(parsed).filter((k) => !(k in BALANCE_CONFIG));
+    if (unknown.length > 0) {
+      console.error(`エラー: --override に不明なキーがあります: ${unknown.join(", ")}`);
+      console.error(`有効なキー: ${Object.keys(BALANCE_CONFIG).join(", ")}`);
+      process.exit(1);
+    }
+    Object.assign(BALANCE_CONFIG, parsed);
+    overrideApplied = parsed;
+  }
+  return { matches, focusPokemon, overrideApplied };
+}
+function padDisplay(str, width) {
+  let visual = 0;
+  for (const ch of str) {
+    visual += ch.charCodeAt(0) > 0xff ? 2 : 1;
+  }
+  return str + " ".repeat(Math.max(0, width - visual));
+}
+function run() {
+  const { matches, focusPokemon, overrideApplied } = parseCli();
+  const stats = {};
+  for (const p of POKEMON_MASTER) {
+    stats[p.id] = {
+      name: p.name,
+      type: p.type1 + (p.type2 ? `・${p.type2}` : ""),
+      gimmick: p.gimmickType,
+      appearances: 0,
+      wins: 0,
+      knockoutMatches: 0,
+    };
+  }
+  const tacticStats = {};
+  for (const t of TACTIC_NAMES) tacticStats[t] = { appearances: 0, wins: 0 };
+  let firstAttackWins = 0;
+  let draws = 0;
+  let totalResolutionTurns = 0;
+  for (let i = 0; i < matches; i++) {
+    const tacticP1 = TACTIC_NAMES[Math.floor(Math.random() * TACTIC_NAMES.length)];
+    const tacticP2 = TACTIC_NAMES[Math.floor(Math.random() * TACTIC_NAMES.length)];
+    tacticStats[tacticP1].appearances++;
+    tacticStats[tacticP2].appearances++;
+    const result = simulateBattle(tacticP1, tacticP2, focusPokemon);
+    const { winner, firstPlayerTurn1, resolutionTurn, p1Team, p2Team, knockoutContributors } = result;
+    totalResolutionTurns += resolutionTurn;
+    if (winner === firstPlayerTurn1) firstAttackWins++;
+    if (winner === "DRAW") draws++;
+    const appearedIds = new Set([...p1Team, ...p2Team].map((p) => p.id));
+    for (const id of appearedIds) stats[id].appearances++;
+    if (winner === "P1") {
+      for (const p of p1Team) stats[p.id].wins++;
+      tacticStats[tacticP1].wins++;
+    } else if (winner === "P2") {
+      for (const p of p2Team) stats[p.id].wins++;
+      tacticStats[tacticP2].wins++;
+    }
+    for (const id of knockoutContributors) stats[id].knockoutMatches++;
+  }
+  const firstAttackWinRate = (firstAttackWins / matches) * 100;
+  const drawRate = (draws / matches) * 100;
+  const avgResolutionTurn = totalResolutionTurns / matches;
+  const rows = Object.values(stats)
+    .map((s) => ({
+      ...s,
+      winRate: s.appearances > 0 ? (s.wins / s.appearances) * 100 : 0,
+      knockoutRate: s.appearances > 0 ? (s.knockoutMatches / s.appearances) * 100 : 0,
+    }))
+    .sort((a, b) => b.winRate - a.winRate);
+  const firstWarn = firstAttackWinRate > FIRST_ATTACK_WARN_THRESHOLD ? "  [WARN]" : "";
+  console.log("==========================================");
+  console.log(` バトルシミュレーション結果（${matches} 戦）`);
+  if (focusPokemon) {
+    console.log(` フォーカスポケモン: ${focusPokemon.name}（P1 先発1番目固定）`);
+  }
+  if (overrideApplied) {
+    console.log(` パラメータ上書き: ${JSON.stringify(overrideApplied)}`);
+  }
+  console.log("==========================================");
+  console.log("");
+  console.log("【全体サマリ】");
+  console.log(`  総試合数:            ${matches}`);
+  console.log(`  平均決着ターン数:    ${avgResolutionTurn.toFixed(2)}`);
+  console.log(`  1ターン目先攻勝率:   ${firstAttackWinRate.toFixed(2)}%${firstWarn}`);
+  console.log(`  引き分け率:          ${drawRate.toFixed(2)}%`);
+  console.log("");
+  console.log("【戦術別成績】");
+  console.log(
+    "  " +
+      padDisplay("戦術", 22) +
+      padDisplay("出場", 10) +
+      "勝率%",
+  );
+  console.log("  " + "-".repeat(44));
+  for (const t of TACTIC_NAMES) {
+    const s = tacticStats[t];
+    const winRate = s.appearances > 0 ? (s.wins / s.appearances) * 100 : 0;
+    const warn = winRate > TACTIC_WIN_WARN_THRESHOLD;
+    console.log(
+      "  " +
+        padDisplay(t, 22) +
+        padDisplay(String(s.appearances), 10) +
+        winRate.toFixed(1) +
+        "%" +
+        (warn ? "  [WARN]" : ""),
+    );
+  }
+  console.log("");
+  console.log("【ポケモン別成績】（勝率降順）");
+  console.log(
+    "  " +
+      padDisplay("名前", 14) +
+      padDisplay("タイプ", 20) +
+      padDisplay("ギミック", 14) +
+      padDisplay("選出", 8) +
+      padDisplay("勝率%", 10) +
+      "撃破貢献%",
+  );
+  console.log("  " + "-".repeat(84));
+  for (const r of rows) {
+    const warn = r.winRate > POKEMON_WIN_WARN_HIGH || r.winRate < POKEMON_WIN_WARN_LOW;
+    console.log(
+      "  " +
+        padDisplay(r.name, 14) +
+        padDisplay(r.type, 20) +
+        padDisplay(r.gimmick, 14) +
+        padDisplay(String(r.appearances), 8) +
+        padDisplay(r.winRate.toFixed(1) + "%", 10) +
+        r.knockoutRate.toFixed(1) +
+        "%" +
+        (warn ? "  [WARN]" : ""),
+    );
+  }
+}
+run();
+</file>
+
+<file path="battle-app/src/components/battle/PhaseSplashOverlay.css">
+.phase-splash {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.phase-splash-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.66);
+  opacity: 0;
+  animation: phase-splash-backdrop 950ms linear forwards;
+}
+@keyframes phase-splash-backdrop {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.phase-splash-banner {
+  position: relative;
+  min-width: 78%;
+  padding: 14px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  border: 4px solid var(--ink);
+  box-shadow:
+    0 0 0 4px var(--phase-splash-accent, #334155),
+    8px 8px 0 rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transform: scale(0.9);
+  animation: phase-splash-banner 950ms cubic-bezier(0.2, 0.9, 0.2, 1) forwards;
+}
+@keyframes phase-splash-banner {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  30% {
+    transform: scale(1);
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+.phase-splash-title {
+  font-size: clamp(22px, 7vw, 34px);
+  font-weight: bold;
+  letter-spacing: 3px;
+  color: var(--ink);
+  text-align: center;
+}
+.phase-splash-subtitle {
+  font-size: clamp(11px, 3.2vw, 16px);
+  font-weight: bold;
+  letter-spacing: 1px;
+  color: #fff;
+  background: var(--phase-splash-accent, #334155);
+  border: 2px solid var(--ink);
+  padding: 2px 10px;
+}
+.phase-splash-p1 {
+  --phase-splash-accent: #2860d8;
+}
+.phase-splash-p2 {
+  --phase-splash-accent: #d82828;
+}
+.phase-splash-gold {
+  --phase-splash-accent: #ffd700;
+}
+.phase-splash-neutral {
+  --phase-splash-accent: #334155;
+}
+@media (prefers-reduced-motion: reduce) {
+  .phase-splash-banner {
+    transform: none;
+    animation: phase-splash-reduced 950ms linear forwards !important;
+  }
+}
+@keyframes phase-splash-reduced {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+</file>
+
+<file path="battle-app/src/components/battle/PhaseSplashOverlay.jsx">
+import "./PhaseSplashOverlay.css";
+const VARIANT_CLASS = {
+  p1: "phase-splash-p1",
+  p2: "phase-splash-p2",
+  gold: "phase-splash-gold",
+  neutral: "phase-splash-neutral",
+};
+export default function PhaseSplashOverlay({ splash }) {
+  if (!splash) return null;
+  const variantClass = VARIANT_CLASS[splash.variant] ?? VARIANT_CLASS.neutral;
+  return (
+    <div
+      key={splash.key}
+      className={`phase-splash ${variantClass}`}
+      data-splash-key={splash.key}
+      aria-hidden="true"
+    >
+      <div className="phase-splash-backdrop" />
+      <div className="phase-splash-banner">
+        <span className="phase-splash-title">{splash.title}</span>
+        {splash.subtitle ? (
+          <span className="phase-splash-subtitle">{splash.subtitle}</span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 </file>
 
 <file path="battle-app/src/data/fxCatalog.js">
@@ -1543,72 +1964,210 @@ MOCK_EXTRACT=false
 DEBUG_OCR_SAVE_IMAGES=1
 </file>
 
-<file path="AGENTS.md">
-# AGENTS.md
-
-このリポジトリ（`battle-app`）でコードの追加・修正を行う際の共通ガイドラインです。
-
----
-
-## 1. コメント規約（最重要：History を書かず、Why を書く）
-
-コンテキスト（KV キャッシュ）の肥大化と、古い仕様記述による誤認識を防ぐため、コメントは以下のルールを厳守してください。
-
-### 書かないこと（NG）
-
-1. **変更履歴・開発ステップ番号（History）**
-   - `Step UI-3`, `Step Net-2`, `Step B-3` のような実装フェーズ番号は書かない。
-   - 「以前は〇〇だったが変更」「旧 △△ を統合」「末尾追記のみ」といった差分メモは書かない（履歴は Git に任せる）。
-2. **コードを読めば分かる自明な説明（What）**
-   - `// ヘッダー`, `// モーダルを閉じる`, `// ポーリング間隔: 1000ms` のような翻訳コメントは書かない。
-3. **過剰な装飾・長文サマリ**
-   - 長大な区切り線（`// ===== ... =====`）や、実装内容をそのまま繰り返すファイル先頭コメントは避ける。
-
-### 書くこと（OK）
-
-コードだけでは意図が読み取れず、将来の変更で壊しやすい **「理由（Why）・制約・外部仕様」** だけを簡潔（1〜2行）に書く。
-
-- **タイミング・描画制約**（例：アニメーション再生時間は 440ms 以内に収める、`null` を返して次回 CSS アニメーションを再発火させる等）
-- **ブラウザ・デバイス固有の対策**（例：iOS Safari の自動再生制限、`object-fit: cover` のクロップ補正、Web Audio のプチノイズ防止等）
-- **外部仕様・互換性**（例：ONNX モデルの入出力テンソル形式、単体テスト互換のための `re-export` 等）
-- **ツール制御ディレクティブ**（例：`// eslint-disable-next-line ...` は維持する）
-
-### 良い例・悪い例
-
-```js
-// NG（History・自明な What）
-// Step UI-8: 旧実装のタイマー不整合を修正。setInterval で 250ms ごとに呼ぶ。
-const timerId = window.setInterval(tick, FRAME_INTERVAL_MS);
-
-// OK（Why・制約のみ）
-// 映像未準備でスキップされても自動復帰できるよう setInterval + 実行中ガードを使う
-const timerId = window.setInterval(tick, FRAME_INTERVAL_MS);
-```
-
----
-
-## 2. 変更時の衛生ルール
-
-- **旧仕様の残骸を残さない**：UI やロジックを置き換えた際は、使われなくなったコンポーネント・CSS セレクタ・ヘルパー関数をリポジトリ全体で参照ゼロを確認したうえで同時に削除する。
-- **巨大な静的パーツの分離**：ロジックと無関係な大きい SVG や固定データは、画面コンポーネントに直書きせず別ファイルへ切り出す。
-
----
-
-## 3. 検証コマンド
-
-コードを変更したら、完了報告前に以下を実行して回帰がないことを確認してください。
-
-```bash
-# 本番ビルド
-npm run build
-
-# 純粋関数の単体テスト
-node test-fatigue.mjs
-node verify-effectiveness.mjs
-
-# モックサーバーを使った E2E テスト（実サーバー起動不要）
-npm run test:e2e
-```
+<file path="build_sprites.py">
+import argparse
+import json
+import os
+import re
+import sys
+import numpy as np
+import rembg
+from PIL import Image
+from scipy import ndimage
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+RAW_DIR = os.path.join(BASE_DIR, "raw_screenshots")
+OUT_DIR = os.path.join(BASE_DIR, "output")
+ASSETS_DIR = os.path.join(OUT_DIR, "assets")
+MANIFEST_PATH = os.path.join(OUT_DIR, "manifest.json")
+SPRITE_SIZE = 72
+MAX_COLORS = 8
+ALPHA_THRESHOLD = 128
+OUTLINE_COLOR = (0x14, 0x14, 0x1E)
+FILE_RE = re.compile(r"^(\d+)_(.+?)_(front|back)\.(png|jpg|jpeg)$", re.IGNORECASE)
+# ----------------------------- 解析 -----------------------------
+def parse_filename(filename):
+    """ファイル名から (id, name, view) を返す。解析不能なら None."""
+    m = FILE_RE.match(os.path.basename(filename))
+    if not m:
+        return None
+    return m.group(1), m.group(2), m.group(3)
+# ----------------------------- 処理ステップ -----------------------------
+def crop_ui(img):
+    """図鑑画面のUI（上部ステータスバー / 下部 名・フォルム・タイプアイコン行）を除去する厳密クロップ."""
+    w, h = img.size
+    left = int(w * 0.05)
+    top = int(h * 0.06)
+    right = int(w * 0.95)
+    bottom = int(h * 0.38)
+    return img.crop((left, top, right, bottom))
+def remove_background(img):
+    """rembg で背景を除去し、ポケモン本体のみ (RGBA) を返す."""
+    return rembg.remove(img)
+def trim_and_square(rgba, view):
+    """不透明ピクセル (Alpha > 128) のバウンディングボックスをトリムし正方形キャンバスに配置する.
+    front: 正方形キャンサスの中央に配置（下端に2pxの余白）
+    back : 正方形キャンサスの下辺に接地させて配置（バストアップ構図）
+    """
+    arr = np.array(rgba)
+    alpha = arr[:, :, 3]
+    mask = alpha > ALPHA_THRESHOLD
+    ys, xs = np.where(mask)
+    if ys.size == 0:
+        print("    [trim] WARNING: no opaque pixels found")
+        return Image.new("RGBA", (SPRITE_SIZE, SPRITE_SIZE), (0, 0, 0, 0))
+    x0, y0 = int(xs.min()), int(ys.min())
+    x1, y1 = int(xs.max()), int(ys.max())
+    bw = x1 - x0 + 1
+    bh = y1 - y0 + 1
+    subject = rgba.crop((x0, y0, x1, y1))
+    s = max(bw, bh)
+    canvas = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    x = (s - bw) // 2
+    if view == "front":
+        y = max(0, (s - bh - 2) // 2)
+    else:
+        y = s - bh
+    canvas.paste(subject, (x, y), subject)
+    print(f"    [trim] bbox={bw}x{bh}  square={s}x{s}  view={view}  pos=({x},{y})")
+    return canvas
+def quantize_to_palette(rgba):
+    """RGB部分を最大8色に減色し、輪郭色 #14141E をパレットに含める.
+    ディザリングなし。最も暗い色を輪郭色 #14141E に置換することで、
+    陰影と輪郭を共用し、総色数を8色以内に保つつくっきりした輪郭を得る。
+    """
+    rgb = rgba.convert("RGB")
+    q = rgb.quantize(
+        colors=MAX_COLORS,
+        method=Image.Quantize.MEDIANCUT,
+        dither=Image.Dither.NONE,
+    )
+    pal = q.getpalette()
+    colors = [tuple(pal[i:i + 3]) for i in range(0, 3 * MAX_COLORS, 3)]
+    def lum(c):
+        return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    darkest = min(range(MAX_COLORS), key=lambda i: lum(colors[i]))
+    colors[darkest] = OUTLINE_COLOR
+    newpal = list(pal)
+    for i in range(MAX_COLORS):
+        newpal[i * 3:i * 3 + 3] = colors[i]
+    q.putpalette(newpal)
+    out = q.convert("RGB").convert("RGBA")
+    out.putalpha(rgba.split()[-1])
+    return out
+def apply_outline(rgba):
+    arr = np.array(rgba, dtype=np.uint8)
+    alpha = arr[:, :, 3]
+    transparent = (alpha == 0)
+    opaque = (alpha == 255)
+    dil = ndimage.binary_dilation(transparent, structure=np.ones((3, 3)))
+    outline = opaque & dil
+    arr[outline, 0] = OUTLINE_COLOR[0]
+    arr[outline, 1] = OUTLINE_COLOR[1]
+    arr[outline, 2] = OUTLINE_COLOR[2]
+    return Image.fromarray(arr, "RGBA")
+def dotify(rgba):
+    img = rgba.resize((SPRITE_SIZE, SPRITE_SIZE), Image.Resampling.LANCZOS)
+    arr = np.array(img, dtype=np.uint8)
+    arr[:, :, 3] = np.where(arr[:, :, 3] >= ALPHA_THRESHOLD, 255, 0)
+    img = Image.fromarray(arr, "RGBA")
+    img = quantize_to_palette(img)
+    img = apply_outline(img)
+    return img
+def count_colors(img):
+    arr = np.array(img)
+    alpha = arr[:, :, 3]
+    opaque = arr[alpha == 255]
+    if opaque.size == 0:
+        return 0
+    return len(np.unique(opaque[:, :3].reshape(-1, 3), axis=0))
+def verify(img, path, detailed=True):
+    w, h = img.size
+    ncolors = count_colors(img)
+    alpha_vals = set(int(v) for v in np.unique(np.array(img)[:, :, 3]))
+    ok_size = (w, h) == (SPRITE_SIZE, SPRITE_SIZE)
+    ok_colors = ncolors <= MAX_COLORS
+    ok_alpha = alpha_vals <= {0, 255}
+    if detailed:
+        print(f"    [verify] path={os.path.basename(path)}")
+        print(f"    [verify] size={w}x{h} (expected {SPRITE_SIZE}x{SPRITE_SIZE}) {'OK' if ok_size else 'FAIL'}")
+        print(f"    [verify] distinct colors (opaque)={ncolors} (expected <= {MAX_COLORS}) {'OK' if ok_colors else 'FAIL'}")
+        print(f"    [verify] alpha values={sorted(alpha_vals)} (expected [0, 255]) {'OK' if ok_alpha else 'FAIL'}")
+    else:
+        status = "OK" if (ok_size and ok_colors and ok_alpha) else "FAIL"
+        print(f"    [verify] {os.path.basename(path)}: {w}x{h}, {ncolors} colors, alpha={sorted(alpha_vals)} -> {status}")
+    return ok_size and ok_colors and ok_alpha
+# ----------------------------- メイン -----------------------------
+def process_file(path, out_dir):
+    """1つのスクショファイルからスプライトを生成し、保存先を返す（失敗なら None）."""
+    _id, name, view = parse_filename(os.path.basename(path))
+    if _id is None:
+        print(f"  [skip] cannot parse filename: {os.path.basename(path)}")
+        return None, None
+    print(f"  [process] {os.path.basename(path)}  ({_id} {name} / {view})")
+    img = Image.open(path).convert("RGBA")
+    crop = crop_ui(img)
+    bg = remove_background(crop)
+    square = trim_and_square(bg, view)
+    sprite = dotify(square)
+    out_path = os.path.join(out_dir, f"{_id}_{view}.png")
+    sprite.save(out_path)
+    print(f"  [saved]   {out_path}")
+    return out_path, sprite
+def main():
+    parser = argparse.ArgumentParser(description="Poke GO screenshot -> 72x72 dot-art sprite pipeline")
+    parser.add_argument("--test", action="store_true",
+                        help="最初の1体(front/back)のみ変換し、検証をログ出力（manifest生成しない）")
+    parser.add_argument("--all", action="store_true",
+                        help="全画像をバッチ処理し manifest.json を生成（デフォルト）")
+    args = parser.parse_args()
+    if not os.path.isdir(RAW_DIR):
+        print(f"ERROR: raw_screenshots dir not found: {RAW_DIR}")
+        sys.exit(1)
+    files = sorted(f for f in os.listdir(RAW_DIR) if parse_filename(f) is not None)
+    if not files:
+        print("ERROR: no valid screenshot files found in raw_screenshots/")
+        sys.exit(1)
+    os.makedirs(ASSETS_DIR, exist_ok=True)
+    # ID でグループ化し、ID 昇順で並び付け
+    by_id = {}
+    for f in files:
+        _id, name, view = parse_filename(f)
+        by_id.setdefault(_id, {"name": name, "files": []})
+        by_id[_id]["files"].append(f)
+    sorted_ids = sorted(by_id.keys())
+    if args.test:
+        first_id = sorted_ids[0]
+        print(f"== TEST MODE: processing first pokemon ({first_id}, {by_id[first_id]['name']}) ==")
+        all_ok = True
+        for f in by_id[first_id]["files"]:
+            out, sprite = process_file(os.path.join(RAW_DIR, f), ASSETS_DIR)
+            if sprite is not None:
+                all_ok = all_ok and verify(sprite, out, detailed=True)
+        print(f"\n== TEST RESULT: {'PASS' if all_ok else 'FAIL'} ==")
+        sys.exit(0 if all_ok else 2)
+        return
+    # ---- バッチ処理（全画像）+ manifest 生成 ----
+    print(f"== BATCH MODE: processing {len(files)} files ==")
+    pokemons = []
+    for _id in sorted_ids:
+        info = by_id[_id]
+        sprites = {}
+        for f in info["files"]:
+            out, sprite = process_file(os.path.join(RAW_DIR, f), ASSETS_DIR)
+            if sprite is not None:
+                view = parse_filename(f)[2]
+                sprites[view] = f"./assets/{_id}_{view}.png"
+        sprites = {v: sprites[v] for v in ("front", "back") if v in sprites}
+        pokemons.append({"id": _id, "name": info["name"], "sprites": sprites})
+    manifest = {"sprite_size": SPRITE_SIZE, "pokemons": pokemons}
+    with open(MANIFEST_PATH, "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    print(f"\n== DONE: wrote {MANIFEST_PATH} ({len(pokemons)} pokemons) ==")
+    for p in pokemons:
+        print(f"   - {p['id']} {p['name']}: {list(p['sprites'].keys())}")
+if __name__ == "__main__":
+    main()
 </file>
 
 <file path="docker-compose.yml">
@@ -2594,6 +3153,21 @@ export async function detectPickBack(canvas224, threshold = 0.85) {
 }
 </file>
 
+<file path="battle-app/src/main.jsx">
+import React from "react";
+import ReactDOM from "react-dom/client";
+import App from "./App.jsx";
+import { I18nProvider } from "./i18n/i18n.jsx";
+import "./index.css";
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <React.StrictMode>
+    <I18nProvider>
+      <App />
+    </I18nProvider>
+  </React.StrictMode>,
+);
+</file>
+
 <file path="battle-app/.env.example">
 PORT=3001
 OCR_SERVER_URL=http://127.0.0.1:8001
@@ -2678,210 +3252,83 @@ rembg
 opencv-python
 </file>
 
-<file path="build_sprites.py">
-import argparse
-import json
-import os
-import re
-import sys
-import numpy as np
-import rembg
-from PIL import Image
-from scipy import ndimage
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-RAW_DIR = os.path.join(BASE_DIR, "raw_screenshots")
-OUT_DIR = os.path.join(BASE_DIR, "output")
-ASSETS_DIR = os.path.join(OUT_DIR, "assets")
-MANIFEST_PATH = os.path.join(OUT_DIR, "manifest.json")
-SPRITE_SIZE = 72
-MAX_COLORS = 8
-ALPHA_THRESHOLD = 128
-OUTLINE_COLOR = (0x14, 0x14, 0x1E)
-FILE_RE = re.compile(r"^(\d+)_(.+?)_(front|back)\.(png|jpg|jpeg)$", re.IGNORECASE)
-# ----------------------------- 解析 -----------------------------
-def parse_filename(filename):
-    """ファイル名から (id, name, view) を返す。解析不能なら None."""
-    m = FILE_RE.match(os.path.basename(filename))
-    if not m:
-        return None
-    return m.group(1), m.group(2), m.group(3)
-# ----------------------------- 処理ステップ -----------------------------
-def crop_ui(img):
-    """図鑑画面のUI（上部ステータスバー / 下部 名・フォルム・タイプアイコン行）を除去する厳密クロップ."""
-    w, h = img.size
-    left = int(w * 0.05)
-    top = int(h * 0.06)
-    right = int(w * 0.95)
-    bottom = int(h * 0.38)
-    return img.crop((left, top, right, bottom))
-def remove_background(img):
-    """rembg で背景を除去し、ポケモン本体のみ (RGBA) を返す."""
-    return rembg.remove(img)
-def trim_and_square(rgba, view):
-    """不透明ピクセル (Alpha > 128) のバウンディングボックスをトリムし正方形キャンバスに配置する.
-    front: 正方形キャンサスの中央に配置（下端に2pxの余白）
-    back : 正方形キャンサスの下辺に接地させて配置（バストアップ構図）
-    """
-    arr = np.array(rgba)
-    alpha = arr[:, :, 3]
-    mask = alpha > ALPHA_THRESHOLD
-    ys, xs = np.where(mask)
-    if ys.size == 0:
-        print("    [trim] WARNING: no opaque pixels found")
-        return Image.new("RGBA", (SPRITE_SIZE, SPRITE_SIZE), (0, 0, 0, 0))
-    x0, y0 = int(xs.min()), int(ys.min())
-    x1, y1 = int(xs.max()), int(ys.max())
-    bw = x1 - x0 + 1
-    bh = y1 - y0 + 1
-    subject = rgba.crop((x0, y0, x1, y1))
-    s = max(bw, bh)
-    canvas = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    x = (s - bw) // 2
-    if view == "front":
-        y = max(0, (s - bh - 2) // 2)
-    else:
-        y = s - bh
-    canvas.paste(subject, (x, y), subject)
-    print(f"    [trim] bbox={bw}x{bh}  square={s}x{s}  view={view}  pos=({x},{y})")
-    return canvas
-def quantize_to_palette(rgba):
-    """RGB部分を最大8色に減色し、輪郭色 #14141E をパレットに含める.
-    ディザリングなし。最も暗い色を輪郭色 #14141E に置換することで、
-    陰影と輪郭を共用し、総色数を8色以内に保つつくっきりした輪郭を得る。
-    """
-    rgb = rgba.convert("RGB")
-    q = rgb.quantize(
-        colors=MAX_COLORS,
-        method=Image.Quantize.MEDIANCUT,
-        dither=Image.Dither.NONE,
-    )
-    pal = q.getpalette()
-    colors = [tuple(pal[i:i + 3]) for i in range(0, 3 * MAX_COLORS, 3)]
-    def lum(c):
-        return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
-    darkest = min(range(MAX_COLORS), key=lambda i: lum(colors[i]))
-    colors[darkest] = OUTLINE_COLOR
-    newpal = list(pal)
-    for i in range(MAX_COLORS):
-        newpal[i * 3:i * 3 + 3] = colors[i]
-    q.putpalette(newpal)
-    out = q.convert("RGB").convert("RGBA")
-    out.putalpha(rgba.split()[-1])
-    return out
-def apply_outline(rgba):
-    arr = np.array(rgba, dtype=np.uint8)
-    alpha = arr[:, :, 3]
-    transparent = (alpha == 0)
-    opaque = (alpha == 255)
-    dil = ndimage.binary_dilation(transparent, structure=np.ones((3, 3)))
-    outline = opaque & dil
-    arr[outline, 0] = OUTLINE_COLOR[0]
-    arr[outline, 1] = OUTLINE_COLOR[1]
-    arr[outline, 2] = OUTLINE_COLOR[2]
-    return Image.fromarray(arr, "RGBA")
-def dotify(rgba):
-    img = rgba.resize((SPRITE_SIZE, SPRITE_SIZE), Image.Resampling.LANCZOS)
-    arr = np.array(img, dtype=np.uint8)
-    arr[:, :, 3] = np.where(arr[:, :, 3] >= ALPHA_THRESHOLD, 255, 0)
-    img = Image.fromarray(arr, "RGBA")
-    img = quantize_to_palette(img)
-    img = apply_outline(img)
-    return img
-def count_colors(img):
-    arr = np.array(img)
-    alpha = arr[:, :, 3]
-    opaque = arr[alpha == 255]
-    if opaque.size == 0:
-        return 0
-    return len(np.unique(opaque[:, :3].reshape(-1, 3), axis=0))
-def verify(img, path, detailed=True):
-    w, h = img.size
-    ncolors = count_colors(img)
-    alpha_vals = set(int(v) for v in np.unique(np.array(img)[:, :, 3]))
-    ok_size = (w, h) == (SPRITE_SIZE, SPRITE_SIZE)
-    ok_colors = ncolors <= MAX_COLORS
-    ok_alpha = alpha_vals <= {0, 255}
-    if detailed:
-        print(f"    [verify] path={os.path.basename(path)}")
-        print(f"    [verify] size={w}x{h} (expected {SPRITE_SIZE}x{SPRITE_SIZE}) {'OK' if ok_size else 'FAIL'}")
-        print(f"    [verify] distinct colors (opaque)={ncolors} (expected <= {MAX_COLORS}) {'OK' if ok_colors else 'FAIL'}")
-        print(f"    [verify] alpha values={sorted(alpha_vals)} (expected [0, 255]) {'OK' if ok_alpha else 'FAIL'}")
-    else:
-        status = "OK" if (ok_size and ok_colors and ok_alpha) else "FAIL"
-        print(f"    [verify] {os.path.basename(path)}: {w}x{h}, {ncolors} colors, alpha={sorted(alpha_vals)} -> {status}")
-    return ok_size and ok_colors and ok_alpha
-# ----------------------------- メイン -----------------------------
-def process_file(path, out_dir):
-    """1つのスクショファイルからスプライトを生成し、保存先を返す（失敗なら None）."""
-    _id, name, view = parse_filename(os.path.basename(path))
-    if _id is None:
-        print(f"  [skip] cannot parse filename: {os.path.basename(path)}")
-        return None, None
-    print(f"  [process] {os.path.basename(path)}  ({_id} {name} / {view})")
-    img = Image.open(path).convert("RGBA")
-    crop = crop_ui(img)
-    bg = remove_background(crop)
-    square = trim_and_square(bg, view)
-    sprite = dotify(square)
-    out_path = os.path.join(out_dir, f"{_id}_{view}.png")
-    sprite.save(out_path)
-    print(f"  [saved]   {out_path}")
-    return out_path, sprite
-def main():
-    parser = argparse.ArgumentParser(description="Poke GO screenshot -> 72x72 dot-art sprite pipeline")
-    parser.add_argument("--test", action="store_true",
-                        help="最初の1体(front/back)のみ変換し、検証をログ出力（manifest生成しない）")
-    parser.add_argument("--all", action="store_true",
-                        help="全画像をバッチ処理し manifest.json を生成（デフォルト）")
-    args = parser.parse_args()
-    if not os.path.isdir(RAW_DIR):
-        print(f"ERROR: raw_screenshots dir not found: {RAW_DIR}")
-        sys.exit(1)
-    files = sorted(f for f in os.listdir(RAW_DIR) if parse_filename(f) is not None)
-    if not files:
-        print("ERROR: no valid screenshot files found in raw_screenshots/")
-        sys.exit(1)
-    os.makedirs(ASSETS_DIR, exist_ok=True)
-    # ID でグループ化し、ID 昇順で並び付け
-    by_id = {}
-    for f in files:
-        _id, name, view = parse_filename(f)
-        by_id.setdefault(_id, {"name": name, "files": []})
-        by_id[_id]["files"].append(f)
-    sorted_ids = sorted(by_id.keys())
-    if args.test:
-        first_id = sorted_ids[0]
-        print(f"== TEST MODE: processing first pokemon ({first_id}, {by_id[first_id]['name']}) ==")
-        all_ok = True
-        for f in by_id[first_id]["files"]:
-            out, sprite = process_file(os.path.join(RAW_DIR, f), ASSETS_DIR)
-            if sprite is not None:
-                all_ok = all_ok and verify(sprite, out, detailed=True)
-        print(f"\n== TEST RESULT: {'PASS' if all_ok else 'FAIL'} ==")
-        sys.exit(0 if all_ok else 2)
-        return
-    # ---- バッチ処理（全画像）+ manifest 生成 ----
-    print(f"== BATCH MODE: processing {len(files)} files ==")
-    pokemons = []
-    for _id in sorted_ids:
-        info = by_id[_id]
-        sprites = {}
-        for f in info["files"]:
-            out, sprite = process_file(os.path.join(RAW_DIR, f), ASSETS_DIR)
-            if sprite is not None:
-                view = parse_filename(f)[2]
-                sprites[view] = f"./assets/{_id}_{view}.png"
-        sprites = {v: sprites[v] for v in ("front", "back") if v in sprites}
-        pokemons.append({"id": _id, "name": info["name"], "sprites": sprites})
-    manifest = {"sprite_size": SPRITE_SIZE, "pokemons": pokemons}
-    with open(MANIFEST_PATH, "w", encoding="utf-8") as fh:
-        json.dump(manifest, fh, ensure_ascii=False, indent=2)
-        fh.write("\n")
-    print(f"\n== DONE: wrote {MANIFEST_PATH} ({len(pokemons)} pokemons) ==")
-    for p in pokemons:
-        print(f"   - {p['id']} {p['name']}: {list(p['sprites'].keys())}")
-if __name__ == "__main__":
-    main()
+<file path="AGENTS.md">
+# AGENTS.md
+
+このリポジトリ（`battle-app`）でコードの追加・修正を行う際の共通ガイドラインです。
+
+---
+
+## 1. コメント規約（最重要：History を書かず、Why を書く）
+
+コンテキスト（KV キャッシュ）の肥大化と、古い仕様記述による誤認識を防ぐため、コメントは以下のルールを厳守してください。
+
+### 書かないこと（NG）
+
+1. **変更履歴・開発ステップ番号（History）**
+   - `Step UI-3`, `Step Net-2`, `Step B-3` のような実装フェーズ番号は書かない。
+   - 「以前は〇〇だったが変更」「旧 △△ を統合」「末尾追記のみ」といった差分メモは書かない（履歴は Git に任せる）。
+2. **コードを読めば分かる自明な説明（What）**
+   - `// ヘッダー`, `// モーダルを閉じる`, `// ポーリング間隔: 1000ms` のような翻訳コメントは書かない。
+3. **過剰な装飾・長文サマリ**
+   - 長大な区切り線（`// ===== ... =====`）や、実装内容をそのまま繰り返すファイル先頭コメントは避ける。
+
+### 書くこと（OK）
+
+コードだけでは意図が読み取れず、将来の変更で壊しやすい **「理由（Why）・制約・外部仕様」** だけを簡潔（1〜2行）に書く。
+
+- **タイミング・描画制約**（例：アニメーション再生時間は 440ms 以内に収める、`null` を返して次回 CSS アニメーションを再発火させる等）
+- **ブラウザ・デバイス固有の対策**（例：iOS Safari の自動再生制限、`object-fit: cover` のクロップ補正、Web Audio のプチノイズ防止等）
+- **外部仕様・互換性**（例：ONNX モデルの入出力テンソル形式、単体テスト互換のための `re-export` 等）
+- **ツール制御ディレクティブ**（例：`// eslint-disable-next-line ...` は維持する）
+
+### 良い例・悪い例
+
+```js
+// NG（History・自明な What）
+// Step UI-8: 旧実装のタイマー不整合を修正。setInterval で 250ms ごとに呼ぶ。
+const timerId = window.setInterval(tick, FRAME_INTERVAL_MS);
+
+// OK（Why・制約のみ）
+// 映像未準備でスキップされても自動復帰できるよう setInterval + 実行中ガードを使う
+const timerId = window.setInterval(tick, FRAME_INTERVAL_MS);
+```
+
+---
+
+## 2. 変更時の衛生ルール
+
+- **旧仕様の残骸を残さない**：UI やロジックを置き換えた際は、使われなくなったコンポーネント・CSS セレクタ・ヘルパー関数をリポジトリ全体で参照ゼロを確認したうえで同時に削除する。
+- **巨大な静的パーツの分離**：ロジックと無関係な大きい SVG や固定データは、画面コンポーネントに直書きせず別ファイルへ切り出す。
+
+---
+
+## 3. 検証コマンド
+
+コードを変更したら、完了報告前に以下を実行して回帰がないことを確認してください。
+
+```bash
+# 本番ビルド
+npm run build
+
+# 純粋関数の単体テスト
+node test-fatigue.mjs
+node verify-effectiveness.mjs
+
+# モックサーバーを使った E2E テスト（実サーバー起動不要）
+npm run test:e2e
+```
+
+---
+
+## 4. 実行環境・ネットワーク制約
+
+この開発環境（devcontainer）では、セキュリティ確保のため外部通信が `squid` および `dnsmasq` 経由のホワイトリスト方式に制限されています。
+
+- **名前解決・通信の制限**：ホワイトリスト未登録のドメインは `dnsmasq` による名前解決自体が失敗し、`squid` 経由の通信もブロックされます。
+- **エラー時の切り分け**：外部 URL へのアクセスで名前解決失敗・接続拒否・403 等が発生した場合、ネットワーク障害とみなしてリトライや代替ミラー探索を繰り返さず、まず「ホワイトリスト未登録ドメイン」を疑ってください。
+- **設定変更の禁止**：`squid` や `dnsmasq` の設定・許可ドメイン一覧をエージェント側で変更しないでください。新規ドメインへの通信が必須な場合は、対象ドメインと用途をユーザーに報告してください。
+- **ローカル完結の優先**：新規パッケージや外部 CDN・API を安易に追加せず、既存の依存パッケージ・ローカルキャッシュ・モック環境で完結する実装を優先してください。
 </file>
 
 <file path="repomix-instruction.md">
@@ -3443,6 +3890,244 @@ export default function SpecialCutInOverlay({ animState }) {
 }
 </file>
 
+<file path="battle-app/src/data/pokemonMaster.js">
+export const POKEMON_MASTER = [
+  {
+    id: "pick_1796450876374",
+    name: "ラプラス",
+    type: "こおり",
+    type1: "こおり",
+    type2: "みず",
+    maxHp: 236,
+    atk: 112,
+    def: 105,
+    spd: 3,
+    moveName: "れいとうビーム",
+    moveType: "こおり",
+    moveCategory: "特殊",
+    movePower: 90,
+    isSpecial: true,
+    gimmickType: "なし",
+    sprites: {
+      front: "/picks/3-2-004_front.png",
+      back: "/picks/3-2-004_back.png",
+    },
+  },
+  {
+    id: "pick_1796454836276",
+    name: "ユキノオー",
+    type: "くさ",
+    type1: "くさ",
+    type2: "こおり",
+    maxHp: 169,
+    atk: 109,
+    def: 90,
+    spd: 2,
+    moveName: "ふぶき",
+    moveType: "こおり",
+    moveCategory: "特殊",
+    movePower: 110,
+    isSpecial: true,
+    gimmickType: "テラスタル",
+    sprites: {
+      front: "/picks/3-2-017_front.png",
+      back: "/picks/3-2-017_back.png",
+    },
+  },
+  {
+    id: "pick_1797304475494",
+    name: "サーナイト",
+    type: "フェアリー",
+    type1: "フェアリー",
+    type2: "エスパー",
+    maxHp: 139,
+    atk: 76,
+    def: 76,
+    spd: 3,
+    moveName: "マジカルシャイン",
+    moveType: "フェアリー",
+    moveCategory: "特殊",
+    movePower: null,
+    isSpecial: true,
+    gimmickType: "テラスタル",
+    sprites: {
+      front: "/picks/2-1-009_front.png",
+      back: "/picks/2-1-009_back.png",
+    },
+  },
+  {
+    id: "pick_1797304738052",
+    name: "ザシアン",
+    type: "はがね",
+    type1: "はがね",
+    type2: "フェアリー",
+    maxHp: 166,
+    atk: 170,
+    def: 131,
+    spd: 4,
+    moveName: "きょじゅうざん",
+    moveType: "はがね",
+    moveCategory: "物理",
+    movePower: null,
+    isSpecial: false,
+    gimmickType: "なし",
+    sprites: {
+      front: "/picks/2-3-001_front.png",
+      back: "/picks/2-3-001_back.png",
+    },
+  },
+  {
+    id: "pick_1797304975245",
+    name: "ザマゼンタ",
+    type: "はがね",
+    type1: "はがね",
+    type2: "かくとう",
+    maxHp: 166,
+    atk: 137,
+    def: 159,
+    spd: 4,
+    moveName: "きょじゅうだん",
+    moveType: "はがね",
+    moveCategory: "物理",
+    movePower: null,
+    isSpecial: false,
+    gimmickType: "なし",
+    sprites: {
+      front: "/picks/2-3-002_front.png",
+      back: "/picks/2-3-002_back.png",
+    },
+  },
+  {
+    id: "pick_1797305130364",
+    name: "ギラティナ",
+    type: "ゴースト",
+    type1: "ゴースト",
+    type2: "ドラゴン",
+    maxHp: 238,
+    atk: 141,
+    def: 119,
+    spd: 4,
+    moveName: "シャドーダイブ",
+    moveType: "ゴースト",
+    moveCategory: "特殊",
+    movePower: null,
+    isSpecial: true,
+    gimmickType: "なし",
+    sprites: {
+      front: "/picks/2-4-002_front.png",
+      back: "/picks/2-4-002_back.png",
+    },
+  },
+  {
+    id: "pick_1797305347131",
+    name: "レジギガス",
+    type: "ノーマル",
+    type1: "ノーマル",
+    type2: "",
+    maxHp: 192,
+    atk: 187,
+    def: 130,
+    spd: 4,
+    moveName: "アームハンマー",
+    moveType: "かくとう",
+    moveCategory: "物理",
+    movePower: null,
+    isSpecial: false,
+    gimmickType: "なし",
+    sprites: {
+      front: "/picks/2-4-003_front.png",
+      back: "/picks/2-4-003_back.png",
+    },
+  },
+  {
+    id: "pick_1797305494194",
+    name: "カイリュー",
+    type: "ドラゴン",
+    type1: "ドラゴン",
+    type2: "ひこう",
+    maxHp: 173,
+    atk: 160,
+    def: 115,
+    spd: 3,
+    moveName: "ドラゴンダイブ",
+    moveType: "ドラゴン",
+    moveCategory: "物理",
+    movePower: null,
+    isSpecial: false,
+    gimmickType: "メガシンカ",
+    sprites: {
+      front: "/picks/2-4-005_front.png",
+      back: "/picks/2-4-005_back.png",
+    },
+  },
+  {
+    id: "pick_1797305637268",
+    name: "バンギラス",
+    type: "いわ",
+    type1: "いわ",
+    type2: "あく",
+    maxHp: 184,
+    atk: 160,
+    def: 132,
+    spd: 2,
+    moveName: "ストーンエッジ",
+    moveType: "いわ",
+    moveCategory: "物理",
+    movePower: null,
+    isSpecial: false,
+    gimmickType: "メガシンカ",
+    sprites: {
+      front: "/picks/2-4-006_front.png",
+      back: "/picks/2-4-006_back.png",
+    },
+  },
+  {
+    id: "pick_1797305771479",
+    name: "エンブオー",
+    type: "ほのお",
+    type1: "ほのお",
+    type2: "かくとう",
+    maxHp: 205,
+    atk: 155,
+    def: 84,
+    spd: 3,
+    moveName: "インファイト",
+    moveType: "かくとう",
+    moveCategory: "物理",
+    movePower: null,
+    isSpecial: false,
+    gimmickType: "メガシンカ",
+    sprites: {
+      front: "/picks/2-5-007_front.png",
+      back: "/picks/2-5-007_back.png",
+    },
+  },
+  {
+    id: "pick_1797306228697",
+    name: "トドゼルガ",
+    type: "こおり",
+    type1: "こおり",
+    type2: "みず",
+    maxHp: 179,
+    atk: 89,
+    def: 100,
+    spd: 2,
+    moveName: "ふぶき",
+    moveType: "こおり",
+    moveCategory: "特殊",
+    movePower: null,
+    isSpecial: true,
+    gimmickType: "Zワザ",
+    sprites: {
+      front: "/picks/2-5-019_front.png",
+      back: "/picks/2-5-019_back.png",
+    },
+  }
+];
+export const TEAM_SIZE = 6;
+export const LEAD_COUNT = 3;
+</file>
+
 <file path="battle-app/src/utils/moveApi.js">
 let cache = null;
 let inFlight = null;
@@ -3501,21 +4186,6 @@ export function getMoveRecipe(moveName) {
     sfxHitId: typeof hit.sfxHitId === "string" ? hit.sfxHitId : "",
   };
 }
-</file>
-
-<file path="battle-app/src/main.jsx">
-import React from "react";
-import ReactDOM from "react-dom/client";
-import App from "./App.jsx";
-import { I18nProvider } from "./i18n/i18n.jsx";
-import "./index.css";
-ReactDOM.createRoot(document.getElementById("root")).render(
-  <React.StrictMode>
-    <I18nProvider>
-      <App />
-    </I18nProvider>
-  </React.StrictMode>,
-);
 </file>
 
 <file path="battle-app/.repomixignore">
@@ -3979,244 +4649,6 @@ export default function ResultModal({
 }
 </file>
 
-<file path="battle-app/src/data/pokemonMaster.js">
-export const POKEMON_MASTER = [
-  {
-    id: "pick_1796450876374",
-    name: "ラプラス",
-    type: "こおり",
-    type1: "こおり",
-    type2: "みず",
-    maxHp: 236,
-    atk: 112,
-    def: 105,
-    spd: 3,
-    moveName: "れいとうビーム",
-    moveType: "こおり",
-    moveCategory: "特殊",
-    movePower: 90,
-    isSpecial: true,
-    gimmickType: "なし",
-    sprites: {
-      front: "/picks/3-2-004_front.png",
-      back: "/picks/3-2-004_back.png",
-    },
-  },
-  {
-    id: "pick_1796454836276",
-    name: "ユキノオー",
-    type: "くさ",
-    type1: "くさ",
-    type2: "こおり",
-    maxHp: 169,
-    atk: 109,
-    def: 90,
-    spd: 2,
-    moveName: "ふぶき",
-    moveType: "こおり",
-    moveCategory: "特殊",
-    movePower: 110,
-    isSpecial: true,
-    gimmickType: "テラスタル",
-    sprites: {
-      front: "/picks/3-2-017_front.png",
-      back: "/picks/3-2-017_back.png",
-    },
-  },
-  {
-    id: "pick_1797304475494",
-    name: "サーナイト",
-    type: "フェアリー",
-    type1: "フェアリー",
-    type2: "エスパー",
-    maxHp: 139,
-    atk: 76,
-    def: 76,
-    spd: 3,
-    moveName: "マジカルシャイン",
-    moveType: "フェアリー",
-    moveCategory: "特殊",
-    movePower: null,
-    isSpecial: true,
-    gimmickType: "テラスタル",
-    sprites: {
-      front: "/picks/2-1-009_front.png",
-      back: "/picks/2-1-009_back.png",
-    },
-  },
-  {
-    id: "pick_1797304738052",
-    name: "ザシアン",
-    type: "はがね",
-    type1: "はがね",
-    type2: "フェアリー",
-    maxHp: 166,
-    atk: 170,
-    def: 131,
-    spd: 4,
-    moveName: "きょじゅうざん",
-    moveType: "はがね",
-    moveCategory: "物理",
-    movePower: null,
-    isSpecial: false,
-    gimmickType: "なし",
-    sprites: {
-      front: "/picks/2-3-001_front.png",
-      back: "/picks/2-3-001_back.png",
-    },
-  },
-  {
-    id: "pick_1797304975245",
-    name: "ザマゼンタ",
-    type: "はがね",
-    type1: "はがね",
-    type2: "かくとう",
-    maxHp: 166,
-    atk: 137,
-    def: 159,
-    spd: 4,
-    moveName: "きょじゅうだん",
-    moveType: "はがね",
-    moveCategory: "物理",
-    movePower: null,
-    isSpecial: false,
-    gimmickType: "なし",
-    sprites: {
-      front: "/picks/2-3-002_front.png",
-      back: "/picks/2-3-002_back.png",
-    },
-  },
-  {
-    id: "pick_1797305130364",
-    name: "ギラティナ",
-    type: "ゴースト",
-    type1: "ゴースト",
-    type2: "ドラゴン",
-    maxHp: 238,
-    atk: 141,
-    def: 119,
-    spd: 4,
-    moveName: "シャドーダイブ",
-    moveType: "ゴースト",
-    moveCategory: "特殊",
-    movePower: null,
-    isSpecial: true,
-    gimmickType: "なし",
-    sprites: {
-      front: "/picks/2-4-002_front.png",
-      back: "/picks/2-4-002_back.png",
-    },
-  },
-  {
-    id: "pick_1797305347131",
-    name: "レジギガス",
-    type: "ノーマル",
-    type1: "ノーマル",
-    type2: "",
-    maxHp: 192,
-    atk: 187,
-    def: 130,
-    spd: 4,
-    moveName: "アームハンマー",
-    moveType: "かくとう",
-    moveCategory: "物理",
-    movePower: null,
-    isSpecial: false,
-    gimmickType: "なし",
-    sprites: {
-      front: "/picks/2-4-003_front.png",
-      back: "/picks/2-4-003_back.png",
-    },
-  },
-  {
-    id: "pick_1797305494194",
-    name: "カイリュー",
-    type: "ドラゴン",
-    type1: "ドラゴン",
-    type2: "ひこう",
-    maxHp: 173,
-    atk: 160,
-    def: 115,
-    spd: 3,
-    moveName: "ドラゴンダイブ",
-    moveType: "ドラゴン",
-    moveCategory: "物理",
-    movePower: null,
-    isSpecial: false,
-    gimmickType: "メガシンカ",
-    sprites: {
-      front: "/picks/2-4-005_front.png",
-      back: "/picks/2-4-005_back.png",
-    },
-  },
-  {
-    id: "pick_1797305637268",
-    name: "バンギラス",
-    type: "いわ",
-    type1: "いわ",
-    type2: "あく",
-    maxHp: 184,
-    atk: 160,
-    def: 132,
-    spd: 2,
-    moveName: "ストーンエッジ",
-    moveType: "いわ",
-    moveCategory: "物理",
-    movePower: null,
-    isSpecial: false,
-    gimmickType: "メガシンカ",
-    sprites: {
-      front: "/picks/2-4-006_front.png",
-      back: "/picks/2-4-006_back.png",
-    },
-  },
-  {
-    id: "pick_1797305771479",
-    name: "エンブオー",
-    type: "ほのお",
-    type1: "ほのお",
-    type2: "かくとう",
-    maxHp: 205,
-    atk: 155,
-    def: 84,
-    spd: 3,
-    moveName: "インファイト",
-    moveType: "かくとう",
-    moveCategory: "物理",
-    movePower: null,
-    isSpecial: false,
-    gimmickType: "メガシンカ",
-    sprites: {
-      front: "/picks/2-5-007_front.png",
-      back: "/picks/2-5-007_back.png",
-    },
-  },
-  {
-    id: "pick_1797306228697",
-    name: "トドゼルガ",
-    type: "こおり",
-    type1: "こおり",
-    type2: "みず",
-    maxHp: 179,
-    atk: 89,
-    def: 100,
-    spd: 2,
-    moveName: "ふぶき",
-    moveType: "こおり",
-    moveCategory: "特殊",
-    movePower: null,
-    isSpecial: true,
-    gimmickType: "Zワザ",
-    sprites: {
-      front: "/picks/2-5-019_front.png",
-      back: "/picks/2-5-019_back.png",
-    },
-  }
-];
-export const TEAM_SIZE = 6;
-export const LEAD_COUNT = 3;
-</file>
-
 <file path="battle-app/src/utils/battleSfx.js">
 let audioCtx = null;
 let isMuted = false;
@@ -4523,6 +4955,35 @@ export function playUiSfx(type = "click") {
     }
   });
 }
+</file>
+
+<file path="battle-app/vite.config.js">
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+const API_PROXY_TARGET = process.env.API_PROXY_TARGET || "http://localhost:3001";
+export default defineConfig({
+  plugins: [react()],
+  optimizeDeps: {
+    exclude: ["onnxruntime-web"],
+  },
+  server: {
+    host: true,
+    proxy: {
+      '/api': {
+        target: API_PROXY_TARGET,
+        changeOrigin: true,
+      },
+    },
+  },
+  preview: {
+    proxy: {
+      '/api': {
+        target: API_PROXY_TARGET,
+        changeOrigin: true,
+      },
+    },
+  },
+});
 </file>
 
 <file path="battle-app/src/components/AttackEffectOverlay.css">
@@ -5512,6 +5973,523 @@ export function requestRematch(roomCode, player) {
 }
 </file>
 
+<file path="ocr_server/app.py">
+import logging
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from pathlib import Path
+import numpy as np
+import cv2
+from fastapi import FastAPI, File, UploadFile
+from fastapi.responses import JSONResponse, Response
+logger = logging.getLogger("ocr_server")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
+orient_session: "object | None" = None
+ocr_jp: "object | None" = None
+ocr_en: "object | None" = None
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global orient_session, ocr_jp, ocr_en
+    model_path = Path(os.environ.get("ORIENT_MODEL_PATH", "models/frienda_orient_cls.onnx"))
+    if not model_path.is_absolute():
+        model_path = (Path(__file__).resolve().parent / model_path)
+    if model_path.exists():
+        import onnxruntime as ort
+        orient_session = ort.InferenceSession(
+            str(model_path),
+            providers=["CPUExecutionProvider"],
+        )
+        logger.info("ONNX orientation model loaded from %s", model_path)
+    else:
+        logger.warning(
+            "ONNX orientation model NOT found at %s – /extract will return 503.",
+            model_path,
+        )
+        orient_session = None
+    try:
+        from rapidocr import RapidOCR, LangRec
+    except Exception:
+        LangRec = None
+        logger.warning("LangRec unavailable – falling back to default RapidOCR() for ocr_jp")
+    if LangRec is not None:
+        try:
+            ocr_jp = RapidOCR(params={"Rec.lang_type": LangRec.JAPAN})
+            logger.info("RapidOCR initialised with LangRec.JAPAN (ocr_jp)")
+        except Exception:
+            logger.warning(
+                "RapidOCR(params={'Rec.lang_type': LangRec.JAPAN}) failed "
+                "– falling back to default RapidOCR() for ocr_jp"
+            )
+            ocr_jp = RapidOCR()
+        try:
+            ocr_en = RapidOCR(params={"Rec.lang_type": LangRec.EN})
+            logger.info("RapidOCR initialised with LangRec.EN (ocr_en)")
+        except Exception:
+            logger.warning("LangRec.EN unavailable – ocr_en disabled (JP-only fallback)")
+            ocr_en = None
+    else:
+        ocr_jp = RapidOCR()
+        ocr_en = None
+    yield
+app = FastAPI(lifespan=lifespan)
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return Response(status_code=204, media_type="image/x-icon")
+def predict_orientation(bgr_img: np.ndarray) -> np.ndarray:
+    rgb = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB)
+    resized = cv2.resize(rgb, (224, 224), interpolation=cv2.INTER_LINEAR)
+    float_img = resized.astype(np.float32) / 255.0
+    nchw = float_img.transpose(2, 0, 1)[np.newaxis, :, :, :]
+    input_name = orient_session.get_inputs()[0].name
+    output_name = orient_session.get_outputs()[0].name
+    outputs = orient_session.run([output_name], {input_name: nchw})
+    return outputs[0][0]
+def rotate_to_upright(bgr_img: np.ndarray, class_idx: int) -> np.ndarray:
+    if class_idx == 0:
+        return bgr_img
+    elif class_idx == 1:
+        return cv2.rotate(bgr_img, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    elif class_idx == 2:
+        return cv2.rotate(bgr_img, cv2.ROTATE_180)
+    elif class_idx == 3:
+        return cv2.rotate(bgr_img, cv2.ROTATE_90_CLOCKWISE)
+    else:
+        raise ValueError(f"Unexpected orientation class: {class_idx}")
+# ---------------------------------------------------------------------------
+# Stage 2: RapidOCR hybrid (Japanese + English, parallel)
+# ---------------------------------------------------------------------------
+def _normalise_rapidocr_result(result) -> list[dict]:
+    """Normalise RapidOCR output to a list of {text, score, box} dicts.
+    Handles both:
+      - New rapidocr: RapidOCROutput object with .boxes, .txts, .scores
+      - Old rapidocr: tuple (res, _), where res is a list of [box, text, score]
+    Returns [] safely when RapidOCR detected nothing (boxes/txts/scores are
+    None or empty). Avoids implicit truthiness on np.ndarray values.
+    """
+    if result is None:
+        return []
+    def _convert_item(box, text, score) -> dict | None:
+        """Build one entry dict, or None if the item should be skipped."""
+        if text is None:
+            return None
+        text = str(text).strip()
+        if not text:
+            return None
+        entry = {
+            "text": text,
+            "score": round(float(score), 4) if score is not None else 0.0,
+        }
+        if box is not None:
+            entry["box"] = [[int(round(p[0])), int(round(p[1]))] for p in box]
+        return entry
+    def _convert_items(items) -> list[dict]:
+        entries: list[dict] = []
+        for item in items:
+            box, text, score = item[0], item[1], item[2]
+            entry = _convert_item(box, text, score)
+            if entry is not None:
+                entries.append(entry)
+        return entries
+    if hasattr(result, "boxes") and hasattr(result, "txts") and hasattr(result, "scores"):
+        boxes = getattr(result, "boxes", None)
+        txts = getattr(result, "txts", None)
+        scores = getattr(result, "scores", None)
+        if boxes is None or len(boxes) == 0:
+            return []
+        if txts is None or len(txts) == 0:
+            return []
+        if scores is None or len(scores) == 0:
+            return []
+        entries: list[dict] = []
+        for box, text, score in zip(boxes, txts, scores):
+            entry = _convert_item(box, text, score)
+            if entry is not None:
+                entries.append(entry)
+        return entries
+    if isinstance(result, tuple) and len(result) >= 2:
+        items = result[0]
+        if items is None or len(items) == 0:
+            return []
+        return _convert_items(items)
+    if isinstance(result, list):
+        if len(result) == 0:
+            return []
+        return _convert_items(result)
+    return []
+def _run_ocr_with_lang(engine, bgr_img: np.ndarray, lang: str) -> list[dict]:
+    raw = engine(bgr_img)
+    entries = _normalise_rapidocr_result(raw)
+    for entry in entries:
+        entry["lang"] = lang
+    return entries
+def run_hybrid_ocr(bgr_img: np.ndarray) -> list[dict]:
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        jp_future = executor.submit(_run_ocr_with_lang, ocr_jp, bgr_img, "jp")
+        en_future = (
+            executor.submit(_run_ocr_with_lang, ocr_en, bgr_img, "en")
+            if ocr_en is not None
+            else None
+        )
+        jp_entries = jp_future.result()
+        en_entries = en_future.result() if en_future is not None else []
+    jp_texts = [e for e in jp_entries if e["text"]]
+    en_texts = [e for e in en_entries if re.search(r"[0-9A-Za-z]", e["text"])]
+    return jp_texts + en_texts
+def decode_image(data: bytes) -> np.ndarray | None:
+    try:
+        arr = np.frombuffer(data, dtype=np.uint8)
+        bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        return bgr
+    except Exception:
+        return None
+def _debug_save_enabled() -> bool:
+    val = os.environ.get("DEBUG_OCR_SAVE_IMAGES", "").strip().lower()
+    return val not in ("0", "false")
+def save_debug_images(bgr_img: np.ndarray, upright_img: np.ndarray) -> list[str]:
+    if not _debug_save_enabled():
+        return []
+    debug_dir = Path(__file__).resolve().parent / "debug_last"
+    input_path = debug_dir / "last_input.jpg"
+    upright_path = debug_dir / "last_upright.jpg"
+    try:
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(input_path), bgr_img)
+        cv2.imwrite(str(upright_path), upright_img)
+    except Exception as exc:
+        logger.warning("Failed to save debug images: %s", exc)
+        return []
+    return [
+        "ocr_server/debug_last/last_input.jpg",
+        "ocr_server/debug_last/last_upright.jpg",
+    ]
+@app.get("/health")
+async def health():
+    return {
+        "status": "ok",
+        "orient_model_loaded": orient_session is not None,
+        "ocr_jp_loaded": ocr_jp is not None,
+        "ocr_en_loaded": ocr_en is not None,
+    }
+@app.post("/extract")
+async def extract(image: UploadFile = File(...)):
+    data = await image.read()
+    bgr_img = decode_image(data)
+    if bgr_img is None:
+        return JSONResponse(status_code=400, content={"detail": "Failed to decode image"})
+    if orient_session is None:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Orientation model not loaded (frienda_orient_cls.onnx missing)"},
+        )
+    probs = predict_orientation(bgr_img)
+    sorted_idx = np.argsort(probs)[::-1]
+    top1_cls = int(sorted_idx[0])
+    top1_prob = float(probs[sorted_idx[0]])
+    top2_cls = int(sorted_idx[1])
+    top2_prob = float(probs[sorted_idx[1]])
+    if top1_prob >= 0.70:
+        upright = rotate_to_upright(bgr_img, top1_cls)
+        texts = run_hybrid_ocr(upright)
+        fallback_used = False
+        predicted_class = top1_cls
+        confidence = round(top1_prob, 4)
+    else:
+        upright1 = rotate_to_upright(bgr_img, top1_cls)
+        texts1 = run_hybrid_ocr(upright1)
+        upright2 = rotate_to_upright(bgr_img, top2_cls)
+        texts2 = run_hybrid_ocr(upright2)
+        def _eval(texts: list[dict]) -> tuple[int, float]:
+            if not texts:
+                return (0, 0.0)
+            avg = sum(t["score"] for t in texts) / len(texts)
+            return (len(texts), avg)
+        eval1 = _eval(texts1)
+        eval2 = _eval(texts2)
+        if eval1 == (0, 0.0) and eval2 == (0, 0.0):
+            predicted_class = top1_cls
+            texts = texts1
+            confidence = round(top1_prob, 4)
+            upright = upright1
+        elif eval2 > eval1:
+            predicted_class = top2_cls
+            texts = texts2
+            confidence = round(top2_prob, 4)
+            upright = upright2
+        else:
+            predicted_class = top1_cls
+            texts = texts1
+            confidence = round(top1_prob, 4)
+            upright = upright1
+        fallback_used = True
+    saved_debug_paths = save_debug_images(bgr_img, upright)
+    log_lines = [
+        "================ [OCR /extract] ================",
+        f"Input image: {bgr_img.shape[1]}x{bgr_img.shape[0]} ({len(data)} bytes)",
+        f"Orientation: predicted_class={predicted_class}, "
+        f"confidence={confidence:.4f}, fallback_used={fallback_used}",
+        f"  probs: [{', '.join(f'{p:.3f}' for p in probs)}]",
+    ]
+    if saved_debug_paths:
+        log_lines.append(f"Saved debug images: {', '.join(saved_debug_paths)}")
+    if texts:
+        log_lines.append(f"Extracted texts ({len(texts)} items):")
+        for t in texts:
+            log_lines.append(f'  - [{t["lang"]}:{t["score"]:.4f}] "{t["text"]}"')
+    else:
+        log_lines.append("Extracted texts (0 items): (none)")
+    log_lines.append("================================================")
+    print("\n".join(log_lines), flush=True)
+    return {
+        "orientation": {
+            "predicted_class": predicted_class,
+            "confidence": confidence,
+            "fallback_used": fallback_used,
+        },
+        "texts": texts,
+    }
+@app.post("/ocr-upright")
+async def ocr_upright(image: UploadFile = File(...)):
+    data = await image.read()
+    bgr_img = decode_image(data)
+    if bgr_img is None:
+        return JSONResponse(status_code=400, content={"detail": "Failed to decode image"})
+    if ocr_jp is None:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "OCR engine not loaded"},
+        )
+    texts = run_hybrid_ocr(bgr_img)
+    return {"texts": texts}
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.environ.get("OCR_PORT", "8001"))
+    uvicorn.run(app, host="127.0.0.1", port=port)
+</file>
+
+<file path=".gitignore">
+.pio
+.vscode/.browse.c_cpp.db*
+.vscode/c_cpp_properties.json
+.vscode/launch.json
+.vscode/ipch
+
+data/processed/
+data/processed_realistic/
+*.pth
+*.zip
+battle-app/dist/
+battle-app/test-results/
+battle-app/playwright-report/
+raw_images/
+
+generated.xml
+
+# シークレット・環境変数・秘密鍵ファイル（gitleaks との多層防御）
+.env
+.env.*
+!.env.example
+!.env.compose.example
+.devcontainer/.env
+*.pem
+*.key
+*.p12
+*.pfx
+node_modules
+</file>
+
+<file path="battle-app/src/utils/battleAnimation.js">
+import {
+  playAttackSfx,
+  playCutInSfx,
+  playFaintSfx,
+  playHitSfx,
+} from "./battleSfx.js";
+import { speakDynamic } from "./battleTts.js";
+export async function playAttackSequence({
+  baseAnim,
+  announceMessage,
+  damageMessage,
+  waitStep,
+  setAnimState,
+  setMessage,
+  onHpDrop,
+  faintedNames = [],
+}) {
+  setAnimState({ ...baseAnim, phase: "announce" });
+  setMessage(announceMessage);
+  speakDynamic("attack_announce", {
+    name: baseAnim.attackerName,
+    move: baseAnim.moveName,
+  });
+  if (!(await waitStep(450))) return false;
+  if (baseAnim.isSpecial) {
+    setAnimState({ ...baseAnim, phase: "cutin" });
+    playCutInSfx();
+    if (!(await waitStep(750))) return false;
+  }
+  setAnimState({ ...baseAnim, phase: "windup" });
+  if (!(await waitStep(220))) return false;
+  setAnimState({ ...baseAnim, phase: "effect" });
+  playAttackSfx(baseAnim.moveCategory, baseAnim.sfxAttackId);
+  const effectDuration = Number(baseAnim.fxDurationMs) || 450;
+  if (!(await waitStep(effectDuration))) return false;
+  setAnimState({ ...baseAnim, phase: "hit" });
+  playHitSfx(baseAnim.effectiveness, baseAnim.sfxHitId);
+  const intervalDuration =
+    typeof baseAnim.fxIntervalMs === "number" ? baseAnim.fxIntervalMs : 350;
+  if (!(await waitStep(intervalDuration))) return false;
+  setAnimState({ ...baseAnim, phase: "hp_drop" });
+  setMessage(damageMessage);
+  onHpDrop();
+  if (faintedNames.length > 0) {
+    playFaintSfx();
+    speakDynamic("fainted", { names: faintedNames });
+  }
+  if (!(await waitStep(550))) return false;
+  return true;
+}
+</file>
+
+<file path="battle-app/src/utils/battleTts.js">
+const TTS_MUTED_KEY = "pokemon_battle_tts_muted";
+let ttsMuted = false;
+try {
+  const saved = window.localStorage.getItem(TTS_MUTED_KEY);
+  if (saved === "1" || saved === "true") ttsMuted = true;
+} catch (e) {
+}
+export function getTtsMuted() {
+  return ttsMuted;
+}
+export function setTtsMuted(muted) {
+  ttsMuted = !!muted;
+  try {
+    window.localStorage.setItem(TTS_MUTED_KEY, ttsMuted ? "1" : "0");
+  } catch (e) {
+  }
+  if (ttsMuted) {
+    stopSpeaking();
+  }
+}
+let activeSession = null;
+export function stopSpeaking() {
+  const session = activeSession;
+  activeSession = null;
+  if (session) {
+    for (const audio of session.audios) {
+      try {
+        audio.pause();
+      } catch (e) {
+      }
+    }
+  }
+}
+export function playVoiceSequence(paths, { interrupt = true } = {}) {
+  if (ttsMuted) return;
+  const trackList = (Array.isArray(paths) ? paths : [paths]).filter(
+    (p) => typeof p === "string" && p !== "",
+  );
+  if (trackList.length === 0) return;
+  if (interrupt) stopSpeaking();
+  const session = { index: 0, audios: [] };
+  activeSession = session;
+  const playNext = () => {
+    if (activeSession !== session) return; // stopSpeaking・新シークエンスで無効化済み
+    const src = trackList[session.index];
+    if (src === undefined) {
+      activeSession = null;
+      return;
+    }
+    session.index += 1;
+    const audio = new Audio(src);
+    session.audios.push(audio);
+    audio.onended = () => {
+      if (activeSession === session) playNext();
+    };
+    audio.onerror = () => {
+      if (activeSession !== session) return;
+      activeSession = null;
+      console.warn("[battleTts] voice wav unavailable:", src);
+    };
+    audio.play().catch(() => {
+      // 自発の pause()（連打・画面遷移）による AbortError は正常停止なのでログしない
+      if (activeSession !== session) return;
+      activeSession = null;
+      console.warn("[battleTts] voice play blocked:", src);
+    });
+  };
+  playNext();
+}
+const VOICE_BASE = "/voices/ja";
+const PART_VOICES = {
+  particle_no: `${VOICE_BASE}/parts/particle_no.wav`,
+  fainted_suffix: `${VOICE_BASE}/parts/fainted_suffix.wav`,
+  and_conjunction: `${VOICE_BASE}/parts/and_conjunction.wav`,
+};
+let manifestPromise = null;
+function loadVoiceManifest() {
+  if (!manifestPromise) {
+    manifestPromise = fetch(`${VOICE_BASE}/manifest.json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null);
+  }
+  return manifestPromise;
+}
+export function preloadVoiceManifest() {
+  loadVoiceManifest();
+}
+export function speakKey(voiceKey, options = {}) {
+  playVoiceSequence([`${VOICE_BASE}/${voiceKey}.wav`], options);
+}
+export async function speakDynamic(dynamicKey, params, options = {}) {
+  if (ttsMuted) return;
+  const manifest = await loadVoiceManifest();
+  if (!manifest) {
+    console.warn("[battleTts] voice manifest unavailable:", dynamicKey);
+    return;
+  }
+  const toSrc = (rel) => (rel ? `${VOICE_BASE}/${rel}` : null);
+  const pokemonWav = toSrc(manifest.pokemon?.[String(params?.name ?? "")]);
+  const moveWav = toSrc(manifest.moves?.[String(params?.move ?? "")]);
+  let tracks = null;
+  if (dynamicKey === "attack_announce") {
+    tracks =
+      pokemonWav && moveWav
+        ? [pokemonWav, PART_VOICES.particle_no, moveWav]
+        : null;
+  } else if (dynamicKey === "fainted") {
+    const names = (
+      Array.isArray(params?.names) ? params.names : [params?.names]
+    )
+      .map((n) => String(n ?? ""))
+      .filter(Boolean);
+    if (names.length > 0) {
+      const nameTracks = [];
+      for (const [i, name] of names.entries()) {
+        const wav = toSrc(manifest.pokemon?.[name]);
+        if (!wav) {
+          nameTracks.length = 0;
+          break;
+        }
+        if (i > 0) nameTracks.push(PART_VOICES.and_conjunction);
+        nameTracks.push(wav);
+      }
+      tracks =
+        nameTracks.length > 0
+          ? [...nameTracks, PART_VOICES.fainted_suffix]
+          : null;
+    }
+  }
+  if (!tracks) {
+    console.warn("[battleTts] voice wav missing, skipped:", dynamicKey);
+    return;
+  }
+  playVoiceSequence(tracks, options);
+}
+</file>
+
 <file path="battle-app/verify-unit.mjs">
 import { createServer } from "vite";
 const server = await createServer({
@@ -5845,6 +6823,10 @@ const T6 = 6;
     canUseGimmick({ hasUsedGimmick: false }, 2) === false,
   );
   check(
+    'canUseGimmick: gimmickType "なし" = false',
+    canUseGimmick({ gimmickType: "なし", hasUsedGimmick: false }, 2) === false,
+  );
+  check(
     "canUseGimmick: 残り0 = false",
     canUseGimmick({ gimmickType: "MEGA", hasUsedGimmick: false }, 0) === false,
   );
@@ -5860,361 +6842,6 @@ const T6 = 6;
 console.log(`\n=== UNIT RESULT: ${pass} passed, ${fail} failed ===`);
 await server.close();
 process.exit(fail === 0 ? 0 : 1);
-</file>
-
-<file path="battle-app/vite.config.js">
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
-const API_PROXY_TARGET = process.env.API_PROXY_TARGET || "http://localhost:3001";
-export default defineConfig({
-  plugins: [react()],
-  optimizeDeps: {
-    exclude: ["onnxruntime-web"],
-  },
-  server: {
-    host: true,
-    proxy: {
-      '/api': {
-        target: API_PROXY_TARGET,
-        changeOrigin: true,
-      },
-    },
-  },
-  preview: {
-    proxy: {
-      '/api': {
-        target: API_PROXY_TARGET,
-        changeOrigin: true,
-      },
-    },
-  },
-});
-</file>
-
-<file path="ocr_server/app.py">
-import logging
-import os
-import re
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
-from pathlib import Path
-import numpy as np
-import cv2
-from fastapi import FastAPI, File, UploadFile
-from fastapi.responses import JSONResponse, Response
-logger = logging.getLogger("ocr_server")
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
-orient_session: "object | None" = None
-ocr_jp: "object | None" = None
-ocr_en: "object | None" = None
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    global orient_session, ocr_jp, ocr_en
-    model_path = Path(os.environ.get("ORIENT_MODEL_PATH", "models/frienda_orient_cls.onnx"))
-    if not model_path.is_absolute():
-        model_path = (Path(__file__).resolve().parent / model_path)
-    if model_path.exists():
-        import onnxruntime as ort
-        orient_session = ort.InferenceSession(
-            str(model_path),
-            providers=["CPUExecutionProvider"],
-        )
-        logger.info("ONNX orientation model loaded from %s", model_path)
-    else:
-        logger.warning(
-            "ONNX orientation model NOT found at %s – /extract will return 503.",
-            model_path,
-        )
-        orient_session = None
-    try:
-        from rapidocr import RapidOCR, LangRec
-    except Exception:
-        LangRec = None
-        logger.warning("LangRec unavailable – falling back to default RapidOCR() for ocr_jp")
-    if LangRec is not None:
-        try:
-            ocr_jp = RapidOCR(params={"Rec.lang_type": LangRec.JAPAN})
-            logger.info("RapidOCR initialised with LangRec.JAPAN (ocr_jp)")
-        except Exception:
-            logger.warning(
-                "RapidOCR(params={'Rec.lang_type': LangRec.JAPAN}) failed "
-                "– falling back to default RapidOCR() for ocr_jp"
-            )
-            ocr_jp = RapidOCR()
-        try:
-            ocr_en = RapidOCR(params={"Rec.lang_type": LangRec.EN})
-            logger.info("RapidOCR initialised with LangRec.EN (ocr_en)")
-        except Exception:
-            logger.warning("LangRec.EN unavailable – ocr_en disabled (JP-only fallback)")
-            ocr_en = None
-    else:
-        ocr_jp = RapidOCR()
-        ocr_en = None
-    yield
-app = FastAPI(lifespan=lifespan)
-@app.get("/favicon.ico", include_in_schema=False)
-async def favicon():
-    return Response(status_code=204, media_type="image/x-icon")
-def predict_orientation(bgr_img: np.ndarray) -> np.ndarray:
-    rgb = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB)
-    resized = cv2.resize(rgb, (224, 224), interpolation=cv2.INTER_LINEAR)
-    float_img = resized.astype(np.float32) / 255.0
-    nchw = float_img.transpose(2, 0, 1)[np.newaxis, :, :, :]
-    input_name = orient_session.get_inputs()[0].name
-    output_name = orient_session.get_outputs()[0].name
-    outputs = orient_session.run([output_name], {input_name: nchw})
-    return outputs[0][0]
-def rotate_to_upright(bgr_img: np.ndarray, class_idx: int) -> np.ndarray:
-    if class_idx == 0:
-        return bgr_img
-    elif class_idx == 1:
-        return cv2.rotate(bgr_img, cv2.ROTATE_90_COUNTERCLOCKWISE)
-    elif class_idx == 2:
-        return cv2.rotate(bgr_img, cv2.ROTATE_180)
-    elif class_idx == 3:
-        return cv2.rotate(bgr_img, cv2.ROTATE_90_CLOCKWISE)
-    else:
-        raise ValueError(f"Unexpected orientation class: {class_idx}")
-# ---------------------------------------------------------------------------
-# Stage 2: RapidOCR hybrid (Japanese + English, parallel)
-# ---------------------------------------------------------------------------
-def _normalise_rapidocr_result(result) -> list[dict]:
-    """Normalise RapidOCR output to a list of {text, score, box} dicts.
-    Handles both:
-      - New rapidocr: RapidOCROutput object with .boxes, .txts, .scores
-      - Old rapidocr: tuple (res, _), where res is a list of [box, text, score]
-    Returns [] safely when RapidOCR detected nothing (boxes/txts/scores are
-    None or empty). Avoids implicit truthiness on np.ndarray values.
-    """
-    if result is None:
-        return []
-    def _convert_item(box, text, score) -> dict | None:
-        """Build one entry dict, or None if the item should be skipped."""
-        if text is None:
-            return None
-        text = str(text).strip()
-        if not text:
-            return None
-        entry = {
-            "text": text,
-            "score": round(float(score), 4) if score is not None else 0.0,
-        }
-        if box is not None:
-            entry["box"] = [[int(round(p[0])), int(round(p[1]))] for p in box]
-        return entry
-    def _convert_items(items) -> list[dict]:
-        entries: list[dict] = []
-        for item in items:
-            box, text, score = item[0], item[1], item[2]
-            entry = _convert_item(box, text, score)
-            if entry is not None:
-                entries.append(entry)
-        return entries
-    if hasattr(result, "boxes") and hasattr(result, "txts") and hasattr(result, "scores"):
-        boxes = getattr(result, "boxes", None)
-        txts = getattr(result, "txts", None)
-        scores = getattr(result, "scores", None)
-        if boxes is None or len(boxes) == 0:
-            return []
-        if txts is None or len(txts) == 0:
-            return []
-        if scores is None or len(scores) == 0:
-            return []
-        entries: list[dict] = []
-        for box, text, score in zip(boxes, txts, scores):
-            entry = _convert_item(box, text, score)
-            if entry is not None:
-                entries.append(entry)
-        return entries
-    if isinstance(result, tuple) and len(result) >= 2:
-        items = result[0]
-        if items is None or len(items) == 0:
-            return []
-        return _convert_items(items)
-    if isinstance(result, list):
-        if len(result) == 0:
-            return []
-        return _convert_items(result)
-    return []
-def _run_ocr_with_lang(engine, bgr_img: np.ndarray, lang: str) -> list[dict]:
-    raw = engine(bgr_img)
-    entries = _normalise_rapidocr_result(raw)
-    for entry in entries:
-        entry["lang"] = lang
-    return entries
-def run_hybrid_ocr(bgr_img: np.ndarray) -> list[dict]:
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        jp_future = executor.submit(_run_ocr_with_lang, ocr_jp, bgr_img, "jp")
-        en_future = (
-            executor.submit(_run_ocr_with_lang, ocr_en, bgr_img, "en")
-            if ocr_en is not None
-            else None
-        )
-        jp_entries = jp_future.result()
-        en_entries = en_future.result() if en_future is not None else []
-    jp_texts = [e for e in jp_entries if e["text"]]
-    en_texts = [e for e in en_entries if re.search(r"[0-9A-Za-z]", e["text"])]
-    return jp_texts + en_texts
-def decode_image(data: bytes) -> np.ndarray | None:
-    try:
-        arr = np.frombuffer(data, dtype=np.uint8)
-        bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-        return bgr
-    except Exception:
-        return None
-def _debug_save_enabled() -> bool:
-    val = os.environ.get("DEBUG_OCR_SAVE_IMAGES", "").strip().lower()
-    return val not in ("0", "false")
-def save_debug_images(bgr_img: np.ndarray, upright_img: np.ndarray) -> list[str]:
-    if not _debug_save_enabled():
-        return []
-    debug_dir = Path(__file__).resolve().parent / "debug_last"
-    input_path = debug_dir / "last_input.jpg"
-    upright_path = debug_dir / "last_upright.jpg"
-    try:
-        debug_dir.mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(str(input_path), bgr_img)
-        cv2.imwrite(str(upright_path), upright_img)
-    except Exception as exc:
-        logger.warning("Failed to save debug images: %s", exc)
-        return []
-    return [
-        "ocr_server/debug_last/last_input.jpg",
-        "ocr_server/debug_last/last_upright.jpg",
-    ]
-@app.get("/health")
-async def health():
-    return {
-        "status": "ok",
-        "orient_model_loaded": orient_session is not None,
-        "ocr_jp_loaded": ocr_jp is not None,
-        "ocr_en_loaded": ocr_en is not None,
-    }
-@app.post("/extract")
-async def extract(image: UploadFile = File(...)):
-    data = await image.read()
-    bgr_img = decode_image(data)
-    if bgr_img is None:
-        return JSONResponse(status_code=400, content={"detail": "Failed to decode image"})
-    if orient_session is None:
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Orientation model not loaded (frienda_orient_cls.onnx missing)"},
-        )
-    probs = predict_orientation(bgr_img)
-    sorted_idx = np.argsort(probs)[::-1]
-    top1_cls = int(sorted_idx[0])
-    top1_prob = float(probs[sorted_idx[0]])
-    top2_cls = int(sorted_idx[1])
-    top2_prob = float(probs[sorted_idx[1]])
-    if top1_prob >= 0.70:
-        upright = rotate_to_upright(bgr_img, top1_cls)
-        texts = run_hybrid_ocr(upright)
-        fallback_used = False
-        predicted_class = top1_cls
-        confidence = round(top1_prob, 4)
-    else:
-        upright1 = rotate_to_upright(bgr_img, top1_cls)
-        texts1 = run_hybrid_ocr(upright1)
-        upright2 = rotate_to_upright(bgr_img, top2_cls)
-        texts2 = run_hybrid_ocr(upright2)
-        def _eval(texts: list[dict]) -> tuple[int, float]:
-            if not texts:
-                return (0, 0.0)
-            avg = sum(t["score"] for t in texts) / len(texts)
-            return (len(texts), avg)
-        eval1 = _eval(texts1)
-        eval2 = _eval(texts2)
-        if eval1 == (0, 0.0) and eval2 == (0, 0.0):
-            predicted_class = top1_cls
-            texts = texts1
-            confidence = round(top1_prob, 4)
-            upright = upright1
-        elif eval2 > eval1:
-            predicted_class = top2_cls
-            texts = texts2
-            confidence = round(top2_prob, 4)
-            upright = upright2
-        else:
-            predicted_class = top1_cls
-            texts = texts1
-            confidence = round(top1_prob, 4)
-            upright = upright1
-        fallback_used = True
-    saved_debug_paths = save_debug_images(bgr_img, upright)
-    log_lines = [
-        "================ [OCR /extract] ================",
-        f"Input image: {bgr_img.shape[1]}x{bgr_img.shape[0]} ({len(data)} bytes)",
-        f"Orientation: predicted_class={predicted_class}, "
-        f"confidence={confidence:.4f}, fallback_used={fallback_used}",
-        f"  probs: [{', '.join(f'{p:.3f}' for p in probs)}]",
-    ]
-    if saved_debug_paths:
-        log_lines.append(f"Saved debug images: {', '.join(saved_debug_paths)}")
-    if texts:
-        log_lines.append(f"Extracted texts ({len(texts)} items):")
-        for t in texts:
-            log_lines.append(f'  - [{t["lang"]}:{t["score"]:.4f}] "{t["text"]}"')
-    else:
-        log_lines.append("Extracted texts (0 items): (none)")
-    log_lines.append("================================================")
-    print("\n".join(log_lines), flush=True)
-    return {
-        "orientation": {
-            "predicted_class": predicted_class,
-            "confidence": confidence,
-            "fallback_used": fallback_used,
-        },
-        "texts": texts,
-    }
-@app.post("/ocr-upright")
-async def ocr_upright(image: UploadFile = File(...)):
-    data = await image.read()
-    bgr_img = decode_image(data)
-    if bgr_img is None:
-        return JSONResponse(status_code=400, content={"detail": "Failed to decode image"})
-    if ocr_jp is None:
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "OCR engine not loaded"},
-        )
-    texts = run_hybrid_ocr(bgr_img)
-    return {"texts": texts}
-if __name__ == "__main__":
-    import uvicorn
-    port = int(os.environ.get("OCR_PORT", "8001"))
-    uvicorn.run(app, host="127.0.0.1", port=port)
-</file>
-
-<file path=".gitignore">
-.pio
-.vscode/.browse.c_cpp.db*
-.vscode/c_cpp_properties.json
-.vscode/launch.json
-.vscode/ipch
-
-data/processed/
-data/processed_realistic/
-*.pth
-*.zip
-battle-app/dist/
-battle-app/test-results/
-battle-app/playwright-report/
-raw_images/
-
-generated.xml
-
-# シークレット・環境変数・秘密鍵ファイル（gitleaks との多層防御）
-.env
-.env.*
-!.env.example
-!.env.compose.example
-.devcontainer/.env
-*.pem
-*.key
-*.p12
-*.pfx
-node_modules
 </file>
 
 <file path=".repomixignore">
@@ -6242,194 +6869,55 @@ playwright-report/**
 test-results/\*\*
 </file>
 
-<file path="battle-app/src/utils/battleAnimation.js">
-import {
-  playAttackSfx,
-  playCutInSfx,
-  playFaintSfx,
-  playHitSfx,
-} from "./battleSfx.js";
-import { speakDynamic } from "./battleTts.js";
-export async function playAttackSequence({
-  baseAnim,
-  announceMessage,
-  damageMessage,
-  waitStep,
-  setAnimState,
-  setMessage,
-  onHpDrop,
-  faintedNames = [],
-}) {
-  setAnimState({ ...baseAnim, phase: "announce" });
-  setMessage(announceMessage);
-  speakDynamic("attack_announce", {
-    name: baseAnim.attackerName,
-    move: baseAnim.moveName,
-  });
-  if (!(await waitStep(450))) return false;
-  if (baseAnim.isSpecial) {
-    setAnimState({ ...baseAnim, phase: "cutin" });
-    playCutInSfx();
-    if (!(await waitStep(750))) return false;
-  }
-  setAnimState({ ...baseAnim, phase: "windup" });
-  if (!(await waitStep(220))) return false;
-  setAnimState({ ...baseAnim, phase: "effect" });
-  playAttackSfx(baseAnim.moveCategory, baseAnim.sfxAttackId);
-  const effectDuration = Number(baseAnim.fxDurationMs) || 450;
-  if (!(await waitStep(effectDuration))) return false;
-  setAnimState({ ...baseAnim, phase: "hit" });
-  playHitSfx(baseAnim.effectiveness, baseAnim.sfxHitId);
-  const intervalDuration =
-    typeof baseAnim.fxIntervalMs === "number" ? baseAnim.fxIntervalMs : 350;
-  if (!(await waitStep(intervalDuration))) return false;
-  setAnimState({ ...baseAnim, phase: "hp_drop" });
-  setMessage(damageMessage);
-  onHpDrop();
-  if (faintedNames.length > 0) {
-    playFaintSfx();
-    speakDynamic("fainted", { names: faintedNames });
-  }
-  if (!(await waitStep(550))) return false;
-  return true;
-}
-</file>
-
-<file path="battle-app/src/utils/battleTts.js">
-const TTS_MUTED_KEY = "pokemon_battle_tts_muted";
-let ttsMuted = false;
-try {
-  const saved = window.localStorage.getItem(TTS_MUTED_KEY);
-  if (saved === "1" || saved === "true") ttsMuted = true;
-} catch (e) {
-}
-export function getTtsMuted() {
-  return ttsMuted;
-}
-export function setTtsMuted(muted) {
-  ttsMuted = !!muted;
-  try {
-    window.localStorage.setItem(TTS_MUTED_KEY, ttsMuted ? "1" : "0");
-  } catch (e) {
-  }
-  if (ttsMuted) {
-    stopSpeaking();
-  }
-}
-let activeSession = null;
-export function stopSpeaking() {
-  const session = activeSession;
-  activeSession = null;
-  if (session) {
-    for (const audio of session.audios) {
-      try {
-        audio.pause();
-      } catch (e) {
-      }
-    }
-  }
-}
-export function playVoiceSequence(paths, { interrupt = true } = {}) {
-  if (ttsMuted) return;
-  const trackList = (Array.isArray(paths) ? paths : [paths]).filter(
-    (p) => typeof p === "string" && p !== "",
-  );
-  if (trackList.length === 0) return;
-  if (interrupt) stopSpeaking();
-  const session = { index: 0, audios: [] };
-  activeSession = session;
-  const playNext = () => {
-    if (activeSession !== session) return; // stopSpeaking・新シークエンスで無効化済み
-    const src = trackList[session.index];
-    if (src === undefined) {
-      activeSession = null;
-      return;
-    }
-    session.index += 1;
-    const audio = new Audio(src);
-    session.audios.push(audio);
-    audio.onended = () => {
-      if (activeSession === session) playNext();
-    };
-    audio.onerror = () => {
-      if (activeSession !== session) return;
-      activeSession = null;
-      console.warn("[battleTts] voice wav unavailable:", src);
-    };
-    audio.play().catch(() => {
-      // 自発の pause()（連打・画面遷移）による AbortError は正常停止なのでログしない
-      if (activeSession !== session) return;
-      activeSession = null;
-      console.warn("[battleTts] voice play blocked:", src);
-    });
-  };
-  playNext();
-}
-const VOICE_BASE = "/voices/ja";
-const PART_VOICES = {
-  particle_no: `${VOICE_BASE}/parts/particle_no.wav`,
-  fainted_suffix: `${VOICE_BASE}/parts/fainted_suffix.wav`,
-  and_conjunction: `${VOICE_BASE}/parts/and_conjunction.wav`,
-};
-let manifestPromise = null;
-function loadVoiceManifest() {
-  if (!manifestPromise) {
-    manifestPromise = fetch(`${VOICE_BASE}/manifest.json`)
-      .then((res) => (res.ok ? res.json() : null))
-      .catch(() => null);
-  }
-  return manifestPromise;
-}
-export function preloadVoiceManifest() {
-  loadVoiceManifest();
-}
-export function speakKey(voiceKey, options = {}) {
-  playVoiceSequence([`${VOICE_BASE}/${voiceKey}.wav`], options);
-}
-export async function speakDynamic(dynamicKey, params, options = {}) {
-  if (ttsMuted) return;
-  const manifest = await loadVoiceManifest();
-  if (!manifest) {
-    console.warn("[battleTts] voice manifest unavailable:", dynamicKey);
-    return;
-  }
-  const toSrc = (rel) => (rel ? `${VOICE_BASE}/${rel}` : null);
-  const pokemonWav = toSrc(manifest.pokemon?.[String(params?.name ?? "")]);
-  const moveWav = toSrc(manifest.moves?.[String(params?.move ?? "")]);
-  let tracks = null;
-  if (dynamicKey === "attack_announce") {
-    tracks =
-      pokemonWav && moveWav
-        ? [pokemonWav, PART_VOICES.particle_no, moveWav]
-        : null;
-  } else if (dynamicKey === "fainted") {
-    const names = (
-      Array.isArray(params?.names) ? params.names : [params?.names]
-    )
-      .map((n) => String(n ?? ""))
-      .filter(Boolean);
-    if (names.length > 0) {
-      const nameTracks = [];
-      for (const [i, name] of names.entries()) {
-        const wav = toSrc(manifest.pokemon?.[name]);
-        if (!wav) {
-          nameTracks.length = 0;
-          break;
+<file path="opencode.json">
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "local-server": {
+      "name": "Dev Inference Server",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "baseURL": "https://dev-infer.lan/v1"
+      },
+      "models": {
+        "Qwen3.8-27B-GGUF-UD-IQ4_XS": {
+          "name": "Qwen3.8 27B",
+          "limit": {
+            "context": 81264,
+            "output": 8192
+          }
+        },
+        "Kwaipilot_KAT-Coder-V2.5-Dev-GGUF-IQ4_XS": {
+          "name": "KAT-Coder-V2.5-Dev",
+          "limit": {
+            "context": 102400,
+            "output": 8192
+          }
+        },
+        "Ternary-Bonsai-2.5-27B-GGUF-Ternary-Bonsai-2.5-27B-Q2_0-mtp": {
+          "name": "Bonsai2.5 27B",
+          "reasoning": true,
+          "limit": {
+            "context": 102400
+          }
+        },
+        "Swift-1.5-Qwen3.8-27B-GSQ-RCO-GGUF-Swift-1.5-Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp": {
+          "name": "Swift-1.5 27B GSQ RCO IQ3_XXS-MTP",
+          "reasoning": true,
+          "limit": {
+            "context": 179200
+          }
+        },
+        "gemma-4-26B-A4B-it-qat-q4_0-gguf-Q4_0": {
+          "name": "Gemma4 26B A4B",
+          "reasoning": true,
+          "limit": {
+            "context": 102400
+          }
         }
-        if (i > 0) nameTracks.push(PART_VOICES.and_conjunction);
-        nameTracks.push(wav);
       }
-      tracks =
-        nameTracks.length > 0
-          ? [...nameTracks, PART_VOICES.fainted_suffix]
-          : null;
     }
   }
-  if (!tracks) {
-    console.warn("[battleTts] voice wav missing, skipped:", dynamicKey);
-    return;
-  }
-  playVoiceSequence(tracks, options);
 }
 </file>
 
@@ -6872,166 +7360,248 @@ export default function CameraScanModal({
 }
 </file>
 
-<file path="opencode.json">
-{
-  "$schema": "https://opencode.ai/config.json",
-  "provider": {
-    "local-server": {
-      "name": "Dev Inference Server",
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
-        "baseURL": "https://dev-infer.lan/v1"
-      },
-      "models": {
-        "Qwen3.8-27B-GGUF-UD-IQ4_XS": {
-          "name": "Qwen3.8 27B",
-          "limit": {
-            "context": 81264,
-            "output": 8192
-          }
-        },
-        "Kwaipilot_KAT-Coder-V2.5-Dev-GGUF-IQ4_XS": {
-          "name": "KAT-Coder-V2.5-Dev",
-          "limit": {
-            "context": 102400,
-            "output": 8192
-          }
-        },
-        "Ternary-Bonsai-2.5-27B-GGUF-Ternary-Bonsai-2.5-27B-Q2_0-mtp": {
-          "name": "Bonsai2.5 27B",
-          "reasoning": true,
-          "limit": {
-            "context": 102400
-          }
-        },
-        "Swift-1.5-Qwen3.8-27B-GSQ-RCO-GGUF-Swift-1.5-Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp": {
-          "name": "Swift-1.5 27B GSQ RCO IQ3_XXS-MTP",
-          "reasoning": true,
-          "limit": {
-            "context": 179200
-          }
-        },
-        "gemma-4-26B-A4B-it-qat-q4_0-gguf-Q4_0": {
-          "name": "Gemma4 26B A4B",
-          "reasoning": true,
-          "limit": {
-            "context": 102400
-          }
-        }
-      }
-    }
+<file path="battle-app/src/index.css">
+:root {
+  --bg: #f8f8f8;
+  --ink: #181818;
+  --p1: #2860d8;
+  --p2: #d82828;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+}
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
+    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+img {
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+}
+.pixel-img {
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+}
+.app-shell {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 12px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.app-shell-battle {
+  padding: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+.window {
+  background: #fff;
+  border: 4px solid var(--ink);
+  box-shadow: 6px 6px 0 rgba(24, 24, 24, 0.25);
+  padding: 16px;
+  width: 100%;
+}
+.window-title {
+  font-size: 16px;
+  font-weight: bold;
+  text-align: center;
+  border-bottom: 3px solid var(--ink);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+  letter-spacing: 1px;
+}
+.window-subtitle {
+  font-size: 11px;
+  text-align: center;
+  margin: 0 0 12px;
+}
+.btn {
+  background: #fff;
+  border: 3px solid var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: bold;
+  padding: 10px 14px;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 var(--ink);
+  color: var(--ink);
+  user-select: none;
+}
+.btn:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 var(--ink);
+}
+.btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.btn-primary {
+  background: var(--ink);
+  color: #fff;
+}
+.slot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.slot {
+  background: #fff;
+  border: 3px dashed var(--ink);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 100px;
+  font-family: inherit;
+  color: var(--ink);
+  cursor: default;
+}
+.slot-filled {
+  border-style: solid;
+  cursor: pointer;
+}
+.slot-filled:active {
+  transform: translate(1px, 1px);
+}
+.slot-label {
+  font-size: 10px;
+  font-weight: bold;
+  background: var(--ink);
+  color: #fff;
+  padding: 1px 6px;
+}
+.slot-img {
+  width: 56px;
+  height: 56px;
+}
+.slot-name {
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1.2;
+}
+.slot-placeholder {
+  font-size: 14px;
+  color: #999;
+  margin-top: auto;
+}
+.pokemon-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+@media (min-width: 600px) {
+  .pokemon-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .slot {
+    min-height: 132px;
+  }
+  .slot-img {
+    width: 72px;
+    height: 72px;
   }
 }
-</file>
-
-<file path="battle-app/src/components/battle/BattleConfirmBox.jsx">
-import TypeBadge from "../TypeBadge.jsx";
-import { useI18n } from "../../i18n/i18n.jsx";
-export default function BattleConfirmBox({
-  pokemon,
-  onConfirm,
-  onSelectMove,
-  disabled,
-  remainingGimmickUses = 0,
-  selectedMoveKind = "normal",
-}) {
-  const { t } = useI18n();
-  const canGimmick =
-    remainingGimmickUses > 0 &&
-    Boolean(pokemon?.gimmickType) &&
-    !pokemon?.hasUsedGimmick;
-  const moveName = pokemon.moveName || t("battle.defaultMove");
-  const isGimmickSelected = selectedMoveKind === "gimmick" && canGimmick;
-  return (
-    <div className="battle-confirm-box">
-      <div className="battle-confirm-main">
-        <div className="battle-confirm-attacker">
-          <span className="battle-confirm-name">{pokemon.name}</span>
-          <span className="battle-confirm-move">
-            {t("battle.confirmMove", { move: moveName })}
-          </span>
-          {isGimmickSelected ? (
-            <span className="battle-confirm-gimmick-chip">
-              {pokemon.gimmickType}
-            </span>
-          ) : (
-            <TypeBadge
-              type={pokemon.moveType || "ノーマル"}
-              showLabel={true}
-              size="sm"
-            />
-          )}
-          {pokemon.moveCategory ? (
-            <span className="battle-confirm-tag">
-              {t("battle.confirmCategory", { category: pokemon.moveCategory })}
-            </span>
-          ) : null}
-          {pokemon.movePower != null ? (
-            <span className="battle-confirm-tag">
-              {t("battle.confirmPower", { power: pokemon.movePower })}
-            </span>
-          ) : null}
-          <span className="battle-confirm-stat">
-            {t("battle.confirmAtk", { atk: pokemon.atk ?? 100 })}
-          </span>
-          <span className="battle-confirm-stat">
-            {t("battle.confirmSpd", { spd: pokemon.spd ?? 0 })}
-          </span>
-        </div>
-        <div className="battle-confirm-moves">
-          <button
-            type="button"
-            className={`battle-move-option ${
-              !isGimmickSelected ? "battle-move-option-selected" : ""
-            }`}
-            aria-pressed={!isGimmickSelected}
-            onClick={() => onSelectMove?.("normal")}
-            disabled={disabled}
-          >
-            <TypeBadge
-              type={pokemon.moveType || "ノーマル"}
-              showLabel={false}
-              size="sm"
-            />
-            <span className="battle-move-option-name">{moveName}</span>
-          </button>
-          {canGimmick && (
-            <button
-              type="button"
-              className={`battle-move-option ${
-                isGimmickSelected ? "battle-move-option-selected" : ""
-              }`}
-              aria-pressed={isGimmickSelected}
-              onClick={() => onSelectMove?.("gimmick")}
-              disabled={disabled}
-            >
-              <span className="battle-confirm-gimmick-chip">
-                {pokemon.gimmickType}
-              </span>
-              <span className="battle-move-option-name">{moveName}</span>
-            </button>
-          )}
-          {canGimmick && (
-            <span className="battle-gimmick-uses">
-              {t("battle.gimmickUsesLabel", { count: remainingGimmickUses })}
-            </span>
-          )}
-        </div>
-        <p className="battle-confirm-msg">
-          {t("battle.confirmMoveMsg", { name: pokemon.name, move: moveName })}
-        </p>
-      </div>
-      <button
-        type="button"
-        className="battle-confirm-ok"
-        data-sfx="confirm"
-        onClick={() => onConfirm(isGimmickSelected ? "gimmick" : "normal")}
-        disabled={disabled}
-      >
-        {t("battle.confirmOk")}
-      </button>
-    </div>
-  );
+.pokemon-card {
+  background: #fff;
+  border: 3px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-family: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.pokemon-card:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--ink);
+}
+.pokemon-card:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pokemon-img {
+  width: 48px;
+  height: 48px;
+}
+.pokemon-name {
+  font-size: 11px;
+  font-weight: bold;
+}
+.pokemon-meta {
+  font-size: 10px;
+}
+.speed-arrows {
+  color: var(--ink);
+}
+.entry-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lang-switch {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+}
+.lang-switch-btn {
+  font-size: 11px;
+  padding: 4px 10px;
+}
+.app-credit {
+  font-size: 10px;
+  text-align: center;
+  color: var(--ink);
+  opacity: 0.6;
+  margin: 8px 0 0;
+}
+.scan-bar {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.btn-scan {
+  background: #ffd93b;
+}
+.entry-notice {
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  color: var(--ink);
+  background: #ffe9a3;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 4px 8px;
+  margin: 0 0 12px;
+}
+.handover-message {
+  font-size: 20px;
+  font-weight: bold;
+  text-align: center;
+  margin: 0;
+  padding: 24px 0;
 }
 </file>
 
@@ -7997,6 +8567,728 @@ export default function AttackEffectOverlay({ animState }) {
 }
 </file>
 
+<file path="battle-app/src/App.jsx">
+import { useState, useCallback, useEffect } from "react";
+import EntryScreen from "./components/EntryScreen.jsx";
+import HandoverScreen from "./components/HandoverScreen.jsx";
+import BattleScreen from "./components/BattleScreen.jsx";
+import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
+import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
+import { useI18n } from "./i18n/i18n.jsx";
+import { playBgm, stopBgm } from "./utils/battleBgm.js";
+import { playUiSfx } from "./utils/battleSfx.js";
+import { preloadVoiceManifest } from "./utils/battleTts.js";
+function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
+  const { lang, setLang, t } = useI18n();
+  return (
+    <div className="window">
+      <div className="window-title">{t("app.title")}</div>
+      <p className="window-subtitle">
+        {t("app.subtitleLine1")}
+        <br />
+        {t("app.subtitleLine2")}
+      </p>
+      <div className="entry-footer">
+        <button
+          className="btn btn-primary"
+          data-sfx="confirm"
+          onClick={onSelectOffline}
+        >
+          {t("app.modeOffline")}
+        </button>
+        <button
+          className="btn btn-primary"
+          data-sfx="confirm"
+          onClick={onSelectOnline}
+        >
+          {t("app.modeOnline")}
+        </button>
+      </div>
+      <div className="lang-switch">
+        <button
+          className="btn lang-switch-btn"
+          data-sfx="click"
+          onClick={() => setLang(lang === "ja" ? "en" : "ja")}
+          aria-pressed={lang === "en"}
+        >
+          日本語 / English
+        </button>
+      </div>
+      <p className="app-credit">{t("app.credit")}</p>
+    </div>
+  );
+}
+export default function App() {
+  const [phase, setPhase] = useState("MODE");
+  const [p1Team, setP1Team] = useState([]);
+  const [p2Team, setP2Team] = useState([]);
+  const [onlineReady, setOnlineReady] = useState(null);
+  const startOffline = useCallback(() => {
+    setP1Team([]);
+    setP2Team([]);
+    setPhase("ENTRY_P1");
+  }, []);
+  useEffect(() => {
+    if (phase === "BATTLE" || phase === "ONLINE_BATTLE") {
+      stopBgm();
+      return;
+    }
+    playBgm("title", { loop: true });
+  }, [phase]);
+  const startOnline = useCallback(() => {
+    setOnlineReady(null);
+    setPhase("ONLINE_LOBBY");
+  }, []);
+  useEffect(() => {
+    preloadVoiceManifest();
+  }, []);
+  const confirmP1 = useCallback((team) => {
+    setP1Team(team);
+    setPhase("HANDOVER_TO_P2");
+  }, []);
+  const handleHandover = useCallback(() => {
+    setPhase("ENTRY_P2");
+  }, []);
+  const confirmP2 = useCallback((team) => {
+    setP2Team(team);
+    setPhase("BATTLE");
+  }, []);
+  const backToTitle = useCallback(() => {
+    setPhase("MODE");
+  }, []);
+  useEffect(() => {
+    const UI_SFX_TYPES = new Set(["confirm", "cancel", "select", "click"]);
+    const handleGlobalClick = (event) => {
+      if (!(event.target instanceof Element)) return;
+      const el = event.target.closest(
+        'button, [role="button"], .battle-card-selectable, .slot-filled, ' +
+          'input[type="radio"], input[type="checkbox"], label'
+      );
+      if (!el) return;
+      if (el.disabled === true) return;
+      if (el.getAttribute("aria-disabled") === "true") return;
+      if (el.dataset.sfx === "none") return;
+      const sfxType =
+        UI_SFX_TYPES.has(el.dataset.sfx)
+          ? el.dataset.sfx
+          : el.classList.contains("battle-card-selectable") ||
+            el.classList.contains("pokemon-card") ||
+            el.classList.contains("slot-filled")
+            ? "select"
+            : "click";
+      playUiSfx(sfxType);
+    };
+    document.addEventListener("click", handleGlobalClick, { capture: true });
+    return () =>
+      document.removeEventListener("click", handleGlobalClick, { capture: true });
+  }, []);
+  const handleBattleReady = useCallback((payload) => {
+    setOnlineReady(payload);
+    setPhase("ONLINE_BATTLE");
+  }, []);
+  let screen;
+  switch (phase) {
+    case "MODE":
+      screen = (
+        <ModeSelectScreen
+          onSelectOffline={startOffline}
+          onSelectOnline={startOnline}
+        />
+      );
+      break;
+    case "ENTRY_P1":
+      screen = (
+        <EntryScreen
+          player={1}
+          playerColor="#2860d8"
+          selected={p1Team}
+          onConfirm={confirmP1}
+        />
+      );
+      break;
+    case "HANDOVER_TO_P2":
+      screen = <HandoverScreen onContinue={handleHandover} />;
+      break;
+    case "ENTRY_P2":
+      screen = (
+        <EntryScreen
+          player={2}
+          playerColor="#d82828"
+          selected={p2Team}
+          onConfirm={confirmP2}
+        />
+      );
+      break;
+    case "BATTLE":
+      screen = (
+        <BattleScreen p1Team={p1Team} p2Team={p2Team} onBack={backToTitle} />
+      );
+      break;
+    case "ONLINE_LOBBY":
+      screen = (
+        <OnlineLobbyScreen
+          onBack={backToTitle}
+          onBattleReady={handleBattleReady}
+        />
+      );
+      break;
+    case "ONLINE_BATTLE":
+      screen = (
+        <OnlineBattleScreen
+          roomCode={onlineReady?.roomCode}
+          player={onlineReady?.player}
+          initialRoomState={onlineReady?.initialRoomState}
+          onBack={startOnline}
+        />
+      );
+      break;
+    default:
+      screen = null;
+  }
+  return (
+    <div
+      className={`app-shell ${
+        phase === "BATTLE" || phase === "ONLINE_BATTLE"
+          ? "app-shell-battle"
+          : ""
+      }`}
+    >
+      {screen}
+    </div>
+  );
+}
+</file>
+
+<file path="battle-app/package.json">
+{
+  "name": "battle-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "server": "node server/index.js",
+    "export:pokemon": "node scripts/export-pokemon-master.mjs",
+    "generate:voices": "node scripts/generate-voices.mjs",
+    "mock:servers": "node e2e/mocks/startMocks.js",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui-host=0.0.0.0 --ui-port=8080",
+    "test:e2e:report": "playwright show-report --host 0.0.0.0 --port 9323",
+    "test:e2e:mock": "node e2e/verify-mock-e2e.mjs",
+    "test:e2e:cpu": "node e2e/test-online-cpu-battle.mjs",
+    "simulate": "node scripts/simulate-battles.mjs"
+  },
+  "dependencies": {
+    "@tabler/icons-react": "^3.55.0",
+    "better-sqlite3": "^13.2.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "onnxruntime-web": "^1.31.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@vitejs/plugin-react": "^6.3.0",
+    "playwright": "^1.65.2",
+    "vite": "^8.3.8"
+  }
+}
+</file>
+
+<file path="battle-app/src/components/battle/BattleConfirmBox.jsx">
+import TypeBadge from "../TypeBadge.jsx";
+import { useI18n } from "../../i18n/i18n.jsx";
+import { canUseGimmick } from "../../utils/battleLogic.js";
+export default function BattleConfirmBox({
+  pokemon,
+  onConfirm,
+  onSelectMove,
+  disabled,
+  remainingGimmickUses = 0,
+  selectedMoveKind = "normal",
+}) {
+  const { t } = useI18n();
+  const canGimmick = canUseGimmick(pokemon, remainingGimmickUses);
+  const moveName = pokemon.moveName || t("battle.defaultMove");
+  const isGimmickSelected = selectedMoveKind === "gimmick" && canGimmick;
+  return (
+    <div className="battle-confirm-box">
+      <div className="battle-confirm-main">
+        <div className="battle-confirm-attacker">
+          <span className="battle-confirm-name">{pokemon.name}</span>
+          <span className="battle-confirm-move">
+            {t("battle.confirmMove", { move: moveName })}
+          </span>
+          {isGimmickSelected ? (
+            <span className="battle-confirm-gimmick-chip">
+              {pokemon.gimmickType}
+            </span>
+          ) : (
+            <TypeBadge
+              type={pokemon.moveType || "ノーマル"}
+              showLabel={true}
+              size="sm"
+            />
+          )}
+          {pokemon.moveCategory ? (
+            <span className="battle-confirm-tag">
+              {t("battle.confirmCategory", { category: pokemon.moveCategory })}
+            </span>
+          ) : null}
+          {pokemon.movePower != null ? (
+            <span className="battle-confirm-tag">
+              {t("battle.confirmPower", { power: pokemon.movePower })}
+            </span>
+          ) : null}
+          <span className="battle-confirm-stat">
+            {t("battle.confirmAtk", { atk: pokemon.atk ?? 100 })}
+          </span>
+          <span className="battle-confirm-stat">
+            {t("battle.confirmSpd", { spd: pokemon.spd ?? 0 })}
+          </span>
+        </div>
+        <div className="battle-confirm-moves">
+          <button
+            type="button"
+            className={`battle-move-option ${
+              !isGimmickSelected ? "battle-move-option-selected" : ""
+            }`}
+            aria-pressed={!isGimmickSelected}
+            onClick={() => onSelectMove?.("normal")}
+            disabled={disabled}
+          >
+            <TypeBadge
+              type={pokemon.moveType || "ノーマル"}
+              showLabel={false}
+              size="sm"
+            />
+            <span className="battle-move-option-name">{moveName}</span>
+          </button>
+          {canGimmick && (
+            <button
+              type="button"
+              className={`battle-move-option ${
+                isGimmickSelected ? "battle-move-option-selected" : ""
+              }`}
+              aria-pressed={isGimmickSelected}
+              onClick={() => onSelectMove?.("gimmick")}
+              disabled={disabled}
+            >
+              <span className="battle-confirm-gimmick-chip">
+                {pokemon.gimmickType}
+              </span>
+              <span className="battle-move-option-name">{moveName}</span>
+            </button>
+          )}
+          {canGimmick && (
+            <span className="battle-gimmick-uses">
+              {t("battle.gimmickUsesLabel", { count: remainingGimmickUses })}
+            </span>
+          )}
+        </div>
+        <p className="battle-confirm-msg">
+          {t("battle.confirmMoveMsg", { name: pokemon.name, move: moveName })}
+        </p>
+      </div>
+      <button
+        type="button"
+        className="battle-confirm-ok"
+        data-sfx="confirm"
+        onClick={() => onConfirm(isGimmickSelected ? "gimmick" : "normal")}
+        disabled={disabled}
+      >
+        {t("battle.confirmOk")}
+      </button>
+    </div>
+  );
+}
+</file>
+
+<file path="battle-app/src/components/OnlineLobbyScreen.jsx">
+import { useCallback, useEffect, useRef, useState } from "react";
+import EntryScreen from "./EntryScreen.jsx";
+import { LEAD_COUNT } from "../data/pokemonMaster.js";
+import {
+  createRoom,
+  joinRoom,
+  fetchRoomState,
+  submitRoomTeam,
+} from "../utils/roomApi.js";
+import { useI18n } from "../i18n/i18n.jsx";
+import { speakKey, stopSpeaking } from "../utils/battleTts.js";
+import "./OnlineLobbyScreen.css";
+const POLL_INTERVAL_MS = 1000;
+export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
+  const { t } = useI18n();
+  const [roomCode, setRoomCode] = useState(null);
+  const [player, setPlayer] = useState(null);
+  const [roomState, setRoomState] = useState(null);
+  const [myTeam, setMyTeam] = useState(null);
+  const [showEntry, setShowEntry] = useState(false);
+  const [isWorking, setIsWorking] = useState(false);
+  const [error, setError] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  // CPUモード（1人テスト）：AIレベル（'random' | 'normal'）。デフォルトはランダム
+  const [aiLevel, setAiLevel] = useState("random");
+  const battleReadyRef = useRef(false);
+  const intervalRef = useRef(null);
+  const lastSpokenKeyRef = useRef("");
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+    };
+  }, []);
+  // フェーズ状態が変化した瞬間だけ 1 回読み上げ（1秒ポーリングの再描画を
+  // lastSpokenKeyRef のキー管理で抑制）
+  const isCpuModeEarly = roomState?.mode === "cpu";
+  const oppJoinedEarly =
+    player === "P1"
+      ? (roomState?.players?.P2?.joined ?? false)
+      : (roomState?.players?.P1?.joined ?? false);
+  useEffect(() => {
+    let key = "";
+    let voiceKey = "";
+    if (roomCode === null) {
+      key = "lobby:menu";
+      voiceKey = "lobby_menu";
+    } else if (!isCpuModeEarly && !oppJoinedEarly) {
+      key = "lobby:waiting-opp";
+      voiceKey = "lobby_waiting_opp";
+    } else if (myTeam !== null && roomState?.status !== "SELECT") {
+      key = "lobby:waiting-team";
+      voiceKey = "lobby_waiting_team";
+    }
+    if (key && key !== lastSpokenKeyRef.current) {
+      lastSpokenKeyRef.current = key;
+      speakKey(voiceKey);
+    }
+  }, [roomCode, myTeam, roomState, isCpuModeEarly, oppJoinedEarly]);
+  useEffect(() => {
+    if (!roomCode) return;
+    let cancelled = false;
+    const stop = () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+    };
+    const pollOnce = async () => {
+      try {
+        const state = await fetchRoomState(roomCode, player);
+        if (cancelled) return;
+        setRoomState(state);
+        if (state.status === "SELECT" && !battleReadyRef.current) {
+          battleReadyRef.current = true;
+          stop();
+          onBattleReady({ roomCode, player, initialRoomState: state });
+        }
+      } catch (err) {
+        if (cancelled) return;
+        stop();
+        setError(t("lobby.errDisconnected", { detail: err.message }));
+      }
+    };
+    pollOnce();
+    intervalRef.current = setInterval(pollOnce, POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, [roomCode, player, onBattleReady]);
+  const handleCreate = useCallback(async () => {
+    if (isWorking) return;
+    setIsWorking(true);
+    setError("");
+    try {
+      const result = await createRoom();
+      setRoomCode(result.roomCode);
+      setPlayer("P1");
+      setRoomState(result.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsWorking(false);
+    }
+  }, [isWorking]);
+  const handleJoin = useCallback(async () => {
+    if (isWorking) return;
+    const code = joinCode.trim();
+    if (!/^\d{4}$/.test(code)) {
+      setError(t("lobby.errInvalidCode"));
+      return;
+    }
+    setIsWorking(true);
+    setError("");
+    try {
+      const result = await joinRoom(code);
+      setRoomCode(result.roomCode);
+      setPlayer("P2");
+      setRoomState(result.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsWorking(false);
+    }
+  }, [isWorking, joinCode]);
+  const handleCreateCpu = useCallback(async () => {
+    if (isWorking) return;
+    setIsWorking(true);
+    setError("");
+    try {
+      const result = await createRoom({ mode: "cpu", aiLevel });
+      setRoomCode(result.roomCode);
+      setPlayer("P1");
+      setRoomState(result.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsWorking(false);
+    }
+  }, [isWorking, aiLevel]);
+  const handleSingleComplete = useCallback(
+    async (team) => {
+      setShowEntry(false);
+      setIsWorking(true);
+      try {
+        const result = await submitRoomTeam(roomCode, player, team);
+        const state = result?.state ?? result;
+        setMyTeam(team);
+        setRoomState(state);
+        if (state.status === "SELECT" && !battleReadyRef.current) {
+          battleReadyRef.current = true;
+          onBattleReady({ roomCode, player, initialRoomState: state });
+        }
+      } catch (err) {
+        setError(err.message);
+        setShowEntry(true);
+      } finally {
+        setIsWorking(false);
+      }
+    },
+    [roomCode, player, onBattleReady]
+  );
+  const handleCancelEntry = useCallback(() => {
+    setShowEntry(false);
+    setError("");
+  }, []);
+  if (roomCode !== null && showEntry) {
+    return (
+      <EntryScreen
+        singlePlayerLabel={player}
+        onSingleComplete={handleSingleComplete}
+        onCancel={handleCancelEntry}
+      />
+    );
+  }
+  if (roomCode === null) {
+    return (
+      <div className="window">
+        <div className="window-title">{t("lobby.title")}</div>
+        <p className="window-subtitle">
+          {t("lobby.subtitleLine1")}
+          <br />
+          {t("lobby.subtitleLine2")}
+        </p>
+        <div className="lobby-actions">
+          <button
+            className="btn btn-primary"
+            data-sfx="confirm"
+            onClick={handleCreate}
+            disabled={isWorking}
+          >
+            {t("lobby.createBtn")}
+          </button>
+        </div>
+        <div className="lobby-join">
+          <p className="lobby-join-label">{t("lobby.joinLabel")}</p>
+          <input
+            className="lobby-code-input"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={4}
+            value={joinCode}
+            onChange={(e) =>
+              setJoinCode(e.target.value.replace(/\D/g, "").slice(0, 4))
+            }
+            placeholder={t("lobby.codePlaceholder")}
+            aria-label={t("lobby.codeAria")}
+          />
+          <button
+            className="btn"
+            data-sfx="confirm"
+            onClick={handleJoin}
+            disabled={isWorking || joinCode.length !== 4}
+          >
+            {t("lobby.joinBtn")}
+          </button>
+        </div>
+        <div className="lobby-cpu">
+          <p className="lobby-cpu-label">{t("lobby.cpuLabel")}</p>
+          <div className="lobby-ai-toggle" role="radiogroup" aria-label={t("lobby.aiLevelAria")}>
+            <label>
+              <input
+                type="radio"
+                name="aiLevel"
+                value="random"
+                checked={aiLevel === "random"}
+                onChange={() => setAiLevel("random")}
+              />
+              {t("lobby.aiRandom")}
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="aiLevel"
+                value="normal"
+                checked={aiLevel === "normal"}
+                onChange={() => setAiLevel("normal")}
+              />
+              {t("lobby.aiNormal")}
+            </label>
+          </div>
+          <button
+            className="btn btn-primary"
+            data-sfx="confirm"
+            onClick={handleCreateCpu}
+            disabled={isWorking}
+          >
+            {t("lobby.cpuBtn")}
+          </button>
+        </div>
+        {error && <p className="lobby-error">{error}</p>}
+        <div className="lobby-actions">
+          <button
+            className="btn"
+            data-sfx="cancel"
+            onClick={() => {
+              onBack();
+            }}
+          >
+            {t("lobby.backTitleBtn")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  const isCpuMode = roomState?.mode === "cpu";
+  const aiLevelLabel =
+    roomState?.aiLevel === "normal"
+      ? t("lobby.aiLevelNormal")
+      : t("lobby.aiLevelRandom");
+  const oppKey = player === "P1" ? "P2" : "P1";
+  const opp = roomState?.players?.[oppKey] ?? null;
+  const oppJoined = opp ? opp.joined : false;
+  const readyLabel = (key) =>
+    roomState?.players?.[key]?.hasTeam
+      ? t("lobby.readyOk")
+      : t("lobby.readySelecting");
+  const waitMessage = isCpuMode ? (
+    t("lobby.waitCpu")
+  ) : player === "P1" && !oppJoined ? (
+    <>
+      {t("lobby.waitTellCodePrefix")}
+      <b>{roomCode}</b>
+      {t("lobby.waitTellCodeSuffix")}
+    </>
+  ) : (
+    t("lobby.waitOppTeam")
+  );
+  return (
+    <div className="window">
+      <div className="window-title">
+        {t("lobby.roomTitle", { player })}
+      </div>
+      <div className="lobby-info-bar">
+        <div className="lobby-info-row">
+          <span className="lobby-room-code">
+            {isCpuMode
+              ? t("lobby.roomCodeCpu", { code: roomCode })
+              : t("lobby.roomCodeNormal", { code: roomCode })}
+          </span>
+          <span className="lobby-badge">{t("lobby.meBadge", { player })}</span>
+        </div>
+        <div className="lobby-info-row">
+          <span>
+            {t("lobby.oppLabel")}
+            {isCpuMode
+              ? t("lobby.oppCpuReady", { level: aiLevelLabel })
+              : oppJoined
+                ? t("lobby.oppJoined")
+                : t("lobby.oppWaiting")}
+          </span>
+          <span>
+            <span className="lobby-ready">P1: {readyLabel("P1")}</span>{" "}
+            <span className="lobby-ready">P2: {readyLabel("P2")}</span>
+          </span>
+        </div>
+      </div>
+      {error && <p className="lobby-error">{error}</p>}
+      {myTeam === null && !error ? (
+        <>
+          <p className="lobby-note">
+            {t("lobby.noteRegisterFirst")}
+            <br />
+            {t("lobby.noteNoWait")}
+          </p>
+          <div className="lobby-actions">
+            <button
+              className="btn btn-primary"
+              data-sfx="confirm"
+              onClick={() => {
+                setShowEntry(true);
+              }}
+            >
+              {t("lobby.registerTeamBtn")}
+            </button>
+          </div>
+        </>
+      ) : (
+        myTeam !== null && (
+          <>
+            <div className="lobby-my-team">
+              <p className="lobby-my-team-title">
+                {t("lobby.myTeamTitle")}
+              </p>
+              {myTeam.map((p, i) => (
+                <div key={`${p.id ?? p.name}-${i}`} className="lobby-team-row">
+                  <span className="lobby-team-label">
+                    {i < LEAD_COUNT ? t("entry.slotLead") : t("entry.slotBench")}
+                  </span>
+                  {p.sprites?.front ? (
+                    <img
+                      className="pixel-img lobby-team-img"
+                      src={p.sprites.front}
+                      alt={p.name}
+                    />
+                  ) : null}
+                  <span>{p.name}</span>
+                </div>
+              ))}
+            </div>
+            <p className="lobby-wait-msg">{waitMessage}</p>
+          </>
+        )
+      )}
+      <div className="lobby-actions">
+        <button
+          className="btn"
+          data-sfx="cancel"
+          onClick={() => {
+            onBack();
+          }}
+        >
+          {t("lobby.backTitleBtn")}
+        </button>
+      </div>
+    </div>
+  );
+}
+</file>
+
 <file path="battle-app/src/i18n/locales/en.json">
 {
   "app": {
@@ -8423,869 +9715,33 @@ export default function AttackEffectOverlay({ animState }) {
 }
 </file>
 
-<file path="battle-app/src/index.css">
-:root {
-  --bg: #f8f8f8;
-  --ink: #181818;
-  --p1: #2860d8;
-  --p2: #d82828;
-}
-* {
-  box-sizing: border-box;
-}
-html,
-body,
-#root {
-  margin: 0;
-  padding: 0;
-}
-body {
-  background: var(--bg);
-  color: var(--ink);
-  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
-    "Yu Gothic", "Meiryo", "M PLUS 1", "Noto Sans CJK JP", "Noto Sans JP",
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-img {
-  image-rendering: pixelated;
-  image-rendering: -moz-crisp-edges;
-}
-.pixel-img {
-  image-rendering: pixelated;
-  image-rendering: -moz-crisp-edges;
-}
-.app-shell {
-  max-width: 820px;
-  margin: 0 auto;
-  padding: 12px;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.app-shell-battle {
-  padding: 0;
-  min-height: 100vh;
-  min-height: 100dvh;
-  height: 100vh;
-  height: 100dvh;
-  overflow: hidden;
-}
-.window {
-  background: #fff;
-  border: 4px solid var(--ink);
-  box-shadow: 6px 6px 0 rgba(24, 24, 24, 0.25);
-  padding: 16px;
-  width: 100%;
-}
-.window-title {
-  font-size: 16px;
-  font-weight: bold;
-  text-align: center;
-  border-bottom: 3px solid var(--ink);
-  padding-bottom: 8px;
-  margin-bottom: 12px;
-  letter-spacing: 1px;
-}
-.window-subtitle {
-  font-size: 11px;
-  text-align: center;
-  margin: 0 0 12px;
-}
-.btn {
-  background: #fff;
-  border: 3px solid var(--ink);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: bold;
-  padding: 10px 14px;
-  cursor: pointer;
-  box-shadow: 3px 3px 0 var(--ink);
-  color: var(--ink);
-  user-select: none;
-}
-.btn:active:not(:disabled) {
-  transform: translate(3px, 3px);
-  box-shadow: 0 0 0 var(--ink);
-}
-.btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-  box-shadow: none;
-}
-.btn-primary {
-  background: var(--ink);
-  color: #fff;
-}
-.slot-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.slot {
-  background: #fff;
-  border: 3px dashed var(--ink);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  min-height: 100px;
-  font-family: inherit;
-  color: var(--ink);
-  cursor: default;
-}
-.slot-filled {
-  border-style: solid;
-  cursor: pointer;
-}
-.slot-filled:active {
-  transform: translate(1px, 1px);
-}
-.slot-label {
-  font-size: 10px;
-  font-weight: bold;
-  background: var(--ink);
-  color: #fff;
-  padding: 1px 6px;
-}
-.slot-img {
-  width: 56px;
-  height: 56px;
-}
-.slot-name {
-  font-size: 11px;
-  font-weight: bold;
-  line-height: 1.2;
-}
-.slot-placeholder {
-  font-size: 14px;
-  color: #999;
-  margin-top: auto;
-}
-.pokemon-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  margin-bottom: 12px;
-}
-@media (min-width: 600px) {
-  .pokemon-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .slot {
-    min-height: 132px;
-  }
-  .slot-img {
-    width: 72px;
-    height: 72px;
-  }
-}
-.pokemon-card {
-  background: #fff;
-  border: 3px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  font-family: inherit;
-  color: var(--ink);
-  cursor: pointer;
-}
-.pokemon-card:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 0 0 0 var(--ink);
-}
-.pokemon-card:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-.pokemon-img {
-  width: 48px;
-  height: 48px;
-}
-.pokemon-name {
-  font-size: 11px;
-  font-weight: bold;
-}
-.pokemon-meta {
-  font-size: 10px;
-}
-.speed-arrows {
-  color: var(--ink);
-}
-.entry-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.lang-switch {
-  display: flex;
-  justify-content: center;
-  margin-top: 8px;
-}
-.lang-switch-btn {
-  font-size: 11px;
-  padding: 4px 10px;
-}
-.app-credit {
-  font-size: 10px;
-  text-align: center;
-  color: var(--ink);
-  opacity: 0.6;
-  margin: 8px 0 0;
-}
-.scan-bar {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 12px;
-}
-.btn-scan {
-  background: #ffd93b;
-}
-.entry-notice {
-  font-size: 12px;
-  font-weight: bold;
-  text-align: center;
-  color: var(--ink);
-  background: #ffe9a3;
-  border: 2px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
-  padding: 4px 8px;
-  margin: 0 0 12px;
-}
-.handover-message {
-  font-size: 20px;
-  font-weight: bold;
-  text-align: center;
-  margin: 0;
-  padding: 24px 0;
-}
-</file>
-
-<file path="battle-app/package.json">
-{
-  "name": "battle-app",
-  "private": true,
-  "version": "0.1.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "server": "node server/index.js",
-    "export:pokemon": "node scripts/export-pokemon-master.mjs",
-    "generate:voices": "node scripts/generate-voices.mjs",
-    "mock:servers": "node e2e/mocks/startMocks.js",
-    "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui-host=0.0.0.0 --ui-port=8080",
-    "test:e2e:report": "playwright show-report --host 0.0.0.0 --port 9323",
-    "test:e2e:mock": "node e2e/verify-mock-e2e.mjs",
-    "test:e2e:cpu": "node e2e/test-online-cpu-battle.mjs"
-  },
-  "dependencies": {
-    "@tabler/icons-react": "^3.55.0",
-    "better-sqlite3": "^13.2.0",
-    "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "multer": "^2.5.0",
-    "onnxruntime-web": "^1.31.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
-  },
-  "devDependencies": {
-    "@playwright/test": "1.65.2",
-    "@vitejs/plugin-react": "^6.3.0",
-    "playwright": "^1.65.2",
-    "vite": "^8.3.8"
-  }
-}
-</file>
-
-<file path="battle-app/src/components/OnlineLobbyScreen.jsx">
-import { useCallback, useEffect, useRef, useState } from "react";
-import EntryScreen from "./EntryScreen.jsx";
-import { LEAD_COUNT } from "../data/pokemonMaster.js";
-import {
-  createRoom,
-  joinRoom,
-  fetchRoomState,
-  submitRoomTeam,
-} from "../utils/roomApi.js";
-import { useI18n } from "../i18n/i18n.jsx";
-import { speakKey, stopSpeaking } from "../utils/battleTts.js";
-import "./OnlineLobbyScreen.css";
-const POLL_INTERVAL_MS = 1000;
-export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
-  const { t } = useI18n();
-  const [roomCode, setRoomCode] = useState(null);
-  const [player, setPlayer] = useState(null);
-  const [roomState, setRoomState] = useState(null);
-  const [myTeam, setMyTeam] = useState(null);
-  const [showEntry, setShowEntry] = useState(false);
-  const [isWorking, setIsWorking] = useState(false);
-  const [error, setError] = useState("");
-  const [joinCode, setJoinCode] = useState("");
-  // CPUモード（1人テスト）：AIレベル（'random' | 'normal'）。デフォルトはランダム
-  const [aiLevel, setAiLevel] = useState("random");
-  const battleReadyRef = useRef(false);
-  const intervalRef = useRef(null);
-  const lastSpokenKeyRef = useRef("");
-  useEffect(() => {
-    return () => {
-      stopSpeaking();
-    };
-  }, []);
-  // フェーズ状態が変化した瞬間だけ 1 回読み上げ（1秒ポーリングの再描画を
-  // lastSpokenKeyRef のキー管理で抑制）
-  const isCpuModeEarly = roomState?.mode === "cpu";
-  const oppJoinedEarly =
-    player === "P1"
-      ? (roomState?.players?.P2?.joined ?? false)
-      : (roomState?.players?.P1?.joined ?? false);
-  useEffect(() => {
-    let key = "";
-    let voiceKey = "";
-    if (roomCode === null) {
-      key = "lobby:menu";
-      voiceKey = "lobby_menu";
-    } else if (!isCpuModeEarly && !oppJoinedEarly) {
-      key = "lobby:waiting-opp";
-      voiceKey = "lobby_waiting_opp";
-    } else if (myTeam !== null && roomState?.status !== "SELECT") {
-      key = "lobby:waiting-team";
-      voiceKey = "lobby_waiting_team";
-    }
-    if (key && key !== lastSpokenKeyRef.current) {
-      lastSpokenKeyRef.current = key;
-      speakKey(voiceKey);
-    }
-  }, [roomCode, myTeam, roomState, isCpuModeEarly, oppJoinedEarly]);
-  useEffect(() => {
-    if (!roomCode) return;
-    let cancelled = false;
-    const stop = () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    };
-    const pollOnce = async () => {
-      try {
-        const state = await fetchRoomState(roomCode, player);
-        if (cancelled) return;
-        setRoomState(state);
-        if (state.status === "SELECT" && !battleReadyRef.current) {
-          battleReadyRef.current = true;
-          stop();
-          onBattleReady({ roomCode, player, initialRoomState: state });
-        }
-      } catch (err) {
-        if (cancelled) return;
-        stop();
-        setError(t("lobby.errDisconnected", { detail: err.message }));
-      }
-    };
-    pollOnce();
-    intervalRef.current = setInterval(pollOnce, POLL_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      stop();
-    };
-  }, [roomCode, player, onBattleReady]);
-  const handleCreate = useCallback(async () => {
-    if (isWorking) return;
-    setIsWorking(true);
-    setError("");
-    try {
-      const result = await createRoom();
-      setRoomCode(result.roomCode);
-      setPlayer("P1");
-      setRoomState(result.state);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsWorking(false);
-    }
-  }, [isWorking]);
-  const handleJoin = useCallback(async () => {
-    if (isWorking) return;
-    const code = joinCode.trim();
-    if (!/^\d{4}$/.test(code)) {
-      setError(t("lobby.errInvalidCode"));
-      return;
-    }
-    setIsWorking(true);
-    setError("");
-    try {
-      const result = await joinRoom(code);
-      setRoomCode(result.roomCode);
-      setPlayer("P2");
-      setRoomState(result.state);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsWorking(false);
-    }
-  }, [isWorking, joinCode]);
-  const handleCreateCpu = useCallback(async () => {
-    if (isWorking) return;
-    setIsWorking(true);
-    setError("");
-    try {
-      const result = await createRoom({ mode: "cpu", aiLevel });
-      setRoomCode(result.roomCode);
-      setPlayer("P1");
-      setRoomState(result.state);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsWorking(false);
-    }
-  }, [isWorking, aiLevel]);
-  const handleSingleComplete = useCallback(
-    async (team) => {
-      setShowEntry(false);
-      setIsWorking(true);
-      try {
-        const result = await submitRoomTeam(roomCode, player, team);
-        const state = result?.state ?? result;
-        setMyTeam(team);
-        setRoomState(state);
-        if (state.status === "SELECT" && !battleReadyRef.current) {
-          battleReadyRef.current = true;
-          onBattleReady({ roomCode, player, initialRoomState: state });
-        }
-      } catch (err) {
-        setError(err.message);
-        setShowEntry(true);
-      } finally {
-        setIsWorking(false);
-      }
-    },
-    [roomCode, player, onBattleReady]
-  );
-  const handleCancelEntry = useCallback(() => {
-    setShowEntry(false);
-    setError("");
-  }, []);
-  if (roomCode !== null && showEntry) {
-    return (
-      <EntryScreen
-        singlePlayerLabel={player}
-        onSingleComplete={handleSingleComplete}
-        onCancel={handleCancelEntry}
-      />
-    );
-  }
-  if (roomCode === null) {
-    return (
-      <div className="window">
-        <div className="window-title">{t("lobby.title")}</div>
-        <p className="window-subtitle">
-          {t("lobby.subtitleLine1")}
-          <br />
-          {t("lobby.subtitleLine2")}
-        </p>
-        <div className="lobby-actions">
-          <button
-            className="btn btn-primary"
-            data-sfx="confirm"
-            onClick={handleCreate}
-            disabled={isWorking}
-          >
-            {t("lobby.createBtn")}
-          </button>
-        </div>
-        <div className="lobby-join">
-          <p className="lobby-join-label">{t("lobby.joinLabel")}</p>
-          <input
-            className="lobby-code-input"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            maxLength={4}
-            value={joinCode}
-            onChange={(e) =>
-              setJoinCode(e.target.value.replace(/\D/g, "").slice(0, 4))
-            }
-            placeholder={t("lobby.codePlaceholder")}
-            aria-label={t("lobby.codeAria")}
-          />
-          <button
-            className="btn"
-            data-sfx="confirm"
-            onClick={handleJoin}
-            disabled={isWorking || joinCode.length !== 4}
-          >
-            {t("lobby.joinBtn")}
-          </button>
-        </div>
-        <div className="lobby-cpu">
-          <p className="lobby-cpu-label">{t("lobby.cpuLabel")}</p>
-          <div className="lobby-ai-toggle" role="radiogroup" aria-label={t("lobby.aiLevelAria")}>
-            <label>
-              <input
-                type="radio"
-                name="aiLevel"
-                value="random"
-                checked={aiLevel === "random"}
-                onChange={() => setAiLevel("random")}
-              />
-              {t("lobby.aiRandom")}
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="aiLevel"
-                value="normal"
-                checked={aiLevel === "normal"}
-                onChange={() => setAiLevel("normal")}
-              />
-              {t("lobby.aiNormal")}
-            </label>
-          </div>
-          <button
-            className="btn btn-primary"
-            data-sfx="confirm"
-            onClick={handleCreateCpu}
-            disabled={isWorking}
-          >
-            {t("lobby.cpuBtn")}
-          </button>
-        </div>
-        {error && <p className="lobby-error">{error}</p>}
-        <div className="lobby-actions">
-          <button
-            className="btn"
-            data-sfx="cancel"
-            onClick={() => {
-              onBack();
-            }}
-          >
-            {t("lobby.backTitleBtn")}
-          </button>
-        </div>
-      </div>
-    );
-  }
-  const isCpuMode = roomState?.mode === "cpu";
-  const aiLevelLabel =
-    roomState?.aiLevel === "normal"
-      ? t("lobby.aiLevelNormal")
-      : t("lobby.aiLevelRandom");
-  const oppKey = player === "P1" ? "P2" : "P1";
-  const opp = roomState?.players?.[oppKey] ?? null;
-  const oppJoined = opp ? opp.joined : false;
-  const readyLabel = (key) =>
-    roomState?.players?.[key]?.hasTeam
-      ? t("lobby.readyOk")
-      : t("lobby.readySelecting");
-  const waitMessage = isCpuMode ? (
-    t("lobby.waitCpu")
-  ) : player === "P1" && !oppJoined ? (
-    <>
-      {t("lobby.waitTellCodePrefix")}
-      <b>{roomCode}</b>
-      {t("lobby.waitTellCodeSuffix")}
-    </>
-  ) : (
-    t("lobby.waitOppTeam")
-  );
-  return (
-    <div className="window">
-      <div className="window-title">
-        {t("lobby.roomTitle", { player })}
-      </div>
-      <div className="lobby-info-bar">
-        <div className="lobby-info-row">
-          <span className="lobby-room-code">
-            {isCpuMode
-              ? t("lobby.roomCodeCpu", { code: roomCode })
-              : t("lobby.roomCodeNormal", { code: roomCode })}
-          </span>
-          <span className="lobby-badge">{t("lobby.meBadge", { player })}</span>
-        </div>
-        <div className="lobby-info-row">
-          <span>
-            {t("lobby.oppLabel")}
-            {isCpuMode
-              ? t("lobby.oppCpuReady", { level: aiLevelLabel })
-              : oppJoined
-                ? t("lobby.oppJoined")
-                : t("lobby.oppWaiting")}
-          </span>
-          <span>
-            <span className="lobby-ready">P1: {readyLabel("P1")}</span>{" "}
-            <span className="lobby-ready">P2: {readyLabel("P2")}</span>
-          </span>
-        </div>
-      </div>
-      {error && <p className="lobby-error">{error}</p>}
-      {myTeam === null && !error ? (
-        <>
-          <p className="lobby-note">
-            {t("lobby.noteRegisterFirst")}
-            <br />
-            {t("lobby.noteNoWait")}
-          </p>
-          <div className="lobby-actions">
-            <button
-              className="btn btn-primary"
-              data-sfx="confirm"
-              onClick={() => {
-                setShowEntry(true);
-              }}
-            >
-              {t("lobby.registerTeamBtn")}
-            </button>
-          </div>
-        </>
-      ) : (
-        myTeam !== null && (
-          <>
-            <div className="lobby-my-team">
-              <p className="lobby-my-team-title">
-                {t("lobby.myTeamTitle")}
-              </p>
-              {myTeam.map((p, i) => (
-                <div key={`${p.id ?? p.name}-${i}`} className="lobby-team-row">
-                  <span className="lobby-team-label">
-                    {i < LEAD_COUNT ? t("entry.slotLead") : t("entry.slotBench")}
-                  </span>
-                  {p.sprites?.front ? (
-                    <img
-                      className="pixel-img lobby-team-img"
-                      src={p.sprites.front}
-                      alt={p.name}
-                    />
-                  ) : null}
-                  <span>{p.name}</span>
-                </div>
-              ))}
-            </div>
-            <p className="lobby-wait-msg">{waitMessage}</p>
-          </>
-        )
-      )}
-      <div className="lobby-actions">
-        <button
-          className="btn"
-          data-sfx="cancel"
-          onClick={() => {
-            onBack();
-          }}
-        >
-          {t("lobby.backTitleBtn")}
-        </button>
-      </div>
-    </div>
-  );
-}
-</file>
-
-<file path="battle-app/src/App.jsx">
-import { useState, useCallback, useEffect } from "react";
-import EntryScreen from "./components/EntryScreen.jsx";
-import HandoverScreen from "./components/HandoverScreen.jsx";
-import BattleScreen from "./components/BattleScreen.jsx";
-import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
-import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
-import { useI18n } from "./i18n/i18n.jsx";
-import { playBgm, stopBgm } from "./utils/battleBgm.js";
-import { playUiSfx } from "./utils/battleSfx.js";
-import { preloadVoiceManifest } from "./utils/battleTts.js";
-function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
-  const { lang, setLang, t } = useI18n();
-  return (
-    <div className="window">
-      <div className="window-title">{t("app.title")}</div>
-      <p className="window-subtitle">
-        {t("app.subtitleLine1")}
-        <br />
-        {t("app.subtitleLine2")}
-      </p>
-      <div className="entry-footer">
-        <button
-          className="btn btn-primary"
-          data-sfx="confirm"
-          onClick={onSelectOffline}
-        >
-          {t("app.modeOffline")}
-        </button>
-        <button
-          className="btn btn-primary"
-          data-sfx="confirm"
-          onClick={onSelectOnline}
-        >
-          {t("app.modeOnline")}
-        </button>
-      </div>
-      <div className="lang-switch">
-        <button
-          className="btn lang-switch-btn"
-          data-sfx="click"
-          onClick={() => setLang(lang === "ja" ? "en" : "ja")}
-          aria-pressed={lang === "en"}
-        >
-          日本語 / English
-        </button>
-      </div>
-      <p className="app-credit">{t("app.credit")}</p>
-    </div>
-  );
-}
-export default function App() {
-  const [phase, setPhase] = useState("MODE");
-  const [p1Team, setP1Team] = useState([]);
-  const [p2Team, setP2Team] = useState([]);
-  const [onlineReady, setOnlineReady] = useState(null);
-  const startOffline = useCallback(() => {
-    setP1Team([]);
-    setP2Team([]);
-    setPhase("ENTRY_P1");
-  }, []);
-  useEffect(() => {
-    if (phase === "BATTLE" || phase === "ONLINE_BATTLE") {
-      stopBgm();
-      return;
-    }
-    playBgm("title", { loop: true });
-  }, [phase]);
-  const startOnline = useCallback(() => {
-    setOnlineReady(null);
-    setPhase("ONLINE_LOBBY");
-  }, []);
-  useEffect(() => {
-    preloadVoiceManifest();
-  }, []);
-  const confirmP1 = useCallback((team) => {
-    setP1Team(team);
-    setPhase("HANDOVER_TO_P2");
-  }, []);
-  const handleHandover = useCallback(() => {
-    setPhase("ENTRY_P2");
-  }, []);
-  const confirmP2 = useCallback((team) => {
-    setP2Team(team);
-    setPhase("BATTLE");
-  }, []);
-  const backToTitle = useCallback(() => {
-    setPhase("MODE");
-  }, []);
-  useEffect(() => {
-    const UI_SFX_TYPES = new Set(["confirm", "cancel", "select", "click"]);
-    const handleGlobalClick = (event) => {
-      if (!(event.target instanceof Element)) return;
-      const el = event.target.closest(
-        'button, [role="button"], .battle-card-selectable, .slot-filled, ' +
-          'input[type="radio"], input[type="checkbox"], label'
-      );
-      if (!el) return;
-      if (el.disabled === true) return;
-      if (el.getAttribute("aria-disabled") === "true") return;
-      if (el.dataset.sfx === "none") return;
-      const sfxType =
-        UI_SFX_TYPES.has(el.dataset.sfx)
-          ? el.dataset.sfx
-          : el.classList.contains("battle-card-selectable") ||
-            el.classList.contains("pokemon-card") ||
-            el.classList.contains("slot-filled")
-            ? "select"
-            : "click";
-      playUiSfx(sfxType);
-    };
-    document.addEventListener("click", handleGlobalClick, { capture: true });
-    return () =>
-      document.removeEventListener("click", handleGlobalClick, { capture: true });
-  }, []);
-  const handleBattleReady = useCallback((payload) => {
-    setOnlineReady(payload);
-    setPhase("ONLINE_BATTLE");
-  }, []);
-  let screen;
-  switch (phase) {
-    case "MODE":
-      screen = (
-        <ModeSelectScreen
-          onSelectOffline={startOffline}
-          onSelectOnline={startOnline}
-        />
-      );
-      break;
-    case "ENTRY_P1":
-      screen = (
-        <EntryScreen
-          player={1}
-          playerColor="#2860d8"
-          selected={p1Team}
-          onConfirm={confirmP1}
-        />
-      );
-      break;
-    case "HANDOVER_TO_P2":
-      screen = <HandoverScreen onContinue={handleHandover} />;
-      break;
-    case "ENTRY_P2":
-      screen = (
-        <EntryScreen
-          player={2}
-          playerColor="#d82828"
-          selected={p2Team}
-          onConfirm={confirmP2}
-        />
-      );
-      break;
-    case "BATTLE":
-      screen = (
-        <BattleScreen p1Team={p1Team} p2Team={p2Team} onBack={backToTitle} />
-      );
-      break;
-    case "ONLINE_LOBBY":
-      screen = (
-        <OnlineLobbyScreen
-          onBack={backToTitle}
-          onBattleReady={handleBattleReady}
-        />
-      );
-      break;
-    case "ONLINE_BATTLE":
-      screen = (
-        <OnlineBattleScreen
-          roomCode={onlineReady?.roomCode}
-          player={onlineReady?.player}
-          initialRoomState={onlineReady?.initialRoomState}
-          onBack={startOnline}
-        />
-      );
-      break;
-    default:
-      screen = null;
-  }
-  return (
-    <div
-      className={`app-shell ${
-        phase === "BATTLE" || phase === "ONLINE_BATTLE"
-          ? "app-shell-battle"
-          : ""
-      }`}
-    >
-      {screen}
-    </div>
-  );
-}
-</file>
-
 <file path="battle-app/src/utils/battleLogic.js">
 import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
-export const MAX_TURNS = 6;
+export const BALANCE_CONFIG = {
+  maxTurns: 6,
+  maxGimmickUses: 2,
+  gimmickAtkBonus: 20,
+  atkMultiplier: 0.55,
+  defMultiplier: 0.25,
+  minDamage: 10,
+  criticalRate: 0.1,
+  criticalMultiplier: 1.5,
+  spreadMultipliers: {
+    1: 1.0,
+    2: 0.85,
+    3: 0.7,
+  },
+  switchInGuardMultiplier: 0.75,
+  timingMultipliers: {
+    PERFECT: 1.25,
+    GOOD: 1.1,
+    MISS: 1.0,
+  },
+};
+export const MAX_TURNS = BALANCE_CONFIG.maxTurns;
 export const FALLBACK_TEAM = POKEMON_MASTER.slice(0, LEAD_COUNT);
-export const MAX_GIMMICK_USES = 2;
-export const GIMMICK_ATK_BONUS = 20;
+export const MAX_GIMMICK_USES = BALANCE_CONFIG.maxGimmickUses;
+export const GIMMICK_ATK_BONUS = BALANCE_CONFIG.gimmickAtkBonus;
 export const INITIAL_ANIM_STATE = {
   phase: "idle",
   attackerSide: null,
@@ -9315,9 +9771,21 @@ export const INITIAL_ANIM_STATE = {
 // MISS・時間切れでも 1.0 倍で保証し、入力が苦手でも通常ギミック発動と
 // 同じダメージを保つバランスにする。
 export const GIMMICK_TIMING_RESULTS = {
-  PERFECT: { rank: "PERFECT", label: "パーフェクト！", multiplier: 1.25 },
-  GOOD: { rank: "GOOD", label: "グッド！", multiplier: 1.1 },
-  MISS: { rank: "MISS", label: "ミス…", multiplier: 1.0 },
+  PERFECT: {
+    rank: "PERFECT",
+    label: "パーフェクト！",
+    multiplier: BALANCE_CONFIG.timingMultipliers.PERFECT,
+  },
+  GOOD: {
+    rank: "GOOD",
+    label: "グッド！",
+    multiplier: BALANCE_CONFIG.timingMultipliers.GOOD,
+  },
+  MISS: {
+    rank: "MISS",
+    label: "ミス…",
+    multiplier: BALANCE_CONFIG.timingMultipliers.MISS,
+  },
 };
 export function evaluateGimmickTiming(progress) {
   const p = typeof progress === "number" ? progress : 0;
@@ -9340,31 +9808,44 @@ export function makeField(team) {
     hasUsedGimmick: false,
   }));
 }
-export const CRITICAL_RATE = 0.1;
-export const CRITICAL_MULTIPLIER = 1.5;
-export const MIN_DAMAGE = 10;
-export const SPREAD_MULTIPLIERS = {
-  1: 1.0,
-  2: 0.85,
-  3: 0.7,
-};
-export const SWITCH_IN_GUARD_MULTIPLIER = 0.75;
+export const CRITICAL_RATE = BALANCE_CONFIG.criticalRate;
+export const CRITICAL_MULTIPLIER = BALANCE_CONFIG.criticalMultiplier;
+export const MIN_DAMAGE = BALANCE_CONFIG.minDamage;
+export const SPREAD_MULTIPLIERS = BALANCE_CONFIG.spreadMultipliers;
+export const SWITCH_IN_GUARD_MULTIPLIER = BALANCE_CONFIG.switchInGuardMultiplier;
+export function hasValidGimmick(pokemon) {
+  const g =
+    typeof pokemon?.gimmickType === "string"
+      ? pokemon.gimmickType.trim()
+      : "";
+  return g !== "" && g !== "なし";
+}
 export function canUseGimmick(pokemon, remainingUses) {
   return (
     Number(remainingUses) > 0 &&
-    Boolean(pokemon?.gimmickType) &&
+    hasValidGimmick(pokemon) &&
     !pokemon?.hasUsedGimmick
   );
 }
+// 乱数・急所・相性倍率を掛ける前の基礎値。
+// 防御が攻撃を上回る弱攻撃でも 1 以上を確保し、後段の最低保証（MIN_DAMAGE）と急所倍率の
+// 掛け算を壊さない。
 export function calculateBaseDamage(attacker, defender, options = {}) {
   const atkStat = Number(attacker?.atk) || 100;
   const defStat = Number(defender?.def) || 80;
   const movePower = Number(attacker?.movePower) || 100;
   const gimmickBonus =
-    options.useGimmick && attacker?.gimmickType ? GIMMICK_ATK_BONUS : 0;
-  const statDiff = (atkStat + gimmickBonus) * 0.55 - defStat * 0.25;
+    options.useGimmick && hasValidGimmick(attacker)
+      ? BALANCE_CONFIG.gimmickAtkBonus
+      : 0;
+  const statDiff =
+    (atkStat + gimmickBonus) * BALANCE_CONFIG.atkMultiplier -
+    defStat * BALANCE_CONFIG.defMultiplier;
   return Math.max(1, statDiff * (movePower / 100));
 }
+// 攻撃側1体 → 防御側1体のダメージ計算。
+// 相性が 0（こうかなし）のときは最低保証を適用せず 0 ダメージで即時返す
+// （交代保護 hasSwitchInGuard も消費しない）。
 export function calculateDamage(attacker, defender, options = {}) {
   const moveType = attacker?.moveType || DEFAULT_TYPE;
   const targetType1 = defender?.type1 || defender?.type || DEFAULT_TYPE;
@@ -9376,7 +9857,7 @@ export function calculateDamage(attacker, defender, options = {}) {
   const isCritical =
     typeof options.isCritical === "boolean"
       ? options.isCritical
-      : Math.random() < CRITICAL_RATE;
+      : Math.random() < BALANCE_CONFIG.criticalRate;
   const variance =
     typeof options.variance === "number"
       ? options.variance
@@ -9384,17 +9865,17 @@ export function calculateDamage(attacker, defender, options = {}) {
   const base = calculateBaseDamage(attacker, defender, {
     useGimmick: options.useGimmick,
   });
-  const spreadMult = SPREAD_MULTIPLIERS[options.spreadCount] ?? 1.0;
+  const spreadMult = BALANCE_CONFIG.spreadMultipliers[options.spreadCount] ?? 1.0;
   const guardBroken = Boolean(defender?.hasSwitchInGuard);
-  const guardMult = guardBroken ? SWITCH_IN_GUARD_MULTIPLIER : 1.0;
-  const critMult = isCritical ? CRITICAL_MULTIPLIER : 1.0;
+  const guardMult = guardBroken ? BALANCE_CONFIG.switchInGuardMultiplier : 1.0;
+  const critMult = isCritical ? BALANCE_CONFIG.criticalMultiplier : 1.0;
   const chargeMult =
     options.useGimmick === true
       ? Number(options.gimmickChargeMult) || 1.0
       : 1.0;
   const rawDamage = Math.floor(base * effectiveness * spreadMult * guardMult * critMult * chargeMult * variance);
   return {
-    damage: Math.max(MIN_DAMAGE, rawDamage),
+    damage: Math.max(BALANCE_CONFIG.minDamage, rawDamage),
     effectiveness,
     isCritical,
     guardBroken,
@@ -9591,12 +10072,17 @@ export function evaluateAttackTarget(attacker, defender, options = {}) {
   const base = calculateBaseDamage(atk, def, {
     useGimmick: options.useGimmick,
   });
-  const spreadMult = SPREAD_MULTIPLIERS[options.spreadCount] ?? 1.0;
-  const guardMult = def?.hasSwitchInGuard ? SWITCH_IN_GUARD_MULTIPLIER : 1.0;
+  const spreadMult = BALANCE_CONFIG.spreadMultipliers[options.spreadCount] ?? 1.0;
+  const guardMult = def?.hasSwitchInGuard
+    ? BALANCE_CONFIG.switchInGuardMultiplier
+    : 1.0;
   const estDamage =
     effectiveness === 0
       ? 0
-      : Math.max(MIN_DAMAGE, Math.floor(base * effectiveness * spreadMult * guardMult));
+      : Math.max(
+          BALANCE_CONFIG.minDamage,
+          Math.floor(base * effectiveness * spreadMult * guardMult),
+        );
   const maxHp = Number(def.maxHp) || 100;
   const ratio = maxHp > 0 ? estDamage / maxHp : 0;
   const damageHint =
@@ -11846,6 +12332,7 @@ import {
   countAlive,
   determineTurnOrder,
   evaluateGimmickTiming,
+  hasValidGimmick,
   judgeBattleResult,
   makeField,
   normalizeTeam,
@@ -12002,7 +12489,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   }) => {
     const didUseGimmick =
       atkUseGimmick &&
-      Boolean(attacker?.gimmickType) &&
+      hasValidGimmick(attacker) &&
       !attacker?.hasUsedGimmick;
     const { nextField, totalDamage, effectiveness } = computeDamageResult(
       attacker,
