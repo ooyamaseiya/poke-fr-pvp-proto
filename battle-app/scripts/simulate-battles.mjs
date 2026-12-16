@@ -21,8 +21,8 @@ const TIMING_MULT = { PERFECT: 1.25, GOOD: 1.1, MISS: 1.0 };
 
 // 先攻勝率・ポケモン勝率・戦術勝率の KPI 閾値（超過で [WARN]）
 const FIRST_ATTACK_WARN_THRESHOLD = 62;
-const POKEMON_WIN_WARN_HIGH = 60;
-const POKEMON_WIN_WARN_LOW = 40;
+const POKEMON_WIN_WARN_HIGH = 58;
+const POKEMON_WIN_WARN_LOW = 38;
 const TACTIC_WIN_WARN_THRESHOLD = 58;
 
 const TACTIC_NAMES = ["random", "type-speed", "gimmick-rush", "gimmick-finisher"];
@@ -345,7 +345,24 @@ function parseCli() {
       console.error(`有効なキー: ${Object.keys(BALANCE_CONFIG).join(", ")}`);
       process.exit(1);
     }
-    Object.assign(BALANCE_CONFIG, parsed);
+    // ネストしたオブジェクト（spreadMultipliers 等）はキー単位でマージして
+    // 未指定キーを消さない。SPREAD_MULTIPLIERS 等の参照を無効化しないよう
+    // 同一オブジェクトを in-place 更新する
+    for (const [k, v] of Object.entries(parsed)) {
+      const cur = BALANCE_CONFIG[k];
+      if (
+        v !== null &&
+        typeof v === "object" &&
+        !Array.isArray(v) &&
+        cur !== null &&
+        typeof cur === "object" &&
+        !Array.isArray(cur)
+      ) {
+        Object.assign(cur, v);
+      } else {
+        BALANCE_CONFIG[k] = v;
+      }
+    }
     overrideApplied = parsed;
   }
 
@@ -396,14 +413,25 @@ function run() {
     if (winner === firstPlayerTurn1) firstAttackWins++;
     if (winner === "DRAW") draws++;
 
+    const p1Ids = new Set(p1Team.map((p) => p.id));
+    const p2Ids = new Set(p2Team.map((p) => p.id));
     const appearedIds = new Set([...p1Team, ...p2Team].map((p) => p.id));
-    for (const id of appearedIds) stats[id].appearances++;
+    // ミラーマッチ（双方チームに同一ポケモン）ではそのポケモンを
+    // 「採用側 vs 未採用側」の比較から外して勝率を正しく保つ
+    const mirrorIds = new Set([...p1Ids].filter((id) => p2Ids.has(id)));
+    for (const id of appearedIds) {
+      if (!mirrorIds.has(id)) stats[id].appearances++;
+    }
 
     if (winner === "P1") {
-      for (const p of p1Team) stats[p.id].wins++;
+      for (const p of p1Team) {
+        if (!mirrorIds.has(p.id)) stats[p.id].wins++;
+      }
       tacticStats[tacticP1].wins++;
     } else if (winner === "P2") {
-      for (const p of p2Team) stats[p.id].wins++;
+      for (const p of p2Team) {
+        if (!mirrorIds.has(p.id)) stats[p.id].wins++;
+      }
       tacticStats[tacticP2].wins++;
     }
 
