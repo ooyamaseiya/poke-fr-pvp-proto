@@ -101,15 +101,21 @@ function loadAndPlay(trackName, ext, { loop, volume, gen }) {
     const onCanPlay = () => {
       cleanup();
       settle(() => {
-        el.play().catch((err) => {
-          if (err && err.name === "NotAllowedError") {
-            pendingPlay = true;
-            registerOneShotUnlock();
+        el.play()
+          .then(() => {
+            // 成功時も resolve しないと同 <audio> が未追跡（audioEl null）のまま
+            // stopBgm() の到達範囲外となり、BGM が永久再生される
             resolve(el);
-            return;
-          }
-          reject(err);
-        });
+          })
+          .catch((err) => {
+            if (err && err.name === "NotAllowedError") {
+              pendingPlay = true;
+              registerOneShotUnlock();
+              resolve(el);
+              return;
+            }
+            reject(err);
+          });
       });
     };
     const cleanup = () => {
