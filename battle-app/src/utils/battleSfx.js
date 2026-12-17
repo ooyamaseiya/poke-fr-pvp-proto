@@ -295,7 +295,7 @@ export function playFaintSfx() {
 }
 
 // UI 操作SE（ボタンタップ等のフィードバック用）：
-// 音量は絶対値 0.08〜0.12 程度（MASTER_GAIN 乗算は使わず、BGM・バトルSEに邪魔にならない）
+// 音量は絶対値 0.3〜0.4 程度（MASTER_GAIN 乗算は使わず、BGM より明瞭に届く）
 // クリックノイズ（プチッ）防止：開始は gain.setValueAtTime(peak, t0)（0 から急上昇させない）、
 // 終了は 0.001 まで減衰して osc.stop()（減衰が終わった時刻に停止）
 
@@ -322,18 +322,18 @@ export function playUiSfx(type = "click") {
   withCtx((ctx) => {
     switch (type) {
       case "confirm":
-        playUiTone(ctx, { type: "square", from: 880, to: 880, start: 0, duration: 0.05, peakGain: 0.1 });
-        playUiTone(ctx, { type: "square", from: 1320, to: 1320, start: 0.05, duration: 0.09, peakGain: 0.1 });
+        playUiTone(ctx, { type: "square", from: 880, to: 880, start: 0, duration: 0.05, peakGain: 0.35 });
+        playUiTone(ctx, { type: "square", from: 1320, to: 1320, start: 0.05, duration: 0.09, peakGain: 0.35 });
         break;
       case "cancel":
-        playUiTone(ctx, { type: "triangle", from: 440, to: 260, start: 0, duration: 0.09, peakGain: 0.1 });
+        playUiTone(ctx, { type: "triangle", from: 440, to: 260, start: 0, duration: 0.09, peakGain: 0.35 });
         break;
       case "select":
-        playUiTone(ctx, { type: "square", from: 523, to: 784, start: 0, duration: 0.07, freqDuration: 0.05, peakGain: 0.08 });
+        playUiTone(ctx, { type: "square", from: 523, to: 784, start: 0, duration: 0.07, freqDuration: 0.05, peakGain: 0.3 });
         break;
       case "click":
       default:
-        playUiTone(ctx, { type: "square", from: 660, to: 880, start: 0, duration: 0.06, freqDuration: 0.04, peakGain: 0.08 });
+        playUiTone(ctx, { type: "square", from: 660, to: 880, start: 0, duration: 0.06, freqDuration: 0.04, peakGain: 0.3 });
         break;
     }
   });
