@@ -31,7 +31,7 @@
 
 | トリガーとなる状態遷移                                               | メインテキスト（日本語 / 英語）                      | サブテキスト（任意）           | アクセントカラー種別             |
 | :------------------------------------------------------------------- | :--------------------------------------------------- | :----------------------------- | :------------------------------- |
-| `status === "SELECT"` かつ `!hasSelected`（自分の選択開始）          | `きみの ターン！` / `YOUR TURN!`                     | `TURN {turn}/{maxTurns}`       | `myPlayer`（P1なら青、P2なら赤） |
+| `status === "SELECT"` かつ `!hasSelected`（自分の選択開始）          | `{turn} ターン目！` / `TURN {turn}!`（最終ターンは `さいしゅう ターン！` / `FINAL TURN!`） | `TURN {turn}/{maxTurns}`       | `myPlayer`（P1なら青、P2なら赤） |
 | `status === "SELECT"` かつ `hasSelected`（自分が選択完了し相手待ち） | `あいての せんたくまち…` / `WAITING FOR OPPONENT...` | （なし）                       | `neutral`（ダークグレー）        |
 | `status === "REPLACE"` かつ `mySide.needsReplace`（自分の交代）      | `こうたい タイム！` / `CHOOSE REPLACEMENT!`          | `つぎの ポケモンを えらぼう！` | `myPlayer`                       |
 | `status === "REPLACE"` かつ `waitingOppReplace`（相手の交代待ち）    | `あいての こうたいまち…` / `OPPONENT REPLACING...`   | （なし）                       | `neutral`                        |
@@ -76,7 +76,8 @@
   "splash": {
     "turnSub": "TURN {turn}/{maxTurns}",
     "turnPlayer": "{player}の ターン！",
-    "yourTurn": "きみの ターン！",
+    "turnNumber": "{turn} ターン目！",
+    "finalTurn": "さいしゅう ターン！",
     "waitOpponent": "あいての せんたくまち…",
     "replacePlayer": "{player}の こうたい！",
     "replaceYour": "こうたい タイム！",
@@ -92,7 +93,8 @@
   "splash": {
     "turnSub": "TURN {turn}/{maxTurns}",
     "turnPlayer": "{player}'s TURN!",
-    "yourTurn": "YOUR TURN!",
+    "turnNumber": "TURN {turn}!",
+    "finalTurn": "FINAL TURN!",
     "waitOpponent": "WAITING FOR OPPONENT...",
     "replacePlayer": "{player} REPLACE!",
     "replaceYour": "CHOOSE REPLACEMENT!",
@@ -167,7 +169,7 @@
    - 依存配列は `[isAnimating, status, hasSelected, showMyReplaceModal, waitingOppReplace, battleResultData?.winner, turn, maxTurns, myVariant, t]` とし、1秒ポーリングで配列参照が変わる `displayMyField` などには依存させない。
    - フェーズごとの `key` と表示内容：
      - `status === "SELECT" && !hasSelected`:
-       `key = "select:my:" + turn`、`title = t("splash.yourTurn")`、`subtitle = t("splash.turnSub", { turn, maxTurns })`、`variant = myVariant`
+       `key = "select:my:" + turn`、`title = turn >= maxTurns ? t("splash.finalTurn") : t("splash.turnNumber", { turn })`、`subtitle = t("splash.turnSub", { turn, maxTurns })`、`variant = myVariant`
      - `status === "SELECT" && hasSelected`:
        `key = "select:wait:" + turn`、`title = t("splash.waitOpponent")`、`subtitle = ""`、`variant = "neutral"`
      - `showMyReplaceModal`:
@@ -215,7 +217,7 @@ npm run test:e2e
 
 ### 挙動確認チェックリスト
 
-- バトル開始直後に「P1の ターン！」（オンラインなら「きみの ターン！」）がフェードインし、約1秒後にフェードアウトして消えること。
+- バトル開始直後に「P1の ターン！」（オンラインなら「1 ターン目！」、最終ターンは「さいしゅう ターン！」）がフェードインし、約1秒後にフェードアウトして消えること。
 - スプラッシュ表示中でも、待たずにポケモンカードをクリックして選択できること（`pointer-events: none` が効いていること）。
 - ポケモンを選択したあと「もどる／選び直し」をしてもスプラッシュが重複再生されないこと。
 - オンライン対戦で 1秒ポーリングが走ってもスプラッシュが再発火しないこと。

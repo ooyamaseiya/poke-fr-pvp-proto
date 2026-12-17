@@ -1,0 +1,30 @@
+{
+  "pokemon": {
+    "ラプラス": "pokemon/pick_1796450876374.wav",
+    "ユキノオー": "pokemon/pick_1796454836276.wav",
+    "サーナイト": "pokemon/pick_1797304475494.wav",
+    "ザシアン": "pokemon/pick_1797304738052.wav",
+    "ザマゼンタ": "pokemon/pick_1797304975245.wav",
+    "ギラティナ": "pokemon/pick_1797305130364.wav",
+    "レジギガス": "pokemon/pick_1797305347131.wav",
+    "カイリュー": "pokemon/pick_1797305494194.wav",
+    "バンギラス": "pokemon/pick_1797305637268.wav",
+    "エンブオー": "pokemon/pick_1797305771479.wav",
+    "トドゼルガ": "pokemon/pick_1797306228697.wav"
+  },
+  "moves": {
+    "アームハンマー": "move/m_0dcfeae5.wav",
+    "インファイト": "move/m_8506356a.wav",
+    "きょじゅうざん": "move/m_617dc3f1.wav",
+    "きょじゅうだん": "move/m_617dc107.wav",
+    "シャドーダイブ": "move/m_bea7c256.wav",
+    "ストーンエッジ": "move/m_c72eab88.wav",
+    "テラバースト": "move/m_fdfacd97.wav",
+    "ドラゴンダイブ": "move/m_22929bb0.wav",
+    "のりものボケモン": "move/m_b3de7731.wav",
+    "ふぶき": "move/m_0ab5342b.wav",
+    "マジカルシャイン": "move/m_d8a795e0.wav",
+    "レイジングジオフリーズ": "move/m_2ff13b7d.wav",
+    "れいとうビーム": "move/m_0b33a8cc.wav"
+  }
+}

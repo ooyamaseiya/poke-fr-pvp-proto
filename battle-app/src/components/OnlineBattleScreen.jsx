@@ -340,7 +340,7 @@ export default function OnlineBattleScreen({
       );
       sequenceIdRef.current += 1;
       lastPlayedTurnRef.current = 0;
-      // 再戦時に「きみの ターン！」が再発火するよう、キー履歴をリセット
+      // 再戦時にターン目スプラッシュが再発火するよう、キー履歴をリセット
       lastSplashKeyRef.current = "";
       setSplash(null);
       setPendingIndex(null);
@@ -395,7 +395,7 @@ export default function OnlineBattleScreen({
   // キーには turn / pendingIndex のプリミティブ値を使う（displayMyField の
   // 配列参照更新でポーリング時に再発火しないよう依存から除外）。
   // 技が 1 つしかないポケモン選択時は空キーで、lastSpokenKeyRef を上書きしないことで
-  // キャンセル時の再選択で turn_my が再発火しないよう抑止する。
+  // キャンセル時の再選択でターン開始ボイスが再発火しないよう抑止する。
   useEffect(() => {
     let key = "";
     let voiceKey = "";
@@ -410,7 +410,13 @@ export default function OnlineBattleScreen({
           }
         } else {
           key = `select:my:${turn}`;
-          voiceKey = "turn_my";
+          // ターン目番号のボイスは 1〜5 のみ生成済みのため、範囲外は汎用ボイスでフォールバック
+          voiceKey =
+            turn >= maxTurns
+              ? "turn_final"
+              : turn <= 5
+                ? `turn_my_${turn}`
+                : "turn_my";
         }
       } else if (status === "SELECT" && hasSelected) {
         key = `select:opp-wait:${turn}`;
@@ -456,7 +462,10 @@ export default function OnlineBattleScreen({
     if (status === "SELECT" && !hasSelected) {
       next = {
         key: "select:my:" + turn,
-        title: t("splash.yourTurn"),
+        title:
+          turn >= maxTurns
+            ? t("splash.finalTurn")
+            : t("splash.turnNumber", { turn }),
         subtitle: t("splash.turnSub", { turn, maxTurns }),
         variant: myVariant,
       };
