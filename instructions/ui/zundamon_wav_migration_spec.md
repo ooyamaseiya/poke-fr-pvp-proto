@@ -15,23 +15,11 @@
 
 ## 2. 実装要件
 
-### 要件1: VOICEVOX 音声一括生成スクリプト（`scripts/generate-voices.mjs`）の拡張
+### 要件1: VOICEVOX 音声一括生成スクリプト（`scripts/generate-voices.mjs`）
 
 - **対象ファイル**: `battle-app/scripts/generate-voices.mjs`（および `battle-app/src/i18n/locales/ja.json`）
 - **仕様**:
-  - 既存の `jaLocale.voice` の生成に加え、動的シーンで組み合わせ再生するためのパーツ WAV を `battle-app/public/voices/ja/` 配下に生成できるようにする。
-  - **生成対象**:
-    1. **固定ボイス（既存）**: `public/voices/ja/{voiceKey}.wav`（`ja.json` の `voice` 全キー）
-    2. **動的接続パーツ（新規）**: `public/voices/ja/parts/{partKey}.wav`
-       - `confirm_prompt`: 「これでよければオッケーをおしてねなのだ！」
-       - `particle_no`: 「の」
-       - `fainted_suffix`: 「はたおれたのだ！」
-       - `and_conjunction`: 「と」
-    3. **ポケモン名ボイス（新規）**: `public/voices/ja/pokemon/{id}.wav`
-       - `POKEMON_MASTER`（および `server/db/pokemon.sqlite` が存在する場合は全レコード）の各ポケモンについて、`{name}！` のテキストで音声合成し、`id` をファイル名にして保存する。
-    4. **技名ボイス（新規）**: `public/voices/ja/move/{moveKey}.wav`
-       - 通常技（`moveName`）およびギミック技（Zワザ等の技名フィールドがあればすべて）を重複排除して抽出し、`{moveName}！` のテキストで音声合成して保存する。
-       - ※ 日本語ファイル名による環境差異・URLエンコード不具合を防ぐため、決定的なファイル名（`move/m_001.wav` 等）と JSON マニフェスト `public/voices/ja/manifest.json`（`{ pokemon: { "グラードン": "pokemon/0383.wav", ... }, moves: { "だんがいのつるぎ": "move/m_001.wav", ... } }`）を出力し、クライアント側で名前から確実に WAV パスを引けるようにする。
+  - `ja.json` の `voice` 全キーについて、`public/voices/ja/{voiceKey}.wav` を生成する。
   - 既に存在する `.wav` ファイルはスキップし、`--force` オプション指定時のみ再生成する。
 
 ---
