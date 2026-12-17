@@ -7,6 +7,10 @@
     "abomasnow": {
       "type1": "くさ",
       "type2": "こおり"
+    },
+    "pikachu": {
+      "type1": "でんき",
+      "type2": ""
     }
   },
   "moves": {
@@ -24,6 +28,11 @@
       "moveType": "こおり",
       "moveCategory": "特殊",
       "movePower": 110
+    },
+    "flamethrower": {
+      "moveType": "ほのお",
+      "moveCategory": "特殊",
+      "movePower": 90
     }
   }
 }
