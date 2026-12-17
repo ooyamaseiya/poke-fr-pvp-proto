@@ -11,6 +11,10 @@
     "pikachu": {
       "type1": "でんき",
       "type2": ""
+    },
+    "gardevoir": {
+      "type1": "エスパー",
+      "type2": "フェアリー"
     }
   },
   "moves": {
