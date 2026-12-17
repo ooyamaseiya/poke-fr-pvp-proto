@@ -86,6 +86,34 @@ export default function OnlineBattleScreen({
     loadMoveMaster();
   }, []);
 
+  // mega_evolve フェーズで画像を差し替える直前に空白が出るのを防ぐため、
+  // 自チーム・相手チームの mega front/back をウォームアップする。
+  // 相手 bench は TEAM_SETUP 中伏せのため、マウント時だけでなく roomState 変化時に
+  // 未ロード URL だけ追加ロードする（ref Set で重複防止）
+  const loadedMegaUrlsRef = useRef(new Set());
+  useEffect(() => {
+    const urls = [];
+    for (const side of [
+      roomState?.players?.[myPlayer],
+      roomState?.players?.[oppPlayer],
+    ]) {
+      for (const p of [...(side?.field ?? []), ...(side?.bench ?? [])]) {
+        const front = p.megaForm?.sprites?.front;
+        const back = p.megaForm?.sprites?.back;
+        for (const url of [front, back]) {
+          if (url && !loadedMegaUrlsRef.current.has(url)) {
+            loadedMegaUrlsRef.current.add(url);
+            urls.push(url);
+          }
+        }
+      }
+    }
+    for (const url of urls) {
+      const img = new Image();
+      img.src = url;
+    }
+  }, [roomState, myPlayer, oppPlayer]);
+
   const waitStep = (ms, seqId) =>
     new Promise((resolve) => {
       window.setTimeout(() => {
@@ -139,6 +167,7 @@ export default function OnlineBattleScreen({
           moveType: atk.moveType,
           moveCategory: atk.moveCategory,
           isSpecial: !!atk.isSpecial,
+          didMegaEvolve: !!atk.didMegaEvolve,
           gimmickType: atk.gimmickType || "",
           gimmickRank: atk.gimmickRank || "",
           attackerName: atk.attackerName,
@@ -166,6 +195,15 @@ export default function OnlineBattleScreen({
           waitStep: (ms) => waitStep(ms, seqId),
           setAnimState,
           setMessage,
+          // mega_evolve フェーズで攻撃側フィールドをサーバー送信済みスナップショットに差し替え
+          onTransform: () => {
+            if (!atk.attackerFieldAfterTransform) return;
+            if (attackerSide === "player") {
+              setDisplayMyField(atk.attackerFieldAfterTransform);
+            } else {
+              setDisplayOppField(atk.attackerFieldAfterTransform);
+            }
+          },
           onHpDrop: () => {
             if (defenderSide === "player") setDisplayMyField(atk.fieldAfterAttack);
             else setDisplayOppField(atk.fieldAfterAttack);

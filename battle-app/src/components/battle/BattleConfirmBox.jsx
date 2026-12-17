@@ -1,6 +1,6 @@
 import TypeBadge from "../TypeBadge.jsx";
 import { useI18n } from "../../i18n/i18n.jsx";
-import { canUseGimmick } from "../../utils/battleLogic.js";
+import { canUseGimmick, hasMegaForm } from "../../utils/battleLogic.js";
 
 // ギミック技は独立データを持たず、通常技の同一技名に gimmickType 種別を付与する
 // 仕様のため、ギミック選択肢の技名は pokemon.moveName を流用する
@@ -52,6 +52,34 @@ export default function BattleConfirmBox({
           <span className="battle-confirm-stat">
             {t("battle.confirmSpd", { spd: pokemon.spd ?? 0 })}
           </span>
+          {isGimmickSelected && hasMegaForm(pokemon) && (
+            <span className="battle-confirm-mega">
+              {pokemon.megaForm.atk != null && (
+                <span className="battle-confirm-mega-item">
+                  {t("battle.megaAtkChange", {
+                    from: pokemon.atk,
+                    to: pokemon.megaForm.atk,
+                  })}
+                </span>
+              )}
+              {pokemon.megaForm.spd != null && (
+                <span className="battle-confirm-mega-item">
+                  {t("battle.megaSpdChange", {
+                    from: pokemon.spd,
+                    to: pokemon.megaForm.spd,
+                  })}
+                </span>
+              )}
+              {pokemon.megaForm.type1 && (
+                <span className="battle-confirm-mega-item">
+                  {t("battle.megaTypeChange", {
+                    from: pokemon.type1 || pokemon.type,
+                    to: pokemon.megaForm.type1,
+                  })}
+                </span>
+              )}
+            </span>
+          )}
         </div>
         <div className="battle-confirm-moves">
           <button

@@ -1,4 +1,8 @@
-import { evaluateAttackTarget, hpBarColor } from "../../utils/battleLogic.js";
+import {
+  evaluateAttackTarget,
+  getEffectiveAttacker,
+  hpBarColor,
+} from "../../utils/battleLogic.js";
 import { useI18n } from "../../i18n/i18n.jsx";
 import AttackEffectOverlay from "../AttackEffectOverlay.jsx";
 import SpecialCutInOverlay from "../SpecialCutInOverlay.jsx";
@@ -262,7 +266,7 @@ export default function BattleStage({
           const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
           const evaluation =
             pendingPokemon && pendingSide === "player"
-              ? evaluateAttackTarget(pendingPokemon, p, {
+              ? evaluateAttackTarget(getEffectiveAttacker(pendingPokemon, useGimmick), p, {
                   spreadCount: topField.filter((x) => !x.isFainted).length,
                   useGimmick,
                 })
@@ -332,8 +336,9 @@ export default function BattleStage({
           const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
           const evaluation =
             pendingPokemon && pendingSide === "enemy"
-              ? evaluateAttackTarget(pendingPokemon, p, {
+              ? evaluateAttackTarget(getEffectiveAttacker(pendingPokemon, useGimmick), p, {
                   spreadCount: bottomField.filter((x) => !x.isFainted).length,
+                  useGimmick,
                 })
               : null;
           return (

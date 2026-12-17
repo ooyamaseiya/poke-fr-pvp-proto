@@ -149,7 +149,10 @@
     "speedFast": "⚡せんこう",
     "speedTie": "どうそく",
     "speedSlow": "こうこう",
-    "gimmickUsesLabel": "ギミック残り: {count}"
+    "gimmickUsesLabel": "ギミック残り: {count}",
+    "megaAtkChange": "こうげき {from}→{to}",
+    "megaSpdChange": "すばやさ {from}→{to}",
+    "megaTypeChange": "タイプ {from}→{to}"
   },
   "gimmickTiming": {
     "title": "Zパワー チューニング！",

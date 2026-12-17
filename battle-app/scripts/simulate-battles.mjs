@@ -4,10 +4,12 @@ import { parseArgs } from "node:util";
 import { POKEMON_MASTER, TEAM_SIZE, LEAD_COUNT } from "../src/data/pokemonMaster.js";
 import {
   BALANCE_CONFIG,
-  makeField,
+  applyMegaEvolution,
   canUseGimmick,
   computeDamageResult,
   determineTurnOrder,
+  getEffectiveAttacker,
+  makeField,
   updateFatigue,
   countAlive,
   judgeBattleResult,
@@ -139,6 +141,7 @@ function replenish(field, bench, tactic, oppField) {
         fatigueTurns: 0,
         hasSwitchInGuard: true,
         hasUsedGimmick: false,
+        isMegaEvolved: false,
       };
     }
   }
@@ -185,7 +188,10 @@ function simulateBattle(tacticP1, tacticP2, focusPokemon) {
     const p1ChargeMult = p1UseGimmick ? rollTiming() : 1;
     const p2ChargeMult = p2UseGimmick ? rollTiming() : 1;
 
-    const turnOrder = determineTurnOrder(p1Field[p1Sel], p2Field[p2Sel]);
+    const turnOrder = determineTurnOrder(
+      getEffectiveAttacker(p1Field[p1Sel], p1UseGimmick),
+      getEffectiveAttacker(p2Field[p2Sel], p2UseGimmick),
+    );
     if (turn === 1) firstPlayerTurn1 = turnOrder.first;
 
     const firstPlayer = turnOrder.first;
@@ -203,8 +209,20 @@ function simulateBattle(tacticP1, tacticP2, focusPokemon) {
     if (firstPlayer === "P1") p1Attacked.add(p1Sel);
     else p2Attacked.add(p2Sel);
 
+    // メガシンカはダメージ計算前に攻撃側フィールドへ即反映し、
+    // 後攻の攻撃が変身後の def/type を対した形で計算されるようにする
+    let firstAtk = firstPokemon;
+    if (firstUseGimmick) {
+      const atkField = firstPlayer === "P1" ? p1Field : p2Field;
+      firstAtk = {
+        ...applyMegaEvolution(atkField[firstSel]),
+        hasUsedGimmick: true,
+      };
+      atkField[firstSel] = firstAtk;
+    }
+
     const beforeFirst = firstDefenderField.map((p) => p.isFainted);
-    const firstRes = computeDamageResult(firstPokemon, firstDefenderField, {
+    const firstRes = computeDamageResult(firstAtk, firstDefenderField, {
       useGimmick: firstUseGimmick,
       gimmickChargeMult: firstUseGimmick ? firstChargeMult : 1,
     });
@@ -233,8 +251,19 @@ function simulateBattle(tacticP1, tacticP2, focusPokemon) {
       const secondUseGimmick = secondPlayer === "P1" ? p2UseGimmick : p1UseGimmick;
       const secondChargeMult = secondPlayer === "P1" ? p2ChargeMult : p1ChargeMult;
 
+      // 後攻も同様にダメージ計算前に変身を即反映する
+      let secondAtk = secondPokemon;
+      if (secondUseGimmick) {
+        const atkField = secondPlayer === "P1" ? p1Field : p2Field;
+        secondAtk = {
+          ...applyMegaEvolution(atkField[secondSel]),
+          hasUsedGimmick: true,
+        };
+        atkField[secondSel] = secondAtk;
+      }
+
       const beforeSecond = secondDefenderField.map((p) => p.isFainted);
-      const secondRes = computeDamageResult(secondPokemon, secondDefenderField, {
+      const secondRes = computeDamageResult(secondAtk, secondDefenderField, {
         useGimmick: secondUseGimmick,
         gimmickChargeMult: secondUseGimmick ? secondChargeMult : 1,
       });

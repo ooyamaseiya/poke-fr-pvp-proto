@@ -149,7 +149,10 @@
     "speedFast": "⚡strike",
     "speedTie": "same speed",
     "speedSlow": "effect",
-    "gimmickUsesLabel": "Gimmick left: {count}"
+    "gimmickUsesLabel": "Gimmick left: {count}",
+    "megaAtkChange": "Attack {from}→{to}",
+    "megaSpdChange": "Speed {from}→{to}",
+    "megaTypeChange": "Type {from}→{to}"
   },
   "gimmickTiming": {
     "title": "Z-Power Tuning!",

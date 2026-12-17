@@ -46,6 +46,14 @@ const MIGRATION_COLUMNS = [
   ['rank_tier', "TEXT DEFAULT ''"],
   ['special_tag', "TEXT DEFAULT ''"],
   ['category', "TEXT DEFAULT ''"],
+  ['mega_name', "TEXT DEFAULT ''"],
+  ['mega_type1', "TEXT DEFAULT ''"],
+  ['mega_type2', "TEXT DEFAULT ''"],
+  ['mega_atk', 'INTEGER DEFAULT NULL'],
+  ['mega_def', 'INTEGER DEFAULT NULL'],
+  ['mega_spd', 'INTEGER DEFAULT NULL'],
+  ['mega_sprite_front', "TEXT DEFAULT ''"],
+  ['mega_sprite_back', "TEXT DEFAULT ''"],
 ];
 
 // 技ごとの演出調整パラメータ（サイズ倍率・間隔・画面揺れ）のマイグレーション対象。
@@ -171,6 +179,17 @@ function initMovesTable() {
 }
 
 function toFrontend(row) {
+  const megaName = row.mega_name || '';
+  const megaType1 = row.mega_type1 || '';
+  const megaType2 = row.mega_type2 || '';
+  const megaAtk = row.mega_atk ?? null;
+  const megaDef = row.mega_def ?? null;
+  const megaSpd = row.mega_spd ?? null;
+  const megaFront = row.mega_sprite_front || '';
+  const megaBack = row.mega_sprite_back || '';
+  const hasAnyMega =
+    megaName || megaType1 || megaType2 || megaAtk != null || megaDef != null ||
+    megaSpd != null || megaFront || megaBack;
   return {
     id: row.id,
     pickCode: row.pick_code || '',
@@ -200,6 +219,20 @@ function toFrontend(row) {
       front: row.sprite_front || '',
       back: row.sprite_back || '',
     },
+    megaForm: hasAnyMega
+      ? {
+          name: megaName || undefined,
+          type1: megaType1 || undefined,
+          type2: megaType2 || undefined,
+          atk: megaAtk,
+          def: megaDef,
+          spd: megaSpd,
+          sprites: {
+            front: megaFront,
+            back: megaBack,
+          },
+        }
+      : null,
   };
 }
 

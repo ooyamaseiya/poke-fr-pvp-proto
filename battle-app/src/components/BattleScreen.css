@@ -653,6 +653,20 @@
   font-size: 11px;
 }
 
+.battle-confirm-mega {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.battle-confirm-mega-item {
+  white-space: nowrap;
+  color: #d40000;
+}
+
 .battle-confirm-ok {
   flex: 0 0 auto;
   align-self: flex-end;
@@ -913,6 +927,32 @@
   animation: battle-status-bounce 220ms ease-in-out;
 }
 
+/* メガシンカの変身演出：画像差し替え（onTransform）の瞬間にフラッシュ＋拡大で
+   変身を強調する。450ms は battleAnimation の mega_evolve 待機時間と一致させる */
+@keyframes battle-mega-evolve {
+  0% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  35% {
+    transform: scale(1.22);
+    filter: brightness(2.4) drop-shadow(0 0 14px rgba(255, 215, 0, 0.95));
+  }
+  60% {
+    transform: scale(1.1);
+    filter: brightness(1.7) drop-shadow(0 0 10px rgba(255, 215, 0, 0.8));
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+.battle-card[data-anim-role="attacker"][data-anim-phase="mega_evolve"]
+  .battle-sprite-wrap {
+  animation: battle-mega-evolve 450ms ease-in-out;
+}
+
 /* steps(1, end) でハードな点滅・震え（ゲームボーイカラー風） */
 @keyframes battle-hit-flicker {
   0% {
@@ -1023,10 +1063,24 @@
   }
 }
 
+@keyframes battle-mega-fade {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .battle-card[data-anim-role="attacker"][data-anim-phase="windup"]
     .battle-sprite-wrap,
   .battle-card[data-anim-role="defender"][data-anim-phase="hit"]
+    .battle-sprite-wrap,
+  .battle-card[data-anim-role="attacker"][data-anim-phase="mega_evolve"]
     .battle-sprite-wrap,
   .battle-field[data-battle-phase="hit"] {
     animation: none;
@@ -1035,6 +1089,11 @@
   .battle-card[data-anim-role="attacker"][data-anim-phase="windup"]
     .battle-sprite-wrap {
     animation: battle-windup-fade 220ms ease-in-out;
+  }
+
+  .battle-card[data-anim-role="attacker"][data-anim-phase="mega_evolve"]
+    .battle-sprite-wrap {
+    animation: battle-mega-fade 450ms ease-in-out;
   }
 
   .battle-card[data-anim-role="defender"][data-anim-phase="hit"]

@@ -120,6 +120,22 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
     loadMoveMaster();
   }, []);
 
+  // mega_evolve フェーズで画像を差し替える直前に空白が出るのを防ぎ、
+  // 先発・控えのメガ front/back をマウント時点でウォームアップする
+  useEffect(() => {
+    const urls = [];
+    for (const p of [...(p1Team || []), ...(p2Team || [])]) {
+      const front = p.megaForm?.sprites?.front;
+      const back = p.megaForm?.sprites?.back;
+      if (front) urls.push(front);
+      if (back) urls.push(back);
+    }
+    for (const url of urls) {
+      const img = new Image();
+      img.src = url;
+    }
+  }, []);
+
   const waitStep = (ms, seqId) =>
     new Promise((resolve) => {
       window.setTimeout(() => {
@@ -142,7 +158,11 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
   const selectP2 = (i) => {
     setP2SelectedIndex(i);
     setSelectedMoveKind("normal");
-    const result = determineTurnOrder(p1Field[p1SelectedIndex], p2Field[i]);
+    // 発動ターンからメガ後 spd で行動順を決めるため、getEffectiveAttacker で参照する
+    const result = determineTurnOrder(
+      getEffectiveAttacker(p1Field[p1SelectedIndex], p1UseGimmickRef.current),
+      getEffectiveAttacker(p2Field[i], useGimmick),
+    );
     setTurnOrder(result);
     setTurnPhase(PHASE_SPEED_RESULT);
     runTurnFlow(result, p1Field, p2Field, p1SelectedIndex, i);
@@ -198,8 +218,12 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       atkUseGimmick &&
       hasValidGimmick(attacker) &&
       !attacker?.hasUsedGimmick;
+    // メガシンカはダメージ計算前に変身後のステータスで計算する（gimmickAtkBonus の二重加算は calculateBaseDamage 側で防止）
+    const didMegaEvolve =
+      didUseGimmick && hasMegaForm(attacker) && !attacker?.isMegaEvolved;
+    const evolvedAttacker = didMegaEvolve ? applyMegaEvolution(attacker) : attacker;
     const { nextField, totalDamage, effectiveness } = computeDamageResult(
-      attacker,
+      evolvedAttacker,
       defenderField,
       {
         useGimmick: didUseGimmick,
@@ -220,6 +244,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       moveType: attacker.moveType || "",
       moveCategory: attacker.moveCategory || "",
       isSpecial: !!didUseGimmick,
+      didMegaEvolve,
       effectiveness,
       damage: totalDamage,
       gimmickType: attacker.gimmickType || "",
@@ -246,6 +271,16 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       waitStep: (ms) => waitStep(ms, seqId),
       setAnimState,
       setMessage,
+      // mega_evolve フェーズで攻撃側フィールドの画像・ステータスを即差し替えする
+      onTransform: () => {
+        if (!didMegaEvolve) return;
+        const evolved = { ...evolvedAttacker, hasUsedGimmick: true };
+        if (attackerSide === "player") {
+          setP1Field((f) => f.map((p, i) => (i === attackerIndex ? evolved : p)));
+        } else {
+          setP2Field((f) => f.map((p, i) => (i === attackerIndex ? evolved : p)));
+        }
+      },
       onHpDrop: () => {
         if (defenderSide === "player") setP1Field(nextField);
         else setP2Field(nextField);
@@ -260,6 +295,8 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       canceled: false,
       nextDefenderField: nextField,
       didUseGimmick,
+      didMegaEvolve,
+      evolvedAttacker,
     };
   };
 
@@ -326,6 +363,16 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       if (secondPlayer === "P1") p1F = firstResult.nextDefenderField;
       else p2F = firstResult.nextDefenderField;
 
+      // メガシンカした場合は変身後のステータスをローカルフィールドに即反映し、
+      // 後攻の計算・疲労更新・次ターン以降も変身後の def/type/spd を対したままにする
+      if (firstResult.didMegaEvolve) {
+        const atkField = firstPlayer === "P1" ? p1F : p2F;
+        atkField[firstPlayer === "P1" ? p1Sel : p2Sel] = {
+          ...firstResult.evolvedAttacker,
+          hasUsedGimmick: true,
+        };
+      }
+
       // ギミック消費（先攻が実際に発動した場合）
       if (firstResult.didUseGimmick) {
         if (firstPlayer === "P1") {
@@ -360,6 +407,14 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         if (secondResult.canceled) return;
         if (firstPlayer === "P1") p1F = secondResult.nextDefenderField;
         else p2F = secondResult.nextDefenderField;
+
+        if (secondResult.didMegaEvolve) {
+          const atkField = secondPlayer === "P1" ? p1F : p2F;
+          atkField[secondPlayer === "P1" ? p1Sel : p2Sel] = {
+            ...secondResult.evolvedAttacker,
+            hasUsedGimmick: true,
+          };
+        }
 
         // ギミック消費（後攻が実際に発動した場合）
         if (secondResult.didUseGimmick) {
@@ -436,6 +491,7 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
       // 控えから出たポケモンの初回被弾は軽減される（被弾後に消費）
       hasSwitchInGuard: true,
       hasUsedGimmick: false,
+      isMegaEvolved: false,
     };
     const nextField = field.map((p, i) =>
       i === faintedIndex ? freshPokemon : p,
