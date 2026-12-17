@@ -37,6 +37,10 @@ const {
   computeDamageResult,
   updateFatigue,
   evaluateGimmickTiming,
+  applyMegaEvolution,
+  determineTurnOrder,
+  getEffectiveAttacker,
+  hasMegaForm,
   MAX_TURNS,
 } = mod;
 
@@ -424,6 +428,137 @@ const T6 = 6;
   check(
     "canUseGimmick: null pokemon = false",
     canUseGimmick(null, 2) === false,
+  );
+}
+
+// ===================== hasMegaForm =====================
+{
+  const megaP = {
+    gimmickType: "メガシンカ",
+    megaForm: { name: "メガカイリュー", atk: 190 },
+  };
+  check("hasMegaForm: gimmickType=メガシンカ+megaFormあり = true", hasMegaForm(megaP) === true);
+  check("hasMegaForm: megaForm なし = false", hasMegaForm({ gimmickType: "メガシンカ" }) === false);
+  check("hasMegaForm: gimmickType=テラスタルは false", hasMegaForm({ gimmickType: "テラスタル", megaForm: { atk: 190 } }) === false);
+  check("hasMegaForm: megaForm=null は false", hasMegaForm({ gimmickType: "メガシンカ", megaForm: null }) === false);
+  check("hasMegaForm: null pokemon = false", hasMegaForm(null) === false);
+}
+
+// ===================== applyMegaEvolution =====================
+{
+  const base = {
+    name: "カイリュー",
+    type: "ドラゴン",
+    type1: "ドラゴン",
+    type2: "ひこう",
+    maxHp: 173,
+    currentHp: 173,
+    atk: 160,
+    def: 115,
+    spd: 3,
+    isFainted: false,
+    isMegaEvolved: false,
+    gimmickType: "メガシンカ",
+    moveType: "ドラゴン",
+    sprites: { front: "/picks/2-4-005_front.png", back: "/picks/2-4-005_back.png" },
+    megaForm: {
+      name: "メガカイリュー",
+      type1: "ドラゴン",
+      type2: "ひこう",
+      atk: 190,
+      def: 125,
+      spd: 4,
+      sprites: { front: "/picks/2-4-005_mega_front.png", back: "/picks/2-4-005_mega_back.png" },
+    },
+  };
+  const evolved = applyMegaEvolution(base);
+  check(
+    "applyMegaEvolution: name/type/type1/type2/atk/def/spd/sprites が更新される",
+    evolved.name === "メガカイリュー" &&
+      evolved.type === "ドラゴン" &&
+      evolved.type1 === "ドラゴン" &&
+      evolved.type2 === "ひこう" &&
+      evolved.atk === 190 &&
+      evolved.def === 125 &&
+      evolved.spd === 4 &&
+      evolved.sprites.front === "/picks/2-4-005_mega_front.png" &&
+      evolved.sprites.back === "/picks/2-4-005_mega_back.png",
+  );
+  check("applyMegaEvolution: isMegaEvolved === true", evolved.isMegaEvolved === true);
+  check("applyMegaEvolution: maxHp は不変（勝敗判定の比率計算を壊さない）", evolved.maxHp === 173 && evolved.currentHp === 173);
+  check(
+    "applyMegaEvolution: 元オブジェクトは不変",
+    base.isMegaEvolved === false && base.atk === 160 && base.spd === 3 && base.name === "カイリュー",
+  );
+  check("applyMegaEvolution: 再適用は idempotent（同じオブジェクトを返す）", applyMegaEvolution(evolved) === evolved);
+  const noMega = { name: "X", isMegaEvolved: false };
+  check("applyMegaEvolution: megaForm なしは同一オブジェクトを返す", applyMegaEvolution(noMega) === noMega);
+}
+
+// applyMegaEvolution: megaForm.sprites.front が空文字のときは通常画像を維持
+{
+  const partial = {
+    name: "カイリュー",
+    type1: "ドラゴン",
+    type2: "ひこう",
+    maxHp: 173,
+    atk: 160,
+    def: 115,
+    spd: 3,
+    isMegaEvolved: false,
+    gimmickType: "メガシンカ",
+    sprites: { front: "/picks/2-4-005_front.png", back: "/picks/2-4-005_back.png" },
+    megaForm: {
+      name: "メガカイリュー",
+      atk: 190,
+      sprites: { front: "", back: "/picks/2-4-005_mega_back.png" },
+    },
+  };
+  const evolved = applyMegaEvolution(partial);
+  check(
+    "applyMegaEvolution: megaForm.sprites.front 空文字は通常 front へフォールバック",
+    evolved.sprites.front === "/picks/2-4-005_front.png" &&
+      evolved.sprites.back === "/picks/2-4-005_mega_back.png",
+  );
+}
+
+// calculateDamage: megaForm 保持ポケモンは useGimmick=true でも +20 が二重加算されない
+{
+  const def = { def: 100, type1: "ノーマル" };
+  const opts = { isCritical: false, variance: 1 };
+  const megaP = {
+    atk: 160,
+    moveType: "ノーマル",
+    gimmickType: "メガシンカ",
+    megaForm: { atk: 190 },
+  };
+  const nonMegaP = { atk: 160, moveType: "ノーマル", gimmickType: "テラスタル" };
+  // メガ: gimmickBonus なし → base = 160*0.55 - 100*0.25 = 63
+  // 非メガ: +20 → base = 180*0.55 - 100*0.25 = 74
+  const dMega = calculateDamage(megaP, def, { ...opts, useGimmick: true });
+  const dNonMega = calculateDamage(nonMegaP, def, { ...opts, useGimmick: true });
+  check(
+    "calculateDamage: megaForm 保持+useGimmick=true は +20 不加算（63 vs 74）",
+    dMega.damage === 63 && dNonMega.damage === 74,
+  );
+}
+
+// determineTurnOrder + getEffectiveAttacker: 発動ターンからメガ後 spd で行動順判定
+{
+  const p1 = {
+    spd: 2,
+    isMegaEvolved: false,
+    gimmickType: "メガシンカ",
+    megaForm: { spd: 4 },
+  };
+  const p2 = { spd: 3 };
+  check(
+    "turnOrder: メガ発動時（spd 2→4）は spd3 の相手に先攻",
+    determineTurnOrder(getEffectiveAttacker(p1, true), getEffectiveAttacker(p2, false)).first === "P1",
+  );
+  check(
+    "turnOrder: ギミック未発動は通常 spd（2 < 3）で後攻",
+    determineTurnOrder(getEffectiveAttacker(p1, false), getEffectiveAttacker(p2, false)).first === "P2",
   );
 }
 

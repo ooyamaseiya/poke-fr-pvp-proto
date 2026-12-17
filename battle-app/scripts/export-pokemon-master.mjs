@@ -41,6 +41,17 @@ const entries = rows.map((row) => {
   const type1 = row.type1 || "";
   const type2 = row.type2 || "";
   const moveCategory = row.move_category || "";
+  // 未設定（'' / null）の項目は megaForm から落として、適用側で通常値へフォールバックさせる
+  const megaForm = {};
+  if (row.mega_name) megaForm.name = row.mega_name;
+  if (row.mega_type1) megaForm.type1 = row.mega_type1;
+  if (row.mega_type2) megaForm.type2 = row.mega_type2;
+  if (row.mega_atk != null) megaForm.atk = row.mega_atk;
+  if (row.mega_def != null) megaForm.def = row.mega_def;
+  if (row.mega_spd != null) megaForm.spd = row.mega_spd;
+  const megaFront = row.mega_sprite_front || "";
+  const megaBack = row.mega_sprite_back || "";
+  if (megaFront || megaBack) megaForm.sprites = { front: megaFront, back: megaBack };
   return {
     id: String(row.id),
     name: String(row.name),
@@ -61,11 +72,27 @@ const entries = rows.map((row) => {
       front: row.sprite_front || "",
       back: row.sprite_back || "",
     },
+    megaForm: Object.keys(megaForm).length ? megaForm : null,
   };
 });
 
 const str = (v) => JSON.stringify(v);
 const val = (v) => (typeof v === "number" || v === null ? String(v) : str(v));
+
+const megaFormSource = (mf) => {
+  if (!mf) return "megaForm: null";
+  const f = [];
+  if (mf.name !== undefined) f.push(`name: ${str(mf.name)}`);
+  if (mf.type1 !== undefined) f.push(`type1: ${str(mf.type1)}`);
+  if (mf.type2 !== undefined) f.push(`type2: ${str(mf.type2)}`);
+  if (mf.atk !== undefined) f.push(`atk: ${val(mf.atk)}`);
+  if (mf.def !== undefined) f.push(`def: ${val(mf.def)}`);
+  if (mf.spd !== undefined) f.push(`spd: ${val(mf.spd)}`);
+  if (mf.sprites) {
+    f.push(`sprites: {\n      front: ${str(mf.sprites.front)},\n      back: ${str(mf.sprites.back)},\n    }`);
+  }
+  return `megaForm: {\n      ${f.join(",\n      ")}\n    }`;
+};
 
 const entriesSource = entries
   .map((p) => {
@@ -88,7 +115,8 @@ const entriesSource = entries
       `sprites: {
       front: ${str(p.sprites.front)},
       back: ${str(p.sprites.back)},
-    },`,
+    }`,
+      megaFormSource(p.megaForm),
     ];
     return `  {\n    ${fields.join(",\n    ")}\n  }`;
   })

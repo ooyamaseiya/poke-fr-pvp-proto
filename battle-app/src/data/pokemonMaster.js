@@ -21,6 +21,7 @@ export const POKEMON_MASTER = [
       front: "/picks/3-2-004_front.png",
       back: "/picks/3-2-004_back.png",
     },
+    megaForm: null
   },
   {
     id: "pick_1796454836276",
@@ -42,6 +43,7 @@ export const POKEMON_MASTER = [
       front: "/picks/3-2-017_front.png",
       back: "/picks/3-2-017_back.png",
     },
+    megaForm: null
   },
   {
     id: "pick_1797304475494",
@@ -63,6 +65,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-1-009_front.png",
       back: "/picks/2-1-009_back.png",
     },
+    megaForm: null
   },
   {
     id: "pick_1797304738052",
@@ -84,6 +87,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-3-001_front.png",
       back: "/picks/2-3-001_back.png",
     },
+    megaForm: null
   },
   {
     id: "pick_1797304975245",
@@ -105,6 +109,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-3-002_front.png",
       back: "/picks/2-3-002_back.png",
     },
+    megaForm: null
   },
   {
     id: "pick_1797305130364",
@@ -126,6 +131,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-002_front.png",
       back: "/picks/2-4-002_back.png",
     },
+    megaForm: null
   },
   {
     id: "pick_1797305347131",
@@ -147,6 +153,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-003_front.png",
       back: "/picks/2-4-003_back.png",
     },
+    megaForm: null
   },
   {
     id: "pick_1797305494194",
@@ -168,6 +175,18 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-005_front.png",
       back: "/picks/2-4-005_back.png",
     },
+    megaForm: {
+      name: "メガカイリュー",
+      type1: "ドラゴン",
+      type2: "ひこう",
+      atk: 190,
+      def: 125,
+      spd: 4,
+      sprites: {
+      front: "/picks/2-4-005_mega_front.png",
+      back: "/picks/2-4-005_mega_back.png",
+    }
+    }
   },
   {
     id: "pick_1797305637268",
@@ -189,6 +208,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-006_front.png",
       back: "/picks/2-4-006_back.png",
     },
+    megaForm: null
   },
   {
     id: "pick_1797305771479",
@@ -210,6 +230,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-5-007_front.png",
       back: "/picks/2-5-007_back.png",
     },
+    megaForm: null
   },
   {
     id: "pick_1797306228697",
@@ -231,6 +252,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-5-019_front.png",
       back: "/picks/2-5-019_back.png",
     },
+    megaForm: null
   }
 ];
 

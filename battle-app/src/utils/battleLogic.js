@@ -43,6 +43,7 @@ export const INITIAL_ANIM_STATE = {
   damage: 0,
   gimmickType: "",
   gimmickRank: "",
+  didMegaEvolve: false,
   attackerName: "",
   fxColorType: "",
   fxLayers: [],
@@ -97,6 +98,7 @@ export function makeField(team) {
     fatigueTurns: 0,
     hasSwitchInGuard: false,
     hasUsedGimmick: false,
+    isMegaEvolved: false,
   }));
 }
 
@@ -123,6 +125,48 @@ export function canUseGimmick(pokemon, remainingUses) {
   );
 }
 
+export function hasMegaForm(pokemon) {
+  return (
+    pokemon?.gimmickType === "メガシンカ" &&
+    Boolean(pokemon?.megaForm && typeof pokemon.megaForm === "object")
+  );
+}
+
+// megaForm の未設定項目（'' / null）は通常値を維持したままフォールバックする
+export function applyMegaEvolution(pokemon) {
+  if (!hasMegaForm(pokemon) || pokemon.isMegaEvolved) return pokemon;
+  const mf = pokemon.megaForm;
+  const nextType1 =
+    mf.type1 || pokemon.type1 || pokemon.type || DEFAULT_TYPE;
+  const nextType2 =
+    mf.type2 !== undefined && mf.type2 !== null && mf.type2 !== ""
+      ? mf.type2
+      : pokemon.type2 || "";
+  return {
+    ...pokemon,
+    name: mf.name || pokemon.name,
+    type: nextType1,
+    type1: nextType1,
+    type2: nextType2,
+    atk: mf.atk ?? pokemon.atk,
+    def: mf.def ?? pokemon.def,
+    spd: mf.spd ?? pokemon.spd,
+    sprites: {
+      front: mf.sprites?.front || pokemon.sprites?.front || "",
+      back: mf.sprites?.back || pokemon.sprites?.back || "",
+    },
+    isMegaEvolved: true,
+  };
+}
+
+// 行動順判定・相性予測で、発動ターンからメガ後ステータスを参照するためのヘルパー
+export function getEffectiveAttacker(pokemon, useGimmick) {
+  if (useGimmick && hasMegaForm(pokemon) && !pokemon?.isMegaEvolved) {
+    return applyMegaEvolution(pokemon);
+  }
+  return pokemon;
+}
+
 // 乱数・急所・相性倍率を掛ける前の基礎値。
 // 防御が攻撃を上回る弱攻撃でも 1 以上を確保し、後段の最低保証（MIN_DAMAGE）と急所倍率の
 // 掛け算を壊さない。
@@ -130,8 +174,9 @@ export function calculateBaseDamage(attacker, defender, options = {}) {
   const atkStat = Number(attacker?.atk) || 100;
   const defStat = Number(defender?.def) || 80;
   const movePower = Number(attacker?.movePower) || 100;
+  // メガシンカは megaForm.atk 自体で差し替わるため、gimmickAtkBonus の二重加算をしない
   const gimmickBonus =
-    options.useGimmick && hasValidGimmick(attacker)
+    options.useGimmick && hasValidGimmick(attacker) && !hasMegaForm(attacker)
       ? BALANCE_CONFIG.gimmickAtkBonus
       : 0;
   const statDiff =
