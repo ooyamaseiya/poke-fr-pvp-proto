@@ -188,6 +188,7 @@ router.post('/analyze-pick', upload.single('image'), async (req, res) => {
     res.status(200).json({
       suggested: {
         name: suggested.name,
+        nameEn: suggested.nameEn,
         pickCode: suggested.pickCode,
         maxHp: suggested.maxHp,
         atk: suggested.atk,
@@ -205,6 +206,7 @@ router.post('/analyze-pick', upload.single('image'), async (req, res) => {
         rankTier: suggested.rankTier,
         specialTag: suggested.specialTag,
         category: suggested.category,
+        gimmickType: suggested.gimmickType || 'なし',
         type1: pokemonMeta?.type1 ?? '',
         type2: pokemonMeta?.type2 ?? '',
         spriteFront: images.front,

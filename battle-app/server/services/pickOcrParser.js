@@ -1,17 +1,26 @@
 // OCR結果（texts 配列）からスペック・ピック番号・階級などの初期候補を推定する純粋関数
 // server/index.js から分離
 
+import { calcTextSimilarity } from '../db/pokemonMatcher.js';
+
+// 長いラベルを先に評価しないと `SP.ATK` 行が `atk` 側で消費されてしまう
 const STAT_LABELS = [
+  { key: 'spAtk', re: /\bsp\.?\s*atk\b/i },
+  { key: 'spDef', re: /\bsp\.?\s*def\b/i },
   { key: 'maxHp', re: /\bhp\b/i },
-  { key: 'atk', re: /(?<!sp\.?)(?<!sp)\batk\b/i },
-  { key: 'spAtk', re: /\bsp\.?atk\b/i },
-  { key: 'def', re: /(?<!sp\.?)(?<!sp)\bdef\b/i },
-  { key: 'spDef', re: /\bsp\.?def\b/i },
+  { key: 'atk', re: /(?<!sp\.?\s*)(?<!sp)\batk\b/i },
+  { key: 'def', re: /(?<!sp\.?\s*)(?<!sp)\bdef\b/i },
 ];
 
-const EN_NOISE_RE =
-  /pokemon|nintendo|creatures|game ?freak|t-arts|marv|made ?in ?china/i;
-const EN_LABEL_RE = /^(hp|atk|def|sp\.?atk|sp\.?def)$/i;
+const NOISE_RE =
+  /©|pokemon|pokémon|nintendo|creatures|game ?freak|t-arts|marv|made ?in ?china|developed by/i;
+const FIXED_LABEL_RE = /^(すばやさ|speed)$/i;
+const EN_LABEL_RE = /^(hp|atk|def|sp\.?\s*atk|sp\.?\s*def)$/i;
+
+const RANK_CANDIDATES = ['スーパートレジャー', 'トレジャー'];
+const RANK_SIM_THRESHOLD = 0.40;
+const NAME_SCORE_MIN = 0.70;
+const DEDUPE_BOX_TOLERANCE = 20;
 
 function boxCenter(entry) {
   if (!entry.box || entry.box.length === 0) return null;
@@ -29,6 +38,75 @@ function numberInText(text) {
   return n >= 10 && n <= 500 ? n : null;
 }
 
+// かな・漢字・誤読記号 ł を含む文字列（`ス-Ił-トレジ` 等）を英語名候補から確実に弾く
+function isPureEnglishText(text) {
+  const s = String(text || '').trim();
+  if (s.length < 2) return false;
+  if (/[\u3040-\u30ff\u4e00-\u9fff\u0142]/.test(s)) return false;
+  return /^[A-Za-z][A-Za-z0-9 .'\-]*$/.test(s);
+}
+
+// 低スコア誤読（`ス-Ił-トレジ` 等）を吸収するため類似度で判定し、同点でスーパートレジャーを優先
+function matchRankTier(text) {
+  const s = String(text || '').trim();
+  if (!s) return null;
+  let best = null;
+  for (const cand of RANK_CANDIDATES) {
+    const sim = calcTextSimilarity(s, cand);
+    if (sim >= RANK_SIM_THRESHOLD && (best === null || sim > best.sim)) {
+      best = { cand, sim };
+    }
+  }
+  return best ? best.cand : null;
+}
+
+// ocr_server が [jp] と [en] で同一文字列・同一スコアの行を重複返却するため、lang が異なる対のみを 1 件に統合する
+function dedupeEntries(entries) {
+  const result = [];
+  for (const e of entries) {
+    const key = e.text.trim().toLowerCase();
+    const c = boxCenter(e);
+    let idx = -1;
+    for (let i = 0; i < result.length; i++) {
+      const k = result[i];
+      if (k.text.trim().toLowerCase() !== key || k.lang === e.lang) continue;
+      const kc = boxCenter(k);
+      if (!c && !kc) {
+        idx = i;
+        break;
+      }
+      if (
+        c &&
+        kc &&
+        Math.abs(c.cx - kc.cx) <= DEDUPE_BOX_TOLERANCE &&
+        Math.abs(c.cy - kc.cy) <= DEDUPE_BOX_TOLERANCE
+      ) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx === -1) {
+      result.push(e);
+    } else {
+      result[idx] = mergeDuplicate(result[idx], e);
+    }
+  }
+  return result;
+}
+
+// スコア同点では純英語・数値は en 側、それ以外は jp 側を残す
+function mergeDuplicate(a, b) {
+  if (b.score > a.score) return b;
+  if (a.score > b.score) return a;
+  const numeric = (e) => /^\d+$/.test(e.text.trim());
+  const enWorthy = (e) => e.lang === 'en' && (isPureEnglishText(e.text) || numeric(e));
+  if (enWorthy(b) && !enWorthy(a)) return b;
+  if (enWorthy(a) && !enWorthy(b)) return a;
+  if (a.lang !== 'en' && b.lang === 'en') return a;
+  if (b.lang !== 'en' && a.lang === 'en') return b;
+  return a;
+}
+
 export function suggestFromTexts(texts) {
   const entries = (Array.isArray(texts) ? texts : []).map((t) => ({
     text: typeof t.text === 'string' ? t.text : '',
@@ -37,129 +115,174 @@ export function suggestFromTexts(texts) {
     lang: typeof t.lang === 'string' ? t.lang : undefined,
   }));
 
+  const deduped = dedupeEntries(entries);
+  const used = new Set();
+
+  let speedLabelY = null;
+  for (const e of deduped) {
+    const t = e.text.trim();
+    if (!t) continue;
+    if (NOISE_RE.test(t) || FIXED_LABEL_RE.test(t)) {
+      used.add(e);
+      if (FIXED_LABEL_RE.test(t) && speedLabelY === null) {
+        speedLabelY = boxCenter(e)?.cy ?? null;
+      }
+    }
+  }
+
+  // ハイフンの誤読（ー, −, –, —）を `-` に正規化してからピック番号を取る
   let pickCode = '';
-  for (const e of entries) {
-    const m = e.text.match(/\b\d+-\d+-\d{2,3}\b/);
+  for (const e of deduped) {
+    const m = e.text.replace(/[ー−–—]/g, '-').match(/\b\d+-\d+-\d{2,3}\b/);
     if (m) {
       pickCode = m[0];
+      used.add(e);
       break;
     }
   }
 
   const stats = {};
-  for (const { key, re } of STAT_LABELS) {
+  const labelRows = {};
+  for (const { key } of STAT_LABELS) {
     stats[key] = null;
-    const labelEntries = entries.filter((e) => re.test(e.text));
-    if (labelEntries.length === 0) continue;
-
-    for (const e of labelEntries) {
-      const n = numberInText(e.text);
+    labelRows[key] = [];
+  }
+  for (const e of deduped) {
+    if (used.has(e)) continue;
+    for (const { key, re } of STAT_LABELS) {
+      if (re.test(e.text)) {
+        labelRows[key].push(e);
+        used.add(e);
+        break;
+      }
+    }
+  }
+  for (const { key } of STAT_LABELS) {
+    for (const l of labelRows[key]) {
+      const n = numberInText(l.text);
       if (n !== null) {
         stats[key] = n;
         break;
       }
     }
-
-    if (stats[key] === null) {
-      let bestValue = null;
-      let bestDist = Infinity;
-      for (const e of entries) {
-        if (labelEntries.includes(e)) continue;
-        const n = numberInText(e.text);
-        if (n === null) continue;
-        const nc = boxCenter(e);
-        if (!nc) continue;
-        for (const l of labelEntries) {
-          const lc = boxCenter(l);
-          if (!lc) continue;
-          const dx = Math.abs(nc.cx - lc.cx);
-          const dy = nc.cy - lc.cy;
-          const dist = dx + (dy >= 0 ? dy : dy * 4);
-          if (dist < bestDist) {
-            bestDist = dist;
-            bestValue = n;
-          }
+    if (stats[key] !== null) continue;
+    // 数値はラベルより下に必ず印字される。負の距離を作ると上段の数値が
+    // `dist < bestDist` で必ず拾われるため、ラベル下のみを探索する。
+    let bestValue = null;
+    let bestEntry = null;
+    let bestDist = Infinity;
+    for (const e of deduped) {
+      if (used.has(e)) continue;
+      const n = numberInText(e.text);
+      if (n === null) continue;
+      const nc = boxCenter(e);
+      if (!nc) continue;
+      for (const l of labelRows[key]) {
+        const lc = boxCenter(l);
+        if (!lc || nc.cy <= lc.cy) continue;
+        const dist = Math.abs(nc.cx - lc.cx) + (nc.cy - lc.cy) * 0.5;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestValue = n;
+          bestEntry = e;
         }
       }
-      if (bestValue !== null) stats[key] = bestValue;
+    }
+    if (bestEntry) {
+      stats[key] = bestValue;
+      // 一度採用した数値は再利用しない（`76` が複数ステータスに拾われるのを防ぐ）
+      used.add(bestEntry);
     }
   }
 
-  if (stats.maxHp === null) {
-    for (const e of entries) {
-      if (pickCode !== '' && e.text.includes(pickCode)) continue;
-      if (STAT_LABELS.some(({ re }) => re.test(e.text))) continue;
-      const m = e.text.match(/\b([1-9][0-9]{1,2})\b/g);
-      if (m) {
-        for (const mm of m) {
-          const n = parseInt(mm, 10);
-          if (n >= 30 && n <= 400) {
-            stats.maxHp = n;
-            break;
-          }
-        }
-        if (stats.maxHp !== null) break;
+  // box 座標が全要素にない（モック・手動データ）場合のみ、ラベル出現順に未消費数値を割り当てる
+  if (deduped.length > 0 && deduped.every((e) => !boxCenter(e))) {
+    const numEntries = [];
+    for (const e of deduped) {
+      if (!used.has(e) && numberInText(e.text) !== null) numEntries.push(e);
+    }
+    let i = 0;
+    for (const key of ['maxHp', 'atk', 'def', 'spAtk', 'spDef']) {
+      if (stats[key] === null && i < numEntries.length) {
+        stats[key] = numberInText(numEntries[i].text);
+        used.add(numEntries[i]);
+        i += 1;
       }
     }
   }
 
-  const jpEntries = entries.filter((e) => e.lang !== 'en');
-  const rankEntry = jpEntries.find((e) => /スーパートレジャー|トレジャー/.test(e.text));
-  const tagEntry = jpEntries.find((e) => /でんせつ|まぼろし/.test(e.text));
-  const catEntry = jpEntries.find((e) => /[ぁ-んァ-ヶー]+ポケモン/.test(e.text));
-  const rankTier = rankEntry ? rankEntry.text.trim() : '';
-  const specialTag = tagEntry
-    ? /でんせつ/.test(tagEntry.text)
-      ? 'でんせつ'
-      : 'まぼろし'
-    : '';
-  const category = catEntry ? catEntry.text.trim() : '';
-
-  const excluded = new Set([rankEntry, tagEntry, catEntry].filter(Boolean));
-  const isNoise = (e) =>
-    excluded.has(e) ||
-    (pickCode !== '' && e.text.includes(pickCode)) ||
-    STAT_LABELS.some(({ re }) => re.test(e.text)) ||
-    /\d/.test(e.text);
-
-  const nameCandidates = jpEntries.filter(
-    (e) => /[ァ-ヶー]{2,}/.test(e.text) && !isNoise(e),
-  );
-  let name = '';
-  if (nameCandidates.length > 0) {
-    const top = [...nameCandidates].sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      return (boxCenter(a)?.cy ?? 0) - (boxCenter(b)?.cy ?? 0);
-    });
-    name = top[0].text.trim();
+  let rankTier = '';
+  for (const e of deduped) {
+    if (used.has(e)) continue;
+    const cand = matchRankTier(e.text);
+    if (cand) {
+      rankTier = cand;
+      used.add(e);
+      break;
+    }
   }
-  const nameEntry = nameCandidates.find((e) => e.text.trim() === name) || null;
-  if (nameEntry) excluded.add(nameEntry);
 
-  const moveCandidates = jpEntries
-    .filter(
-      (e) =>
-        !excluded.has(e) &&
-        e.text.trim() !== name &&
-        e.text.trim().length >= 2 &&
-        /[\u3040-\u30ff\u30a0-\u30ff\u4e00-\u9fff]/.test(e.text),
-    )
-    .sort((a, b) => (boxCenter(a)?.cy ?? 0) - (boxCenter(b)?.cy ?? 0));
+  let specialTag = '';
+  for (const e of deduped) {
+    if (used.has(e)) continue;
+    if (/でんせつ|まぼろし/.test(e.text)) {
+      specialTag = /でんせつ/.test(e.text) ? 'でんせつ' : 'まぼろし';
+      used.add(e);
+      break;
+    }
+  }
 
-  const enCandidates = entries
-    .filter((e) => e.lang === 'en')
-    .filter(
+  let category = '';
+  for (const e of deduped) {
+    if (used.has(e)) continue;
+    if (/[ぁ-んァ-ヶー]+ポケモン$/.test(e.text.trim())) {
+      category = e.text.trim();
+      used.add(e);
+      break;
+    }
+  }
+
+  // 名前・技名は画面上部の出現順（box 座標の cy 昇順、box なしなら元々の出現順）に割り当てる
+  const anyBox = deduped.some((e) => boxCenter(e) !== null);
+  const byPosition = (arr) =>
+    anyBox
+      ? [...arr].sort(
+          (a, b) => (boxCenter(a)?.cy ?? Infinity) - (boxCenter(b)?.cy ?? Infinity),
+        )
+      : arr;
+
+  const enCandidates = byPosition(
+    deduped.filter(
       (e) =>
-        /[A-Za-z]/.test(e.text) &&
-        !EN_NOISE_RE.test(e.text) &&
+        !used.has(e) &&
+        (e.score === 0 || e.score >= NAME_SCORE_MIN) &&
+        isPureEnglishText(e.text) &&
         !EN_LABEL_RE.test(e.text.trim()),
-    )
-    .sort((a, b) => {
-      const ay = boxCenter(a)?.cy ?? Infinity;
-      const by = boxCenter(b)?.cy ?? Infinity;
-      if (ay !== by) return ay - by;
-      return b.score - a.score;
-    });
+    ),
+  );
+  const jpCandidates = byPosition(
+    deduped.filter(
+      (e) =>
+        !used.has(e) &&
+        (e.score === 0 || e.score >= NAME_SCORE_MIN) &&
+        !isPureEnglishText(e.text) &&
+        /[\u3040-\u30ff\u4e00-\u9fff]/.test(e.text) &&
+        e.text.trim().length >= 2,
+    ),
+  );
+
+  const name = jpCandidates[0]?.text.trim() ?? '';
+  const moveName = jpCandidates[1]?.text.trim() ?? '';
+  const specialMoveName = jpCandidates[2]?.text.trim() ?? '';
+  const nameEn = enCandidates[0]?.text.trim() ?? '';
+  const moveNameEn = enCandidates[1]?.text.trim() ?? '';
+  const specialMoveNameEn = enCandidates[2]?.text.trim() ?? '';
+
+  const gimmickType =
+    specialMoveName === 'テラバースト' ||
+    specialMoveNameEn.trim().toLowerCase() === 'tera blast'
+      ? 'テラスタル'
+      : '';
 
   return {
     pickCode,
@@ -169,13 +292,14 @@ export function suggestFromTexts(texts) {
     spAtk: stats.spAtk,
     spDef: stats.spDef,
     name,
-    moveName: moveCandidates[0]?.text.trim() ?? '',
-    specialMoveName: moveCandidates[1]?.text.trim() ?? '',
+    nameEn,
+    moveName,
+    moveNameEn,
+    specialMoveName,
+    specialMoveNameEn,
     rankTier,
     specialTag,
     category,
-    nameEn: enCandidates[0]?.text.trim() ?? '',
-    moveNameEn: enCandidates[1]?.text.trim() ?? '',
-    specialMoveNameEn: enCandidates[2]?.text.trim() ?? '',
+    gimmickType,
   };
 }
