@@ -208,7 +208,18 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-006_front.png",
       back: "/picks/2-4-006_back.png",
     },
-    megaForm: null
+    megaForm: {
+      name: "メガバンギラス",
+      type1: "いわ",
+      type2: "あく",
+      atk: 180,
+      def: 140,
+      spd: 3,
+      sprites: {
+      front: "/picks/2-4-006_mega_front.png",
+      back: "/picks/2-4-006_mega_back.png",
+    }
+    }
   },
   {
     id: "pick_1797305771479",
@@ -230,7 +241,18 @@ export const POKEMON_MASTER = [
       front: "/picks/2-5-007_front.png",
       back: "/picks/2-5-007_back.png",
     },
-    megaForm: null
+    megaForm: {
+      name: "メガエンブオー",
+      type1: "ほのお",
+      type2: "かくとう",
+      atk: 175,
+      def: 95,
+      spd: 4,
+      sprites: {
+      front: "/picks/2-5-007_mega_front.png",
+      back: "/picks/2-5-007_mega_back.png",
+    }
+    }
   },
   {
     id: "pick_1797306228697",
