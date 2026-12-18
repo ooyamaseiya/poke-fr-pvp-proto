@@ -232,14 +232,18 @@ export function suggestFromTexts(texts) {
     }
   }
 
-  let category = '';
-  for (const e of deduped) {
-    if (used.has(e)) continue;
-    if (/[ぁ-んァ-ヶー]+ポケモン$/.test(e.text.trim())) {
-      category = e.text.trim();
-      used.add(e);
-      break;
-    }
+  // `ポケモン` を含む行（漢字・記号混じりの分類）は全部で技名候補から除外し、
+  // 末尾で終わる行を優先して category 採用する
+  const categoryCandidates = deduped.filter(
+    (e) => !used.has(e) && /ポケモン/.test(e.text),
+  );
+  const catEntry =
+    categoryCandidates.find((e) => /ポケモン\s*$/.test(e.text.trim())) ||
+    categoryCandidates[0] ||
+    null;
+  const category = catEntry ? catEntry.text.trim() : '';
+  for (const e of categoryCandidates) {
+    used.add(e);
   }
 
   // 名前・技名は画面上部の出現順（box 座標の cy 昇順、box なしなら元々の出現順）に割り当てる

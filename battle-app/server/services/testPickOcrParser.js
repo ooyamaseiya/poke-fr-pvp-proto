@@ -142,6 +142,51 @@ for (const [label, r] of [
   });
 }
 
+// --- 分類（category）判定緩和：漢字混じり・末尾記号付きのパターン ---
+const KANJI_CAT_TEXTS = [
+  { text: '2-1-009', score: 0.99, box: [] },
+  { text: 'サーナイト', score: 0.98, box: [] },
+  { text: '雷光ポケモン', score: 0.95, box: [] },
+  { text: 'マジカルシャイン', score: 0.92, box: [] },
+];
+const SUFFIX_CAT_TEXTS = [
+  { text: '2-1-009', score: 0.99, box: [] },
+  { text: 'サーナイト', score: 0.98, box: [] },
+  { text: 'ほうようポケモン・', score: 0.92, box: [] },
+  { text: 'マジカルシャイン', score: 0.92, box: [] },
+];
+const CANI_TEXTS = [
+  { text: '2-1-009', score: 0.99, box: [] },
+  { text: 'サーナイト', score: 0.98, box: [] },
+  { text: 'ほうようポケモン', score: 0.93, box: [] },
+  { text: 'ほうようポケモン', score: 0.93, box: [] },
+  { text: 'マジカルシャイン', score: 0.92, box: [] },
+];
+
+console.log('\n=== 分類（category）判定緩和 ===');
+const kanjiCat = suggestFromTexts(KANJI_CAT_TEXTS);
+const suffixCat = suggestFromTexts(SUFFIX_CAT_TEXTS);
+const dupCat = suggestFromTexts(CANI_TEXTS);
+
+check('漢字混じり分類: category === "雷光ポケモン"', () =>
+  assert.equal(kanjiCat.category, '雷光ポケモン'),
+);
+check('漢字混じり分類: 技名欄に混入しない', () => {
+  assert.equal(kanjiCat.moveName, 'マジカルシャイン');
+  assert.ok(!kanjiCat.moveName.includes('ポケモン'));
+});
+check('末尾記号付き分類: category === "ほうようポケモン・"', () =>
+  assert.equal(suffixCat.category, 'ほうようポケモン・'),
+);
+check('末尾記号付き分類: 技名欄に混入しない', () => {
+  assert.equal(suffixCat.moveName, 'マジカルシャイン');
+  assert.ok(!suffixCat.moveName.includes('ポケモン'));
+});
+check('二重検出: category === "ほうようポケモン" かつ技名欄に混入しない', () => {
+  assert.equal(dupCat.category, 'ほうようポケモン');
+  assert.equal(dupCat.moveName, 'マジカルシャイン');
+});
+
 if (failures > 0) {
   console.error(`\n${failures} 件のテストが失敗しました`);
   process.exit(1);
