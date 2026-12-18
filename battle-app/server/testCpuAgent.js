@@ -49,19 +49,19 @@ function makePokemon(name, { maxHp = 100, atk = 100, def = 100, spd = 3, current
 // ---------------------------------------------------------------------------
 console.log('\nchooseAttackIndex');
 
-// 1. random：ひんし 1体・疲労中 1体・元気 1体 → 疲労中も候補のため 0/2 を返す
-test('random: 疲労中も候補（ひんしのみ除外）', () => {
+// 1. random：ひんし 1体・疲労中 1体・元気 1体 → 元気な 1体（index 2）を必ず返す
+test('random: 元気な 1体だけを必ず選択する', () => {
   const room = {
     P2: {
       field: [
-        makePokemon('A', { fatigueTurns: 2 }), // 疲労中（候補）
+        makePokemon('A', { fatigueTurns: 2 }), // 疲労中（候補外）
         makePokemon('B', { isFainted: true }), // ひんし（候補外）
-        makePokemon('C'),                      // 元気（候補）
+        makePokemon('C'),                      // 元気（唯一の候補）
       ],
     },
   };
   const idx = chooseAttackIndex(room, 'P2', 'random');
-  assert.ok(idx === 0 || idx === 2, `idx=${idx}`);
+  assert.equal(idx, 2);
 });
 
 // 2. random：3体すべてひんし → null
@@ -116,34 +116,19 @@ test('normal: atk・spd 最大の元気な候補を選ぶ', () => {
   assert.equal(idx, 1);
 });
 
-// 補足：normal でもひんしは候補から除外される（疲労中は候補）
-test('normal: ひんしのみ候補から除外（疲労中は候補）', () => {
+// 補足：normal でも疲労中・ひんしは候補から除外される
+test('normal: 疲労中・ひんしは候補から除外される', () => {
   const room = {
     P2: {
       field: [
-        makePokemon('A', { atk: 500, spd: 10, fatigueTurns: 2 }), // 疲労中 → 候補（スコア減衰: 515）
+        makePokemon('A', { atk: 500, spd: 10, fatigueTurns: 2 }), // 疲労中 → 除外
         makePokemon('B', { atk: 500, spd: 10, isFainted: true }), // ひんし → 除外
-        makePokemon('C', { atk: 100, spd: 3 }),                  // 元気（スコア: 156）
+        makePokemon('C', { atk: 100, spd: 3 }),                  // 唯一の候補
       ],
     },
   };
   const idx = chooseAttackIndex(room, 'P2', 'normal');
-  assert.equal(idx, 0);
-});
-
-// 補足：normal では疲労がスコアを下げ、同等の元気個体が優先される
-test('normal: 疲労でスコア減衰し同等の元気個体を選ぶ', () => {
-  const room = {
-    P2: {
-      field: [
-        makePokemon('A', { atk: 120, spd: 3, fatigueTurns: 2 }), // 146
-        makePokemon('B', { atk: 120, spd: 3 }),                  // 176（最高）
-        makePokemon('C', { atk: 100, spd: 3 }),                  // 156
-      ],
-    },
-  };
-  const idx = chooseAttackIndex(room, 'P2', 'normal');
-  assert.equal(idx, 1);
+  assert.equal(idx, 2);
 });
 
 // 補足：未知の level は random にフォールバック（有効なインデックスを返す）

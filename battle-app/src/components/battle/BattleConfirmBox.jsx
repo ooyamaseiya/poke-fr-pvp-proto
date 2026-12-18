@@ -1,10 +1,6 @@
 import TypeBadge from "../TypeBadge.jsx";
 import { useI18n } from "../../i18n/i18n.jsx";
-import {
-  BALANCE_CONFIG,
-  canUseGimmick,
-  hasMegaForm,
-} from "../../utils/battleLogic.js";
+import { canUseGimmick, hasMegaForm } from "../../utils/battleLogic.js";
 
 // ギミック技は独立データを持たず、通常技の同一技名に gimmickType 種別を付与する
 // 仕様のため、ギミック選択肢の技名は pokemon.moveName を流用する
@@ -17,12 +13,6 @@ export default function BattleConfirmBox({
   selectedMoveKind = "normal",
 }) {
   const { t } = useI18n();
-  const isFatigued = Number(pokemon.fatigueTurns) > 0;
-  const baseAtk = pokemon.atk ?? 100;
-  const fatiguedAtk = Math.max(
-    1,
-    Math.floor(baseAtk * BALANCE_CONFIG.fatigueAtkMultiplier),
-  );
   const canGimmick = canUseGimmick(pokemon, remainingGimmickUses);
   const moveName = pokemon.moveName || t("battle.defaultMove");
   const isGimmickSelected = selectedMoveKind === "gimmick" && canGimmick;
@@ -56,21 +46,8 @@ export default function BattleConfirmBox({
               {t("battle.confirmPower", { power: pokemon.movePower })}
             </span>
           ) : null}
-          {isFatigued && (
-            <span
-              className="battle-confirm-tag"
-              title={t("battle.fatigueTitle", { turns: pokemon.fatigueTurns })}
-            >
-              💦{pokemon.fatigueTurns}
-            </span>
-          )}
           <span className="battle-confirm-stat">
-            {isFatigued
-              ? t("battle.confirmAtkFatigued", {
-                  from: baseAtk,
-                  to: fatiguedAtk,
-                })
-              : t("battle.confirmAtk", { atk: baseAtk })}
+            {t("battle.confirmAtk", { atk: pokemon.atk ?? 100 })}
           </span>
           <span className="battle-confirm-stat">
             {t("battle.confirmSpd", { spd: pokemon.spd ?? 0 })}

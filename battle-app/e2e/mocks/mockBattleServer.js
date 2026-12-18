@@ -124,16 +124,25 @@ function applyFixedDamageAttack(attacker, defenderField) {
 }
 
 /**
- * 疲労更新（攻撃したポケモンは fatigueTurns=2、それ以外は -1 下限0）。
+ * 疲労更新（攻撃したポケモンは fatigueTurns=2、それ以外は -1 下限0、詰み防止）。
  */
 function updateFatigue(field, attackedSet) {
-  return field.map((p, i) => {
+  const decremented = field.map((p, i) => {
     const wasAttacker = attackedSet.has(i);
     let fatigue = p.fatigueTurns;
     if (!wasAttacker && fatigue > 0) fatigue = Math.max(0, fatigue - 1);
     if (wasAttacker) fatigue = 2;
     return { ...p, fatigueTurns: fatigue };
   });
+  // 詰み防止
+  const survivors = decremented.filter((p) => !p.isFainted);
+  if (survivors.length > 0 && survivors.every((p) => p.fatigueTurns > 0)) {
+    const minFatigue = Math.min(...survivors.map((p) => p.fatigueTurns));
+    return decremented.map((p) =>
+      p.isFainted ? p : { ...p, fatigueTurns: Math.max(0, p.fatigueTurns - minFatigue) }
+    );
+  }
+  return decremented;
 }
 
 /**
@@ -329,11 +338,15 @@ function resolveTurn(room, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = fa
 }
 
 /**
- * CPU 自動攻撃選択：先頭の生存ポケモンを返す（決定論的、疲労中も選択可）。
+ * CPU 自動攻撃選択：先頭の生存・非疲労ポケモンを返す（決定論的）。
  */
 function cpuChooseAttackIndex(room, playerKey) {
   const field = room[playerKey].field;
   if (!field || field.length === 0) return null;
+  for (let i = 0; i < field.length; i++) {
+    if (field[i] && !field[i].isFainted && (field[i].fatigueTurns ?? 0) === 0) return i;
+  }
+  // 全員疲労中：先頭の生存ポケモン
   const firstAlive = field.findIndex((p) => p && !p.isFainted);
   return firstAlive === -1 ? null : firstAlive;
 }
@@ -767,6 +780,9 @@ export function createMockBattleServer() {
       const pokemon = side.field[idx];
       if (pokemon.isFainted || pokemon.currentHp <= 0) {
         throw { status: 400, message: "戦闘不能のポケモンは選択できません" };
+      }
+      if (pokemon.fatigueTurns > 0) {
+        throw { status: 400, message: "疲労中のポケモンは選択できません" };
       }
 
       // ギミック有効性チェック

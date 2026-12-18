@@ -273,29 +273,6 @@ const T6 = 6;
   );
 }
 
-// 疲労デバフ（useGimmick: true のときは (atk + gimmickBonus) * fatigueAtkMultiplier）
-{
-  const opts = { isCritical: false, variance: 1 };
-  const normalAtk = { atk: 100, gimmickType: "MEGA", fatigueTurns: 0 };
-  const fatiguedAtk = { atk: 100, gimmickType: "MEGA", fatigueTurns: 2 };
-  const def = { def: 100, type1: "ノーマル" };
-  const dNormal = calculateDamage(normalAtk, def, {
-    ...opts,
-    useGimmick: true,
-  });
-  const dFatigued = calculateDamage(fatiguedAtk, def, {
-    ...opts,
-    useGimmick: true,
-  });
-  // (100+20)*0.75*0.55 - 100*0.25 = 49.5 - 25 = 24.5 -> floor 24
-  check(
-    "calculateDamage: 疲労中+ギミックはボーナス込みで fatigueAtkMultiplier を適用（24 < 41）",
-    dFatigued.damage < dNormal.damage &&
-      dFatigued.damage === 24 &&
-      dNormal.damage === 41,
-  );
-}
-
 // evaluateGimmickTiming：ジャスト(0.75)でPERFECT、0.85でGOOD、0.2でMISS
 {
   const perfect = evaluateGimmickTiming(0.75);

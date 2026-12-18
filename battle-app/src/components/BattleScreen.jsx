@@ -787,7 +787,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         useGimmick={useGimmick}
         getTopCardProps={(p, i) => {
           const selectable =
-            turnPhase === PHASE_SELECT_P2 && !isAnimating && !p.isFainted;
+            turnPhase === PHASE_SELECT_P2 &&
+            !isAnimating &&
+            !p.isFainted &&
+            p.fatigueTurns === 0;
           const extraClassName =
             turnPhase === PHASE_SPEED_RESULT && i === p2SelectedIndex
               ? "battle-card-selected battle-card-selected-p2"
@@ -810,7 +813,10 @@ export default function BattleScreen({ p1Team, p2Team, onBack }) {
         }}
         getBottomCardProps={(p, i) => {
           const selectable =
-            turnPhase === PHASE_SELECT_P1 && !isAnimating && !p.isFainted;
+            turnPhase === PHASE_SELECT_P1 &&
+            !isAnimating &&
+            !p.isFainted &&
+            p.fatigueTurns === 0;
           const extraClassName =
             turnPhase === PHASE_SPEED_RESULT && i === p1SelectedIndex
               ? "battle-card-selected battle-card-selected-p1"

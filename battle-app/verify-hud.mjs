@@ -236,13 +236,11 @@ await page.screenshot({ path: "/tmp/opencode/hud_layout.png" });
     "STATE: 敵HUDのHPバーが減少（100%未満）",
     fillWidth.length === 3 && fillWidth.some((w) => w !== "" && w !== "100%")
   );
-  // 疲労中の味方も選択可能（cursor pointer）
-  const cursor = await page.evaluate(
-    () =>
-      getComputedStyle(document.querySelectorAll(".hud-player .hud-card")[1])
-        .cursor,
+  // 疲労中の味方は選択不可（cursor 非pointer）
+  const cursor = await page.evaluate(() =>
+    getComputedStyle(document.querySelectorAll(".hud-player .hud-card")[1]).cursor
   );
-  check("STATE: 疲労中の味方HUDカードは選択可能", cursor === "pointer");
+  check("STATE: 疲労中の味方HUDカードは選択不可", cursor !== "pointer");
 }
 await page.screenshot({ path: "/tmp/opencode/hud_t1.png" });
 

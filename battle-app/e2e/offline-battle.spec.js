@@ -11,7 +11,7 @@
 //      → バトル内手渡し（「P2 じゅんび OK！」）
 //   5. P2 の仮選択（相手側カード）→ OK → すばやさ先攻判定 → ターン演出完走
 //      → TURN 2/6
-//   6. 攻撃した両ポケモンに疲労バッジ（💦2）・疲労中も選択可能
+//   6. 攻撃した両ポケモンに疲労バッジ（💦2）・選択不可
 //   7.「HPリセット」→ TURN 1/6 復帰・疲労消滅・HP 全回復
 // モックサーバーと Vite は playwright.config.js の webServer により自動起動される。
 // オフラインモードは API を使わないが、统一ルールとして
@@ -112,7 +112,7 @@ test("オフライン：P1エントリー → 手渡し → P2エントリー �
 // 1ターン完走：P1仮選択 → 手渡し → P2仮選択 → 演出 → TURN 2/6 ＋ 疲労
 // ---------------------------------------------------------------------------
 
-test("オフライン：P1選択 → 手渡し → P2選択 → TURN 2/6・疲労バッジ（💦2）・疲労中も選択可能", async ({
+test("オフライン：P1選択 → 手渡し → P2選択 → TURN 2/6・疲労バッジ（💦2）・選択不可", async ({
   page,
 }) => {
   const pageErrors = trackPageErrors(page);
@@ -168,11 +168,11 @@ test("オフライン：P1選択 → 手渡し → P2選択 → TURN 2/6・疲�
   expect(await page.locator(".hud-fatigue").count()).toBe(2);
   await expect(page.locator(".hud-fatigue").first()).toHaveText("💦2");
 
-  // ---- 疲労中のカードも選択可能 ----
+  // ---- 疲労中のカードは選択不可 ----
   // SELECT_P1 フェーズでは味方側のみ選択可能（P2側は P2 のターンで有効）：
-  // 疲労中のユキノオーも含めた3体
-  expect(await page.locator(".battle-card-selectable").count()).toBe(3);
-  expect(await page.locator(".hud-card-selectable").count()).toBe(3);
+  // 疲労中のユキノオーを除外した2体
+  expect(await page.locator(".battle-card-selectable").count()).toBe(2);
+  expect(await page.locator(".hud-card-selectable").count()).toBe(2);
   expect(pageErrors).toEqual([]);
 });
 

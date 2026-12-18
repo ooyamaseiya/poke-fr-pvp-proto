@@ -7,8 +7,6 @@
 //
 // 純粋性：引数で受け取った room / 配列を破壊的に変更（mutate）しない。
 
-import { FATIGUE_ATK_MULTIPLIER } from './services/battleEngine.js';
-
 // ---------------------------------------------------------------------------
 // 内部ヘルパー
 // ---------------------------------------------------------------------------
@@ -66,10 +64,10 @@ export function chooseAttackIndex(room, playerKey = 'P2', level = 'random') {
   const field = getSideArray(room, playerKey, 'field');
   if (field.length === 0) return null;
 
-  // 選択可能候補：生存ポケモンのインデックス（疲労中も選択可能）
+  // 選択可能候補：生存かつ疲労でないポケモンのインデックス
   const candidates = [];
   field.forEach((p, i) => {
-    if (p && !p.isFainted) {
+    if (p && !p.isFainted && (p.fatigueTurns ?? 0) === 0) {
       candidates.push(i);
     }
   });
@@ -95,10 +93,8 @@ export function chooseAttackIndex(room, playerKey = 'P2', level = 'random') {
   // 相手フィールド（生存ポケモン）は将来の AI 対戦で拡張するために
   // 取得可能であり、現在の基本ヒューリスティックでは上記の個体スコアを
   // 用いる（BattleScreen のダメージ計算と同等の寄与を持つ）。
-  // 疲労中は火力が下がるため、atk 部分に fatigueAtkMultiplier を掛ける
   const score = (p) => {
-    const atk =
-      (p.atk ?? 100) * ((p.fatigueTurns ?? 0) > 0 ? FATIGUE_ATK_MULTIPLIER : 1);
+    const atk = p.atk ?? 100;
     const spd = p.spd ?? 3;
     const currentHp = p.currentHp ?? p.maxHp ?? 0;
     const maxHp = Math.max(1, p.maxHp ?? 1);

@@ -634,7 +634,8 @@ export default function OnlineBattleScreen({
         pendingPokemon={pendingPokemon}
         pendingSide={pendingPokemon ? "player" : null}
         getBottomCardProps={(p, i) => {
-          const selectable = canSelectBase && !p.isFainted;
+          const selectable =
+            canSelectBase && !p.isFainted && p.fatigueTurns === 0;
           return {
             selectable,
             extraClassName:

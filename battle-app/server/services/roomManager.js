@@ -395,6 +395,9 @@ export function selectPokemon(code, player, index, useGimmick = false, gimmickCh
   if (pokemon.isFainted || pokemon.currentHp <= 0) {
     throw new RoomError(400, '戦闘不能のポケモンは選択できません');
   }
+  if (pokemon.fatigueTurns > 0) {
+    throw new RoomError(400, '疲労中のポケモンは選択できません');
+  }
 
   // ギミック有効性チェック：不正な useGimmick は false にフォールバック
   const validUseGimmick =

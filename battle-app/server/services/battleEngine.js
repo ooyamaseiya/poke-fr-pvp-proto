@@ -126,8 +126,6 @@ const SPREAD_MULTIPLIERS = {
   3: 0.7,
 };
 const SWITCH_IN_GUARD_MULTIPLIER = 0.75;
-export const FATIGUE_DURATION = 2;
-export const FATIGUE_ATK_MULTIPLIER = 0.75;
 
 const DEFAULT_TYPE = 'ノーマル';
 
@@ -177,11 +175,7 @@ export function calculateBaseDamage(attacker, defender, options = {}) {
     options.useGimmick && attacker?.gimmickType && !hasMegaForm(attacker)
       ? GIMMICK_ATK_BONUS
       : 0;
-  // 疲労中はボーナス込みの攻撃値に倍率を掛け、下限 1 を確保する
-  const isFatigued = Number(attacker?.fatigueTurns) > 0;
-  const fatigueMult = isFatigued ? FATIGUE_ATK_MULTIPLIER : 1.0;
-  const effectiveAtk = Math.max(1, (atkStat + gimmickBonus) * fatigueMult);
-  const statDiff = effectiveAtk * 0.55 - defStat * 0.25;
+  const statDiff = (atkStat + gimmickBonus) * 0.55 - defStat * 0.25;
   return Math.max(1, statDiff * (movePower / 100));
 }
 
@@ -272,7 +266,7 @@ export function applyAoeAttack(attacker, defenderField, options = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// ④ 疲労更新（BattleScreen.jsx の updateFatigue と同一仕様）
+// ④ 疲労更新＆詰み防止（BattleScreen.jsx の updateFatigue / preventSoftlock と同一仕様）
 // ---------------------------------------------------------------------------
 
 /**
@@ -296,18 +290,21 @@ export function preventSoftlock(field) {
 /**
  * 疲労状態の更新：
  * 1. このターン攻撃していないポケモンで fatigueTurns > 0 なら -1（下限 0）
- * 2. このターン攻撃したポケモン（attackedSet）は fatigueTurns = FATIGUE_DURATION（上書き・累積しない）
+ * 2. このターン攻撃したポケモン（attackedSet）は fatigueTurns = 2
+ * 3. 詰み防止ルールを適用
  */
 export function updateFatigue(field, attackedSet) {
-  return field.map((p, i) => {
+  const decremented = field.map((p, i) => {
     const wasAttacker = attackedSet.has(i);
     let fatigue = p.fatigueTurns;
     // 1. 攻撃していないポケモンだけ減らす
     if (!wasAttacker && fatigue > 0) fatigue = Math.max(0, fatigue - 1);
-    // 2. 攻撃したポケモンは FATIGUE_DURATION にセット
-    if (wasAttacker) fatigue = FATIGUE_DURATION;
+    // 2. 攻撃したポケモンは 2 にセット
+    if (wasAttacker) fatigue = 2;
     return { ...p, fatigueTurns: fatigue };
   });
+  // 3. 詰み防止
+  return preventSoftlock(decremented);
 }
 
 // ---------------------------------------------------------------------------

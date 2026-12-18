@@ -85,15 +85,17 @@ function mk(name, { hp = 100, maxHp = 100, isFainted = false, fatigue = 0 } = {}
   check("preventSoftlock: 生存1体疲労 → 0（選択可能）", out[0].fatigueTurns === 0);
 }
 
-// --- updateFatigue の総合（減算+付与）---
+// --- updateFatigue の総合（減算+付与+詰み防止が連携）---
 {
-  // 生存2体、攻撃者が1体。
+  // 生存2体、攻撃者が1体。前のターン攻撃者(2)と攻撃済み(0)。
   // T: A(疲労2, 非攻撃), B(疲労0, 攻撃)
   // 減算: A 2->1, B は攻撃 → 2
+  // 詰み防止: 生存 A=1, B=2 → 全員疲労 → min=1 → A=0, B=1
   const field = [mk("A", { fatigue: 2 }), mk("B", { fatigue: 0 })];
   const out = updateFatigue(field, new Set([1]));
-  check("updateFatigue: A(2,非攻)->1", out[0].fatigueTurns === 1);
-  check("updateFatigue: B(0,攻)->2", out[1].fatigueTurns === 2);
+  check("updateFatigue+softlock: A(2,非攻)->0", out[0].fatigueTurns === 0);
+  check("updateFatigue+softlock: B(0,攻)->1", out[1].fatigueTurns === 1);
+  check("updateFatigue+softlock: 最低1体は選択可能", out.some((p) => p.fatigueTurns === 0));
 }
 
 await server.close();

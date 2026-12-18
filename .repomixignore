@@ -2,7 +2,7 @@ _.png
 _.jpeg
 _.jpg
 _.wasm
-.onnx
+\_.onnx
 ocr_server/models/frienda_orient_cls.onnx
 battle-app/public/models/pick_detector.onnx
 battle-app/public/frienda_pick_cls.onnx
@@ -14,7 +14,6 @@ battle-app/dist/**
 battle-app/e2e/**
 battle-app/public/models/**
 battle-app/public/voices/**
-battle-app/server
 instructions/
 human_todos
 README.md
