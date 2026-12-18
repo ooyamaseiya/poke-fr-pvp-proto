@@ -45,12 +45,11 @@ function makeTeam(focusPokemon = null) {
   return [focusPokemon, ...shuffle(rest).slice(0, TEAM_SIZE - 1)];
 }
 
-// 疲労 0・生存ポケモンからランダムに1体を選ぶ。
-// preventSoftlock が生存ポケモンに選択可能を必ず残すため candidates は空にならない。
+// 生存ポケモンからランダムに1体を選ぶ（疲労中も選択可能）
 function pickActionable(field) {
   const candidates = [];
   for (let i = 0; i < field.length; i++) {
-    if (!field[i].isFainted && field[i].fatigueTurns === 0) candidates.push(i);
+    if (!field[i].isFainted) candidates.push(i);
   }
   return candidates[Math.floor(Math.random() * candidates.length)];
 }
@@ -79,14 +78,19 @@ function scoreAgainstField(attacker, defenderField) {
 }
 
 // type-speed 系戦術：相手フィールドに対する相性スコア最大の行動可能ポケモンを選ぶ
+// 疲労中は火力が下がるため、スコアに fatigueAtkMultiplier を掛けて評価する
 function pickTactical(field, oppField) {
   let best = -1;
   let bestScore = -Infinity;
   for (let i = 0; i < field.length; i++) {
-    if (field[i].isFainted || field[i].fatigueTurns > 0) continue;
+    if (field[i].isFainted) continue;
     const { score } = scoreAgainstField(field[i], oppField);
-    if (score > bestScore) {
-      bestScore = score;
+    const adjustedScore =
+      field[i].fatigueTurns > 0
+        ? score * BALANCE_CONFIG.fatigueAtkMultiplier
+        : score;
+    if (adjustedScore > bestScore) {
+      bestScore = adjustedScore;
       best = i;
     }
   }

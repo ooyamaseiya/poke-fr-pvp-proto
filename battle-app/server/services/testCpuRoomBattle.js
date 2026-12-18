@@ -148,15 +148,15 @@ try {
   });
 
   // ================= 3. 1 試合完走（P1 の操作のみ、ひんし交代含む） =================
-  // SELECT なら元気な先頭（疲労・ひんしなし）の先頭ポケモンを、
-  // REPLACE なら控えの先頭を P1 が選択するだけ。
+  // SELECT なら生存している先頭ポケモンを、
+  // REPLACE なら控えの先頭を P1 が選択するだけ（疲労は選択をブロックしない）。
   // CPU（P2）のひんし交代はサーバーの自動応答フックが処理する。
   let ops = 0;
   while (r.data.state.status !== 'RESULT' && ops < 40) {
     const st = r.data.state;
     if (st.status === 'SELECT') {
       const idx = st.players.P1.field.findIndex(
-        (p) => !p.isFainted && p.fatigueTurns === 0,
+        (p) => !p.isFainted,
       );
       check(`操作 #${ops + 1}: P1 に選択可能なポケモンがいる（idx=${idx}）`, () =>
         assert.ok(idx >= 0));

@@ -207,7 +207,7 @@ test("オーディオトグル：SE / こえ / BGM の aria-pressed 切り替え
 // バトル画面：攻撃実行・演出・疲労
 // ---------------------------------------------------------------------------
 
-test("攻撃実行：演出完了で TURN 2/6、疲労バッジ（💦2）と選択不可", async ({ page }) => {
+test("攻撃実行：演出完了で TURN 2/6、疲労バッジ（💦2）・疲労中も選択可能", async ({ page }) => {
   const pageErrors = trackPageErrors(page);
   await setupCpuBattle(page);
 
@@ -229,11 +229,11 @@ test("攻撃実行：演出完了で TURN 2/6、疲労バッジ（💦2）と選
   });
   await expect(page.locator(".hud-fatigue").first()).toHaveText("💦2");
 
-  // 疲労中のカードが .battle-card-selectable / .hud-card-selectable から外れて選択不可
-  await expect(page.locator(".battle-card-selectable")).toHaveCount(2, {
+  // 疲労中のカードも .battle-card-selectable / .hud-card-selectable に含まれて選択可能
+  await expect(page.locator(".battle-card-selectable")).toHaveCount(3, {
     timeout: 30_000,
   });
-  await expect(page.locator(".hud-card-selectable")).toHaveCount(2, {
+  await expect(page.locator(".hud-card-selectable")).toHaveCount(3, {
     timeout: 30_000,
   });
   expect(pageErrors).toEqual([]);

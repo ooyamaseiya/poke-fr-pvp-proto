@@ -1,0 +1,20 @@
+_.png
+_.jpeg
+_.jpg
+_.wasm
+_.onnx
+.mp3
+.wav
+.webp
+\*.sqlite
+dist/**
+e2e/**
+public/models/**
+public/voices/**
+server/**
+
+# 一時デバッグ・スクショ用ディレクトリ
+
+output/**
+playwright-report/**
+test-results/\*\*

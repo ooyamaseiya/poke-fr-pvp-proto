@@ -201,30 +201,12 @@ try {
   });
 
   // ================= 7. ターン2〜6（疲労管理・両者攻撃・勝敗） =================
-  // P1 の疲労サイクル: T1 idx0 攻撃 → [2,0,0] → T2 idx1, T3 idx2, T4 idx0,
-  // T5 idx1, T6 idx2 の順で選択可能（疲労 2 → 毎ターン -1 の仕様）。
-  // P2 の疲労サイクル: T2〜T6 で idx0,1,2,0,1 の順。
+  // 疲労は選択をブロックしない（攻撃者は疲労 2 に上書き、他は毎ターン -1 の仕様）。
+  // 以下はインデックスをローテーションするみの選択。
   const p1Picks = [1, 2, 0, 1, 2]; // ターン 2〜6 の P1 選択
   const p2Picks = [0, 1, 2, 0, 1]; // ターン 2〜6 の P2 選択
-  const p1Blocked = [
-    { turn: 2, index: 0 }, // 疲労2
-    { turn: 3, index: 0 }, // 疲労1
-    { turn: 3, index: 1 }, // 疲労2
-  ];
 
   for (let t = 2; t <= 6; t++) {
-    for (const blocked of p1Blocked.filter((b) => b.turn === t)) {
-      const br = await api('POST', `/api/rooms/${code}/select`, {
-        player: 'P1',
-        index: blocked.index,
-      });
-      check(`T${t}: P1 idx${blocked.index}（疲労中）の選択は 400`, () =>
-        assert.equal(br.status, 400));
-    }
-    if (t === 3) {
-      const br = await api('POST', `/api/rooms/${code}/select`, { player: 'P2', index: 0 });
-      check('T3: P2 idx0（疲労中）の選択は 400', () => assert.equal(br.status, 400));
-    }
     if (t === 2) {
       const br = await api('POST', `/api/rooms/${code}/select`, { player: 'P1', index: 5 });
       check('T2: 範囲外 index の選択は 400', () => assert.equal(br.status, 400));

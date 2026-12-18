@@ -8,6 +8,8 @@ export const BALANCE_CONFIG = {
   atkMultiplier: 0.55,
   defMultiplier: 0.25,
   minDamage: 10,
+  fatigueDuration: 2,
+  fatigueAtkMultiplier: 0.75,
   criticalRate: 0.1,
   criticalMultiplier: 1.5,
   spreadMultipliers: {
@@ -179,8 +181,12 @@ export function calculateBaseDamage(attacker, defender, options = {}) {
     options.useGimmick && hasValidGimmick(attacker) && !hasMegaForm(attacker)
       ? BALANCE_CONFIG.gimmickAtkBonus
       : 0;
+  // 疲労中はボーナス込みの攻撃値に倍率を掛け、下限 1 を確保する
+  const isFatigued = Number(attacker?.fatigueTurns) > 0;
+  const fatigueMult = isFatigued ? BALANCE_CONFIG.fatigueAtkMultiplier : 1.0;
+  const effectiveAtk = Math.max(1, (atkStat + gimmickBonus) * fatigueMult);
   const statDiff =
-    (atkStat + gimmickBonus) * BALANCE_CONFIG.atkMultiplier -
+    effectiveAtk * BALANCE_CONFIG.atkMultiplier -
     defStat * BALANCE_CONFIG.defMultiplier;
   return Math.max(1, statDiff * (movePower / 100));
 }
@@ -277,16 +283,15 @@ export function preventSoftlock(field) {
   );
 }
 
-// 疲労状態の更新（非攻撃 -1 / 攻撃 2 / 詰み防止）
+// 疲労状態の更新（非攻撃 -1 / 攻撃は fatigueDuration に上書き・累積しない）
 export function updateFatigue(field, attacked) {
-  const decremented = field.map((p, i) => {
+  return field.map((p, i) => {
     const wasAttacker = attacked.has(i);
     let fatigue = p.fatigueTurns;
     if (!wasAttacker && fatigue > 0) fatigue = Math.max(0, fatigue - 1);
-    if (wasAttacker) fatigue = 2;
+    if (wasAttacker) fatigue = BALANCE_CONFIG.fatigueDuration;
     return { ...p, fatigueTurns: fatigue };
   });
-  return preventSoftlock(decremented);
 }
 
 export function determineTurnOrder(p1Pokemon, p2Pokemon) {
