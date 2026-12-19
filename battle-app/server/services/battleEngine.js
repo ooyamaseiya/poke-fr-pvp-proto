@@ -1,11 +1,9 @@
-// バトル計算エンジン（Step Net-1）
-// 既存の BattleScreen.jsx と同じルール・バランスをサーバー側で
+// バトル計算エンジン：クライアント（src/utils/battleLogic.js）と同一ルールを
 // Single Source of Truth として実装する純粋関数群。
 // ESM（package.json の "type": "module" に合わせる）。
 
-// 最大ターン数（BattleScreen.jsx の MAX_TURNS と同一）
+// 最大ターン数（クライアント battleLogic.js の MAX_TURNS と同一）
 export const MAX_TURNS = 6;
-export const MAX_GIMMICK_USES = 2;
 export const GIMMICK_ATK_BONUS = 20;
 
 // ---------------------------------------------------------------------------

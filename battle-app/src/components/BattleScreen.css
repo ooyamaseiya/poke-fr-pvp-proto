@@ -38,12 +38,6 @@
   letter-spacing: 1px;
 }
 
-.battle-header-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .battle-score {
   background: var(--ink);
   color: #fff;
@@ -232,23 +226,10 @@
   z-index: 22;
 }
 
-.battle-card-selected {
-  outline: 3px solid var(--p1);
-  outline-offset: 2px;
-}
-
-.battle-card-selected-p2 {
-  outline-color: var(--p2);
-}
-
 /* 仮選択中のみ適用（目隠し仕様に影響しない） */
 .battle-card-pending {
   outline: 3px dashed var(--p1);
   outline-offset: 2px;
-}
-
-.battle-card-pending-p2 {
-  outline-color: var(--p2);
 }
 
 .battle-card-selectable {
@@ -491,15 +472,6 @@
 
 .hud-card-selectable:active {
   transform: scale(0.96);
-}
-
-.hud-card-selected {
-  outline: 3px solid var(--p1);
-  outline-offset: 2px;
-}
-
-.hud-card-selected-p2 {
-  outline-color: var(--p2);
 }
 
 .hud-card-pending {

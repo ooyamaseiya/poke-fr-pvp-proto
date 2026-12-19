@@ -159,26 +159,5 @@
     "replaceSub": "Pick your next Pokemon!",
     "waitOppReplace": "OPPONENT REPLACING...",
     "battleFinish": "BATTLE FINISH!"
-  },
-  "voice": {
-    "entry_single": "Select 6 Pokemon to battle!",
-    "entry_complete": "All 6 are ready! Press confirm!",
-    "lobby_menu": "Create a room, or enter the code!",
-    "lobby_waiting_opp": "The room is ready! Tell your opponent the code!",
-    "lobby_waiting_team": "Waiting for the opponent's team...",
-    "turn_my": "Tap the Pokemon to attack!",
-    "turn_my_1": "Turn 1! Tap the Pokemon to attack!",
-    "turn_my_2": "Turn 2! Tap the Pokemon to attack!",
-    "turn_my_3": "Turn 3! Tap the Pokemon to attack!",
-    "turn_my_4": "Turn 4! Tap the Pokemon to attack!",
-    "turn_my_5": "Turn 5! Tap the Pokemon to attack!",
-    "turn_final": "Final turn! Tap the Pokemon to attack!",
-    "select_move_choice": "Choose which move to use!",
-    "wait_opp": "Waiting for the opponent...",
-    "replace_my": "Choose the next Pokemon!",
-    "replace_opp": "The opponent is choosing a Pokemon...",
-    "win_my": "You win! Nice!",
-    "lose_my": "Sorry, the opponent wins!",
-    "draw": "It's a draw!"
   }
 }

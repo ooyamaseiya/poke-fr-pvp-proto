@@ -214,7 +214,3 @@ export function playBgm(trackName, { loop = true, volume = 0.3 } = {}) {
 export function stopBgm() {
   teardownAudio();
 }
-
-export function cleanupBgm() {
-  teardownAudio();
-}

@@ -1,6 +1,4 @@
-import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
-
-// バランス係数の単一出力源。個別定数は後方互換のため維持する。
+// バランス係数の単一出力源。全バランス値はこのオブジェクトのみから参照する。
 export const BALANCE_CONFIG = {
   maxTurns: 6,
   maxGimmickUses: 2,
@@ -24,9 +22,6 @@ export const BALANCE_CONFIG = {
 };
 
 export const MAX_TURNS = BALANCE_CONFIG.maxTurns;
-export const FALLBACK_TEAM = POKEMON_MASTER.slice(0, LEAD_COUNT);
-export const MAX_GIMMICK_USES = BALANCE_CONFIG.maxGimmickUses;
-export const GIMMICK_ATK_BONUS = BALANCE_CONFIG.gimmickAtkBonus;
 
 export const INITIAL_ANIM_STATE = {
   phase: "idle",
@@ -84,29 +79,6 @@ export function evaluateGimmickTiming(progress) {
   if (diff <= 0.16) return GIMMICK_TIMING_RESULTS.GOOD;
   return GIMMICK_TIMING_RESULTS.MISS;
 }
-
-export function normalizeTeam(team) {
-  if (!Array.isArray(team) || team.length === 0) return FALLBACK_TEAM;
-  return team.slice(0, LEAD_COUNT);
-}
-
-export function makeField(team) {
-  return team.map((p) => ({
-    ...p,
-    currentHp: p.maxHp,
-    isFainted: false,
-    fatigueTurns: 0,
-    hasSwitchInGuard: false,
-    hasUsedGimmick: false,
-    isMegaEvolved: false,
-  }));
-}
-
-export const CRITICAL_RATE = BALANCE_CONFIG.criticalRate;
-export const CRITICAL_MULTIPLIER = BALANCE_CONFIG.criticalMultiplier;
-export const MIN_DAMAGE = BALANCE_CONFIG.minDamage;
-export const SPREAD_MULTIPLIERS = BALANCE_CONFIG.spreadMultipliers;
-export const SWITCH_IN_GUARD_MULTIPLIER = BALANCE_CONFIG.switchInGuardMultiplier;
 
 // DB はギミック非所持を "なし" という文字列で出力するため除外する
 export function hasValidGimmick(pokemon) {
@@ -168,7 +140,7 @@ export function getEffectiveAttacker(pokemon, useGimmick) {
 }
 
 // 乱数・急所・相性倍率を掛ける前の基礎値。
-// 防御が攻撃を上回る弱攻撃でも 1 以上を確保し、後段の最低保証（MIN_DAMAGE）と急所倍率の
+// 防御が攻撃を上回る弱攻撃でも 1 以上を確保し、後段の最低保証と急所倍率の
 // 掛け算を壊さない。
 export function calculateBaseDamage(attacker, defender, options = {}) {
   const atkStat = Number(attacker?.atk) || 100;

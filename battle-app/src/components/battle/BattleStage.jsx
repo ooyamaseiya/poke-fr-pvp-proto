@@ -78,7 +78,6 @@ function PokemonCard({
 function HudCard({
   pokemon,
   side,
-  selected,
   pending,
   selectable,
   ariaPressed,
@@ -88,9 +87,6 @@ function HudCard({
 }) {
   const { t } = useI18n();
   const isPlayerSide = side === "player";
-  const selectedClass = selected
-    ? `hud-card-selected ${isPlayerSide ? "hud-card-selected-p1" : "hud-card-selected-p2"}`
-    : "";
   const pendingClass = pending
     ? `hud-card-pending ${isPlayerSide ? "hud-card-pending-p1" : "hud-card-pending-p2"}`
     : "";
@@ -130,7 +126,7 @@ function HudCard({
 
   return (
     <div
-      className={`hud-card ${faintedClass} ${selectedClass} ${pendingClass} ${selectableClass}`.trim()}
+      className={`hud-card ${faintedClass} ${pendingClass} ${selectableClass}`.trim()}
       onClick={selectable ? () => onSelect?.(index) : undefined}
       role={selectable ? "button" : undefined}
       tabIndex={selectable ? 0 : undefined}
@@ -216,7 +212,6 @@ export default function BattleStage({
   topField,
   bottomField,
   animState,
-  getTopCardProps,
   getBottomCardProps,
   pendingPokemon,
   pendingSide,
@@ -248,9 +243,6 @@ export default function BattleStage({
 
       <div className="hud-enemy">
         {topField.map((p, i) => {
-          const cardProps = getTopCardProps ? getTopCardProps(p, i) : {};
-          const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
-          const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
           const evaluation =
             pendingPokemon && pendingSide === "player"
               ? evaluateAttackTarget(getEffectiveAttacker(pendingPokemon, useGimmick), p, {
@@ -263,8 +255,6 @@ export default function BattleStage({
               key={`hud-opp-${p.id ?? p.name}-${i}`}
               pokemon={p}
               side="enemy"
-              selected={isSelected}
-              pending={isPending}
               evaluation={evaluation}
             />
           );
@@ -272,19 +262,15 @@ export default function BattleStage({
       </div>
 
       <div className="battle-row battle-row-p2">
-        {topField.map((p, i) => {
-          const cardProps = getTopCardProps ? getTopCardProps(p, i) : {};
-          return (
-            <PokemonCard
-              key={`${p.id ?? p.name}-${i}`}
-              pokemon={p}
-              index={i}
-              side="enemy"
-              animState={animState}
-              {...cardProps}
-            />
-          );
-        })}
+        {topField.map((p, i) => (
+          <PokemonCard
+            key={`${p.id ?? p.name}-${i}`}
+            pokemon={p}
+            index={i}
+            side="enemy"
+            animState={animState}
+          />
+        ))}
       </div>
 
       <div className="battle-row battle-row-p1">
@@ -319,7 +305,6 @@ export default function BattleStage({
       <div className="hud-player">
         {bottomField.map((p, i) => {
           const cardProps = getBottomCardProps ? getBottomCardProps(p, i) : {};
-          const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
           const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
           const evaluation =
             pendingPokemon && pendingSide === "enemy"
@@ -334,7 +319,6 @@ export default function BattleStage({
               pokemon={p}
               side="player"
               index={i}
-              selected={isSelected}
               pending={isPending}
               selectable={cardProps.selectable}
               ariaPressed={cardProps.ariaPressed}
