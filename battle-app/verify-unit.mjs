@@ -1,4 +1,4 @@
-// 純粋関数のユニットテスト（Step 2-4b）
+// 純粋関数のユニットテスト
 // Vite の SSR モジュールローダーで実コードを直接 import し、
 // countAlive / calcTotalRemainingHp / judgeBattleResult / calculateDamage / updateFatigue を検証する。
 import { createServer } from "vite";
@@ -23,7 +23,7 @@ function check(name, cond) {
 
 let mod;
 try {
-  mod = await server.ssrLoadModule("/src/components/BattleScreen.jsx");
+  mod = await server.ssrLoadModule("/src/utils/battleLogic.js");
 } catch (e) {
   console.error("Failed to load module:", e.message);
   process.exit(1);
@@ -398,7 +398,7 @@ const T6 = 6;
 
 // ===================== canUseGimmick =====================
 {
-  const { canUseGimmick } = await server.ssrLoadModule("/src/utils/battleLogic.js");
+  const { canUseGimmick } = mod;
   // gimmickType あり + 残り2 + 未使用 → true
   check(
     "canUseGimmick: gimmickTypeあり+残り2+未使用 = true",

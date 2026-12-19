@@ -18,9 +18,7 @@ function PokemonCard({
   extraClassName,
   ariaPressed,
   onSelect,
-  orderBadge,
 }) {
-  const { t } = useI18n();
   const isAttacker =
     animState.attackerSide === side && animState.attackerIndex === index;
   const targetList =
@@ -73,17 +71,6 @@ function PokemonCard({
           alt={pokemon.name}
         />
       </div>
-      {orderBadge && (
-        <span
-          className={`battle-order-badge ${
-            orderBadge.isFirst
-              ? "battle-order-badge-first"
-              : "battle-order-badge-second"
-          }`}
-        >
-          {orderBadge.isFirst ? t("battle.orderFirst") : t("battle.orderSecond")}
-        </span>
-      )}
     </div>
   );
 }

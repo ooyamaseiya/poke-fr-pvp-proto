@@ -1,5 +1,5 @@
-// 疲労状態純粋関数のユニットテスト（Step 2-3c）
-// Vite の SSR モジュールローダーで BattleScreen.jsx を読み込み、
+// 疲労状態純粋関数のユニットテスト
+// Vite の SSR モジュールローダーで battleLogic.js を読み込み、
 // updateFatigue / preventSoftlock を直接検証する。
 import { createServer } from "vite";
 
@@ -21,7 +21,7 @@ function check(name, cond) {
   }
 }
 
-const mod = await server.ssrLoadModule("/src/components/BattleScreen.jsx");
+const mod = await server.ssrLoadModule("/src/utils/battleLogic.js");
 const { updateFatigue, preventSoftlock } = mod;
 
 // フィールドのテスト用生成関数

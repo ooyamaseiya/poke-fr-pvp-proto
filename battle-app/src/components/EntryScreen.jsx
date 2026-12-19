@@ -6,19 +6,14 @@ import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js"
 import { recognizePickImage } from "../utils/pickApi.js";
 import { speakKey, stopSpeaking } from "../utils/battleTts.js";
 
-// 6体エントリー画面（P1 / P2 共用）：singlePlayerLabel 指定時は 1プレイヤー専用モード
+// 6体エントリー画面（オンライン1人用チーム登録）
 export default function EntryScreen({
-  player,
-  playerColor,
-  selected,
-  onConfirm,
   singlePlayerLabel,
   onSingleComplete,
   onCancel,
 }) {
   const { t } = useI18n();
-  const [team, setTeam] = useState(selected ?? []);
-  const isSingleMode = singlePlayerLabel !== undefined && singlePlayerLabel !== null;
+  const [team, setTeam] = useState([]);
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -43,15 +38,15 @@ export default function EntryScreen({
 
   useEffect(() => {
     stopSpeaking(); // 直前の画面（ロビー等）の残響を止めてから案内
-    const key = isSingleMode ? "entry:single" : `entry:${player}`;
+    const key = "entry:single";
     if (key !== lastSpokenKeyRef.current) {
       lastSpokenKeyRef.current = key;
-      speakKey(isSingleMode ? "entry_single" : "entry_multi");
+      speakKey("entry_single");
     }
     return () => {
       stopSpeaking();
     };
-  }, [isSingleMode, player]);
+  }, []);
 
   useEffect(() => {
     if (isComplete && !wasCompleteRef.current) {
@@ -181,9 +176,7 @@ export default function EntryScreen({
   return (
     <div className="window">
       <div className="window-title">
-        {isSingleMode
-          ? t("entry.titleSingle", { player: singlePlayerLabel })
-          : t("entry.titleMulti", { player })}
+        {t("entry.titleSingle", { player: singlePlayerLabel })}
       </div>
       <p className="window-subtitle">
         {t("entry.subtitle")}
@@ -262,21 +255,19 @@ export default function EntryScreen({
       </div>
 
       <div className="entry-footer">
-        {isSingleMode && onCancel && (
+        {onCancel && (
           <button className="btn" data-sfx="cancel" onClick={onCancel}>
             {t("entry.cancelBtn")}
           </button>
         )}
-        {isSingleMode && (
-          <button
-            className="btn"
-            data-sfx="click"
-            onClick={randomSix}
-            disabled={isComplete}
-          >
-            {t("entry.randomSixBtn")}
-          </button>
-        )}
+        <button
+          className="btn"
+          data-sfx="click"
+          onClick={randomSix}
+          disabled={isComplete}
+        >
+          {t("entry.randomSixBtn")}
+        </button>
         <button
           className="btn"
           data-sfx="click"
@@ -288,9 +279,7 @@ export default function EntryScreen({
         <button
           className="btn btn-primary"
           data-sfx="confirm"
-            onClick={() => {
-              isSingleMode ? onSingleComplete(team) : onConfirm(team);
-            }}
+          onClick={() => onSingleComplete(team)}
           disabled={!isComplete}
         >
           {t("entry.confirmBtn")}

@@ -1,14 +1,11 @@
 import { useState, useCallback, useEffect } from "react";
-import EntryScreen from "./components/EntryScreen.jsx";
-import HandoverScreen from "./components/HandoverScreen.jsx";
-import BattleScreen from "./components/BattleScreen.jsx";
 import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
 import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
 import { useI18n } from "./i18n/i18n.jsx";
 import { playBgm, stopBgm } from "./utils/battleBgm.js";
 import { playUiSfx } from "./utils/battleSfx.js";
 
-function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
+function ModeSelectScreen({ onSelectOnline }) {
   const { lang, setLang, t } = useI18n();
   return (
     <div className="window">
@@ -19,13 +16,6 @@ function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
         {t("app.subtitleLine2")}
       </p>
       <div className="entry-footer">
-        <button
-          className="btn btn-primary"
-          data-sfx="confirm"
-          onClick={onSelectOffline}
-        >
-          {t("app.modeOffline")}
-        </button>
         <button
           className="btn btn-primary"
           data-sfx="confirm"
@@ -51,20 +41,12 @@ function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
 
 export default function App() {
   const [phase, setPhase] = useState("MODE");
-  const [p1Team, setP1Team] = useState([]);
-  const [p2Team, setP2Team] = useState([]);
   const [onlineReady, setOnlineReady] = useState(null);
-
-  const startOffline = useCallback(() => {
-    setP1Team([]);
-    setP2Team([]);
-    setPhase("ENTRY_P1");
-  }, []);
 
   // BGM：タイトル・ロビー・エントリー画面の間は 'title' をループ再生。
   // バトル画面へ遷移したときは stopBgm() で終了し、バトル画面側の制御に委ねる
   useEffect(() => {
-    if (phase === "BATTLE" || phase === "ONLINE_BATTLE") {
+    if (phase === "ONLINE_BATTLE") {
       stopBgm();
       return;
     }
@@ -74,20 +56,6 @@ export default function App() {
   const startOnline = useCallback(() => {
     setOnlineReady(null);
     setPhase("ONLINE_LOBBY");
-  }, []);
-
-  const confirmP1 = useCallback((team) => {
-    setP1Team(team);
-    setPhase("HANDOVER_TO_P2");
-  }, []);
-
-  const handleHandover = useCallback(() => {
-    setPhase("ENTRY_P2");
-  }, []);
-
-  const confirmP2 = useCallback((team) => {
-    setP2Team(team);
-    setPhase("BATTLE");
   }, []);
 
   const backToTitle = useCallback(() => {
@@ -133,40 +101,7 @@ export default function App() {
   let screen;
   switch (phase) {
     case "MODE":
-      screen = (
-        <ModeSelectScreen
-          onSelectOffline={startOffline}
-          onSelectOnline={startOnline}
-        />
-      );
-      break;
-    case "ENTRY_P1":
-      screen = (
-        <EntryScreen
-          player={1}
-          playerColor="#2860d8"
-          selected={p1Team}
-          onConfirm={confirmP1}
-        />
-      );
-      break;
-    case "HANDOVER_TO_P2":
-      screen = <HandoverScreen onContinue={handleHandover} />;
-      break;
-    case "ENTRY_P2":
-      screen = (
-        <EntryScreen
-          player={2}
-          playerColor="#d82828"
-          selected={p2Team}
-          onConfirm={confirmP2}
-        />
-      );
-      break;
-    case "BATTLE":
-      screen = (
-        <BattleScreen p1Team={p1Team} p2Team={p2Team} onBack={backToTitle} />
-      );
+      screen = <ModeSelectScreen onSelectOnline={startOnline} />;
       break;
     case "ONLINE_LOBBY":
       screen = (
@@ -193,9 +128,7 @@ export default function App() {
   return (
     <div
       className={`app-shell ${
-        phase === "BATTLE" || phase === "ONLINE_BATTLE"
-          ? "app-shell-battle"
-          : ""
+        phase === "ONLINE_BATTLE" ? "app-shell-battle" : ""
       }`}
     >
       {screen}
