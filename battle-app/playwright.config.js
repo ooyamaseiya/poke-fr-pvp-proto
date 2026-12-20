@@ -9,9 +9,8 @@
 
 import { defineConfig } from "@playwright/test";
 
-// Dev Container の /opt/ms-playwright には既存スクリプト
-// （verify-mock-e2e.mjs / test-online-cpu-battle.mjs）と同一の
-// chromium-1254 が事前インストール済み。追加ダウンロードを防ぐため
+// Dev Container の /opt/ms-playwright に chromium-1254 が
+// 事前インストール済み。ブラウザの追加ダウンロードを防ぐため
 // executablePath を固定する。ローカルビルドがある場合は
 // PLAYWRIGHT_CHROMIUM_PATH 環境変数で上書き可能。
 const CHROMIUM_PATH =

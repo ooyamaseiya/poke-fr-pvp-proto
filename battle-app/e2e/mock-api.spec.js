@@ -1,6 +1,5 @@
 // E2E：モックサーバー API 契約テスト（@playwright/test 版）
 // ============================================================
-// 元：battle-app/e2e/verify-mock-e2e.mjs §3（モック API 単体チェック）。
 // 実サーバー（3001 / 8001）を一切起動しない状態で、モックサーバーの
 // 各エンドポイントと /__mock/config ・ /__mock/reset の仕様が期待通り
 // であることを request フィクスチャ（APIRequestContext）で検証する。

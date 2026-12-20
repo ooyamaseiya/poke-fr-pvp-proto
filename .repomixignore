@@ -24,3 +24,7 @@ audit.md
 output/**
 playwright-report/**
 test-results/\*\*
+
+# 残置した旧手動検証スクリプト
+
+battle-app/verify-step1-online-cpu.mjs

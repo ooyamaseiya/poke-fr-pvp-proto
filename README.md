@@ -196,7 +196,7 @@ python ocr_server/test_extract.py path/to/sample_pick.jpg
 
 実サーバー（`battle-app/server`・`ocr_server`・SQLite・ONNX・PokeAPI）を**一切起動せずに**、決定論的かつ高速に E2E テストを実行できる仕組みです。モックサーバーは Node.js（Express）だけで実装されており、Python・SQLite・外部 API に一切依存しません。
 
-> §9 は素の Node.js スクリプト（`*.mjs`）形式の説明です。Playwright 公式テストランナー（`@playwright/test`）形式への移行版と **Playwright UI Mode（Web UI）** の使い方は **§10** を参照してください。
+> §9 はモックサーバー（起動・制御 API・決定論的ルール）のガイドです。E2E テスト自体は Playwright 公式テストランナー（`@playwright/test`）で実装されており、実行方法と **Playwright UI Mode（Web UI）** の使い方は **§10** を参照してください。
 
 ### 9.1 概要・構成
 
@@ -206,7 +206,6 @@ python ocr_server/test_extract.py path/to/sample_pick.jpg
 | `battle-app/e2e/mocks/mockOcrServer.js`    | `ocr_server` 互換モック（`/health`・`/extract`・`/ocr-upright`） |     `18001`      | `MOCK_OCR_PORT`    |
 | `battle-app/e2e/mocks/startMocks.js`       | 両モックサーバーの一括起動ユーティリティ（`startAllMocks()`）    |        —         | —                  |
 | `battle-app/e2e/mocks/mockData.js`         | テスト用固定ポケモンデータ・初期レスポンス定義                   |        —         | —                  |
-| `battle-app/e2e/verify-mock-e2e.mjs`       | 疎通確認サンプル（Playwright E2E）                               |        —         | —                  |
 
 **`API_PROXY_TARGET` によるプロキシ切り替え：**
 `battle-app/vite.config.js` では環境変数 `API_PROXY_TARGET` を読み取り、未指定時は従来どおり `http://localhost:3001`（実サーバー）へ `/api` をプロキシします。モックサーバーを利用する場合は `API_PROXY_TARGET=http://127.0.0.1:13001` を指定して Vite を起動することで、フロントエンドの API 通信がモックサーバーへ転送されます。`vite dev` と `vite preview` の両方に適用されます。
@@ -216,8 +215,8 @@ python ocr_server/test_extract.py path/to/sample_pick.jpg
 実サーバーを起動**しない**状態で以下を実行します。
 
 ```bash
-# E2E テストの一括実行（モックサーバー自動起動 → Playwright ブラウザ E2E → 自動終了）
-cd battle-app && npm run test:e2e:mock
+# E2E テストの一括実行（モックサーバー＋Vite 自動起動 → Playwright ブラウザ E2E → 自動終了）
+cd battle-app && npm run test:e2e
 ```
 
 モックサーバーのみ手動起動して開発・デバッグする場合：
@@ -230,119 +229,9 @@ cd battle-app && npm run mock:servers
 cd battle-app && API_PROXY_TARGET=http://127.0.0.1:13001 npm run dev
 ```
 
-### 9.3 新しい E2E テストの作り方（最小テンプレート）
+### 9.3 新しい E2E テストの作り方
 
-新しいテストファイル（例：`battle-app/e2e/test-xxx.mjs`）を作成する場合は、以下のテンプレートを使用します。
-
-```javascript
-// battle-app/e2e/test-xxx.mjs
-import { chromium } from "playwright";
-import { spawn } from "node:child_process";
-import { startAllMocks } from "./mocks/startMocks.js";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BATTLE_APP_DIR = path.resolve(__dirname, "..");
-
-const VITE_PORT = 4174;
-const VITE_BASE = `http://127.0.0.1:${VITE_PORT}`;
-const BATTLE_BASE = "http://127.0.0.1:13001";
-const OCR_BASE = "http://127.0.0.1:18001";
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// 1. モックサーバー起動（プロセス内）
-const mocks = await startAllMocks({
-  ocrPort: 18001,
-  battlePort: 13001,
-});
-
-let viteServer = null;
-let browser = null;
-const errors = [];
-let pass = 0;
-let fail = 0;
-function check(name, cond) {
-  if (cond) {
-    pass++;
-    console.log(`PASS: ${name}`);
-  } else {
-    fail++;
-    console.log(`FAIL: ${name}`);
-  }
-}
-
-try {
-  // 2. Vite preview 起動（API_PROXY_TARGET でモックへ転送）
-  viteServer = spawn(
-    "npx",
-    [
-      "vite",
-      "preview",
-      "--port",
-      String(VITE_PORT),
-      "--strictPort",
-      "--host",
-      "127.0.0.1",
-    ],
-    {
-      cwd: BATTLE_APP_DIR,
-      stdio: "ignore",
-      env: { ...process.env, CI: "1", API_PROXY_TARGET: BATTLE_BASE },
-    },
-  );
-
-  // Vite 起動待ち
-  for (let i = 0; i < 30; i++) {
-    try {
-      if ((await fetch(VITE_BASE)).ok) break;
-    } catch {}
-    await sleep(500);
-  }
-
-  // 3. 各テストケース前の状態リセット
-  await fetch(`${BATTLE_BASE}/__mock/reset`, { method: "POST" });
-  await fetch(`${OCR_BASE}/__mock/reset`, { method: "POST" });
-
-  // 4. Playwright ブラウザ起動
-  browser = await chromium.launch({
-    executablePath:
-      process.env.PLAYWRIGHT_CHROMIUM_PATH ||
-      "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
-  });
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
-  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  page.on("console", (m) => {
-    if (m.type() === "error" && !m.text().includes("Failed to load resource")) {
-      errors.push(`console.error: ${m.text()}`);
-    }
-  });
-
-  // 5. ここにテストケースを書く
-  await page.goto(VITE_BASE, { waitUntil: "networkidle" });
-  // ... アサーション ...
-
-  console.log(`\n=== RESULT: ${pass} passed, ${fail} failed ===`);
-  if (errors.length) {
-    errors.forEach((e) => console.log("  " + e));
-    fail++;
-  }
-} finally {
-  // 6. ブラウザ・Vite・モックサーバーを確実に終了
-  if (browser) await browser.close().catch(() => {});
-  if (viteServer) {
-    try {
-      viteServer.kill();
-    } catch {}
-  }
-  await mocks.close().catch(() => {});
-  await sleep(300);
-}
-
-process.exit(fail === 0 ? 0 : 1);
-```
+E2E テストは §10 の `@playwright/test` 形式（`*.spec.js`）で作成します。テンプレートは **§10.4** を参照してください。
 
 ### 9.4 モック制御 API の使い方（異常系・条件分岐テスト）
 
@@ -467,22 +356,22 @@ await fetch("http://127.0.0.1:13001/__mock/config", {
 | **ポート競合（`EADDRINUSE`）**            | 環境変数でポートを変更：`MOCK_SERVER_PORT=13002 npm run mock:servers` / `MOCK_OCR_PORT=18002 npm run mock:servers`               |
 | **テスト途中で落ちた場合のプロセス残留**  | 必ず `try / finally` で `browser.close()`・`viteServer.kill()`・`mocks.close()` を実行すること。テンプレート（§9.3）に包含済み   |
 | **本番起動時の動作**                      | `API_PROXY_TARGET` を指定しなければ、従来どおり実サーバー（`http://localhost:3001`）に接続されます。モックサーバーは起動不要です |
-| **Playwright の Chromium が見つからない** | `PLAYWRIGHT_CHROMIUM_PATH` 環境変数でパスを指定：`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome npm run test:e2e:mock`                |
+| **Playwright の Chromium が見つからない** | `PLAYWRIGHT_CHROMIUM_PATH` 環境変数でパスを指定：`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome npm run test:e2e`                |
 
 ---
 
 ## 10. `@playwright/test` による E2E テスト（Playwright UI Mode）
 
-§9 の素の Node.js スクリプトに加えて、E2E テストは Playwright 公式テストランナー（`@playwright/test`）形式へも移行しています。Dev Container 内から **Playwright UI Mode（Web UI）** でテストの実行・操作フローの視覚的確認・タイムトラベルデバッグが可能です。モックサーバーと Vite は `battle-app/playwright.config.js` の `webServer` によって自動起動・自動終了されるため、**事前の手動起動が不要**です。
+E2E テストは Playwright 公式テストランナー（`@playwright/test`）で実装しています。Dev Container 内から **Playwright UI Mode（Web UI）** でテストの実行・操作フローの視覚的確認・タイムトラベルデバッグが可能です。モックサーバーと Vite は `battle-app/playwright.config.js` の `webServer` によって自動起動・自動終了されるため、**事前の手動起動が不要**です。
 
 ### 10.1 ファイル構成
 
 | ファイル                                   | 役割                                                                                      |
 | :----------------------------------------- | :---------------------------------------------------------------------------------------- |
 | `battle-app/playwright.config.js`          | Playwright 設定（`webServer` でモックサーバー＋Vite を自動起動、`workers: 1` の直列実行） |
-| `battle-app/e2e/mock-api.spec.js`          | モックサーバー API 疎通テスト（`verify-mock-e2e.mjs` §3 の変換）                          |
-| `battle-app/e2e/online-battle.spec.js`     | オンライン対戦 UI フロウテスト（`verify-mock-e2e.mjs` §4 の変換）                         |
-| `battle-app/e2e/online-cpu-battle.spec.js` | CPU 対戦完走・再戦・ロビー異常系（`test-online-cpu-battle.mjs` の変換）                   |
+| `battle-app/e2e/mock-api.spec.js`          | モックサーバー API 疎通テスト（OCR / Battle / エラー注入）                                |
+| `battle-app/e2e/online-battle.spec.js`     | オンライン対戦 UI フロウテスト（ロビー・エントリー・HUD・仮選択・オーディオ・攻撃）      |
+| `battle-app/e2e/online-cpu-battle.spec.js` | CPU 対戦完走・再戦・ロビー異常系                                                          |
 
 ### 10.2 コマンドラインでの一括実行と HTML レポート
 
@@ -560,7 +449,6 @@ test("サンプルシナリオ", async ({ page, request }) => {
   | `13001` / `18001` | モックサーバーが既に起動中 | 既存の `npm run mock:servers` を停止                                                                                               |
 
 - **Chromium バージョン整合：** `@playwright/test` は既存 `playwright`（`1.65.2`）と完全一致するバージョンに固定し、`/opt/ms-playwright` の事前インストール済み `chromium-1254` をそのまま使用しています。追加のブラウザダウンロードやバージョン不一致エラーが起きません。Chromium が見つからない環境では `PLAYWRIGHT_CHROMIUM_PATH` 環境変数でパスを上書きできます
-- **既存スクリプトとの共存：** `verify-mock-e2e.mjs` / `test-online-cpu-battle.mjs` 等は削除せず残っており、`npm run test:e2e:mock` / `npm run test:e2e:cpu` は従来どおり動作します
 
 ### 10.6 コードベースパッキング
 
