@@ -6,30 +6,38 @@ import { defineConfig } from "vite";
 const API_PROXY_TARGET =
   process.env.API_PROXY_TARGET || "http://localhost:3001";
 
+// サブパス配信用のベースパス（末尾のスラッシュ必須）
+const BASE_PATH = "/poke-fr-pvp/";
+
 export default defineConfig({
+  base: BASE_PATH,
   plugins: [react()],
   // onnxruntime-web の WASM を dev サーバーの依存最適化ターゲットから除外する
-  // （否则、WASM読み込みエラーが起きることがある）
   optimizeDeps: {
     exclude: ["onnxruntime-web"],
   },
-  // この環境では localhost が ::1 に解決され、devサーバーが
-  // IPv6ループバックのみを listen してしまうことがあるため、
-  // IPv4/IPv6/外部IP すべてにbindし、ブラウザから必ずアクセスできるようにする。
   server: {
     host: true,
-    // /api を認識サーバー（Express）へプロキシ（Step B-4-2）
     proxy: {
+      "/poke-fr-pvp/api": {
+        target: API_PROXY_TARGET,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/poke-fr-pvp/, ""),
+      },
       "/api": {
         target: API_PROXY_TARGET,
         changeOrigin: true,
       },
     },
   },
-  // vite preview（ビルド済みアプリ）でも /api をモックサーバーへ転送
   preview: {
     allowedHosts: ["repo.tailbb0c25.ts.net"],
     proxy: {
+      "/poke-fr-pvp/api": {
+        target: API_PROXY_TARGET,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/poke-fr-pvp/, ""),
+      },
       "/api": {
         target: API_PROXY_TARGET,
         changeOrigin: true,
