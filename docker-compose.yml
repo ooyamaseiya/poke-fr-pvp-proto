@@ -4,18 +4,31 @@ services:
     build:
       context: .
       dockerfile: dockerfiles/ocr.Dockerfile
-    ports:
-      - "${OCR_PORT:-8001}:8001"
+    # 外部には一切露出しないため ports: は定義しない。
+    networks:
+      battle_isolated:
+        ipv4_address: 172.30.20.11
+    dns:
+      - 172.30.20.3
+    extra_hosts:
+      - "egress-proxy:172.30.20.2"
     environment:
-      # ocr.Dockerfile の `COPY ocr_server/ /app/` によりイメージ内は
-      # /app/ocr_server/models/ 配下にあるため、ここを一致させる。
-      ORIENT_MODEL_PATH: /app/ocr_server/models/frienda_orient_cls.onnx
+      ORIENT_MODEL_PATH: /app/models/frienda_orient_cls.onnx
       DEBUG_OCR_SAVE_IMAGES: ${DEBUG_OCR_SAVE_IMAGES:-1}
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,ocr-server,battle-server,battle-frontend,172.30.20.11,172.30.20.12,172.30.20.13
+      no_proxy: localhost,127.0.0.1,ocr-server,battle-server,battle-frontend,172.30.20.11,172.30.20.12,172.30.20.13
     volumes:
       # :z で SELinux 共有ラベルを付与（Fedora/RHEL ホストで書き込み権限エラーを回避）。
       - ./ocr_server/debug_last:/app/debug_last:z
       # RapidOCR 初回起動時のモデル DL キャッシュを永続化。
       - ocr_rapidocr_cache:/root/.cache
+    depends_on:
+      egress-proxy:
+        condition: service_started
+      egress-dns:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:8001/health"]
       interval: 10s
@@ -29,13 +42,26 @@ services:
       context: .
       dockerfile: dockerfiles/battle-app.Dockerfile
     command: npm run server
+    # 127.0.0.1 に限定（SSH ポートフォワード等でアクセス。普段閉じたい場合はコメントアウト）。
     ports:
-      - "${SERVER_PORT:-3001}:3001"
+      - "127.0.0.1:${SERVER_PORT:-3001}:3001"
+    networks:
+      battle_isolated:
+        ipv4_address: 172.30.20.12
+    dns:
+      - 172.30.20.3
+    extra_hosts:
+      - "ocr-server:172.30.20.11"
+      - "egress-proxy:172.30.20.2"
     environment:
       PORT: "3001"
       # コンテナ間通信は 127.0.0.1 ではなくサービス名を指すこと。
       OCR_SERVER_URL: http://ocr-server:8001
       MOCK_EXTRACT: ${MOCK_EXTRACT:-false}
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,ocr-server,battle-server,battle-frontend,172.30.20.11,172.30.20.12,172.30.20.13
+      no_proxy: localhost,127.0.0.1,ocr-server,battle-server,battle-frontend,172.30.20.11,172.30.20.12,172.30.20.13
     volumes:
       # :z で SELinux 共有ラベルを付与（書き込み必須）。
       - ./battle-app/server:/app/server:z
@@ -45,6 +71,10 @@ services:
     depends_on:
       ocr-server:
         condition: service_healthy
+      egress-proxy:
+        condition: service_started
+      egress-dns:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:3001/api/health"]
       interval: 10s
@@ -58,11 +88,24 @@ services:
       context: .
       dockerfile: dockerfiles/battle-app.Dockerfile
     command: npm run preview -- --host 0.0.0.0 --port 4173
+    # ホスト上の Caddy から localhost 経由で中継するため 127.0.0.1 に限定。
     ports:
-      - "${FRONTEND_PORT:-4173}:4173"
+      - "127.0.0.1:${FRONTEND_PORT:-4173}:4173"
+    networks:
+      battle_isolated:
+        ipv4_address: 172.30.20.13
+    dns:
+      - 172.30.20.3
+    extra_hosts:
+      - "battle-server:172.30.20.12"
+      - "egress-proxy:172.30.20.2"
     environment:
       # vite.config.js の preview.proxy 転送先をコンテナ間通信 URL に上書き。
       API_PROXY_TARGET: http://battle-server:3001
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,ocr-server,battle-server,battle-frontend,172.30.20.11,172.30.20.12,172.30.20.13
+      no_proxy: localhost,127.0.0.1,ocr-server,battle-server,battle-frontend,172.30.20.11,172.30.20.12,172.30.20.13
     volumes:
       # :ro,z：読み取り専用だが :z ラベルは battle-server と同一で共有。
       - ./battle-app/public:/app/public:ro,z
@@ -70,8 +113,110 @@ services:
     depends_on:
       battle-server:
         condition: service_healthy
+      egress-proxy:
+        condition: service_started
+      egress-dns:
+        condition: service_started
     restart: unless-stopped
+
+  opencode:
+    # 既存 Dockerfile の命名規約に合わせた例。既製イメージを使う場合は image: に差し替え。
+    build:
+      context: .
+      dockerfile: dockerfiles/opencode.Dockerfile
+    # 通常の up -d では起動させず、デバッグ時だけ --profile debug で起動する。
+    profiles:
+      - debug
+    # 外部には露出しないため ports: は定義しない。
+    networks:
+      battle_isolated:
+        ipv4_address: 172.30.20.20
+    dns:
+      - 172.30.20.3
+    extra_hosts:
+      - "egress-proxy:172.30.20.2"
+      - "ocr-server:172.30.20.11"
+      - "battle-server:172.30.20.12"
+      - "battle-frontend:172.30.20.13"
+      # ローカル推論サーバーへ接続する場合はコメントを外し、.env で値を渡す。
+      # - "${INFER_HOST:-dev-infer.local}:${DEV_INFER_IP}"
+    environment:
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,ocr-server,battle-server,battle-frontend,opencode,172.30.20.11,172.30.20.12,172.30.20.13,172.30.20.20
+      no_proxy: localhost,127.0.0.1,ocr-server,battle-server,battle-frontend,opencode,172.30.20.11,172.30.20.12,172.30.20.13,172.30.20.20
+      # 利用するプロバイダの API キーのみホストの .env 等から渡す。
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # ローカル Caddy CA 等の独自証明書が必要な場合はコメントを外す。
+      # NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
+      # REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+      # SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+    volumes:
+      # 他コンテナと SELinux ラベルを衝突させないよう必ず小文字 :z を使用。
+      # ※ .env 等をエージェントに見せたくない場合は必要なサブディレクトリ単位に絞ること。
+      - .:/workspace:z
+      # opencode の設定・認証・セッションデータの永続化（非 root 実行やバージョンに合わせて変更）。
+      - opencode_config:/root/.config/opencode
+      - opencode_data:/root/.local/share/opencode
+      # 独自 CA 証明書を使う場合はコメントを外す。
+      # - ${HOST_CA_CERT_PATH:-/etc/caddy/certs/ca.crt}:/usr/local/share/ca-certificates/caddy-ca.crt:ro,z
+    working_dir: /workspace
+    stdin_open: true
+    tty: true
+    # アプリ側が起動失敗・unhealthy でもデバッグできるように依存先は egress 系のみにする。
+    depends_on:
+      egress-proxy:
+        condition: service_started
+      egress-dns:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    command: sleep infinity
+    # オンデマンド利用のため自動再起動しない（YAML の boolean 誤解釈を避けるためクォート必須）。
+    restart: "no"
+
+  egress-proxy:
+    image: ubuntu/squid:latest
+    networks:
+      battle_isolated:
+        ipv4_address: 172.30.20.2
+      external_net:
+    dns:
+      - 172.30.20.3
+    depends_on:
+      egress-dns:
+        condition: service_started
+    volumes:
+      - ${EGRESS_CONFIG_DIR:-/etc/battle-egress}/squid.conf:/etc/squid/squid.conf:ro,z
+      - ${EGRESS_CONFIG_DIR:-/etc/battle-egress}/allowed_domains.txt:/etc/squid/allowed_domains.txt:ro,z
+    restart: unless-stopped
+
+  egress-dns:
+    image: dockurr/dnsmasq:latest
+    networks:
+      battle_isolated:
+        ipv4_address: 172.30.20.3
+      external_net:
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - ${EGRESS_CONFIG_DIR:-/etc/battle-egress}/dnsmasq.conf:/etc/dnsmasq.conf:ro,z
+      - ${EGRESS_CONFIG_DIR:-/etc/battle-egress}/hosts.lan:/etc/dnsmasq.d/hosts.lan:ro,z
+    restart: unless-stopped
+
+networks:
+  battle_isolated:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.20.0/24
+  external_net:
+    driver: bridge
 
 volumes:
   battle_node_modules:
   ocr_rapidocr_cache:
+  opencode_config:
+  opencode_data:
