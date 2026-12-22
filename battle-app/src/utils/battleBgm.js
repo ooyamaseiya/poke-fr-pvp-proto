@@ -7,6 +7,8 @@
 // そこでロード中のトラックを pendingTrack として追跡し、stale な解決の <audio> は破棄して
 // 最新世代のみ audioEl に採用する
 
+import { withBase } from "./basePath.js";
+
 const BGM_MUTED_KEY = "pokemon_battle_bgm_muted";
 
 let bgmMuted = false;
@@ -81,7 +83,7 @@ function registerOneShotUnlock() {
 // .mp3→.wav フォールバックが永遠に発火しないため
 function loadAndPlay(trackName, ext, { loop, volume, gen }) {
   return new Promise((resolve, reject) => {
-    const src = `/bgm/${trackName}.${ext}`;
+    const src = withBase(`/bgm/${trackName}.${ext}`);
     const el = new Audio(src);
     el.loop = loop;
     el.volume = volume;

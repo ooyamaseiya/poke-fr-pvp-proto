@@ -1,4 +1,8 @@
-const API_URL = import.meta.env.VITE_PICK_API_URL || "/api/recognize-pick";
+import { withBase } from "./basePath.js";
+
+const API_URL = withBase(
+  import.meta.env.VITE_PICK_API_URL || "/api/recognize-pick"
+);
 
 export async function recognizePickImage(imageDataUrl) {
   const blob = await fetch(imageDataUrl).then((r) => r.blob());

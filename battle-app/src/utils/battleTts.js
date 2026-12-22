@@ -4,6 +4,8 @@
 // 同様に無音で扱う）。
 // 全処理は try/catch で囲む：非対応環境・例外・ミュート中は静かに無視する（絶対にアプリをクラッシュさせない）
 
+import { withBase } from "./basePath.js";
+
 const TTS_MUTED_KEY = "pokemon_battle_tts_muted";
 
 let ttsMuted = false;
@@ -86,7 +88,7 @@ export function playVoiceSequence(paths, { interrupt = true } = {}) {
   playNext();
 }
 
-const VOICE_BASE = "/voices/ja";
+const VOICE_BASE = withBase("/voices/ja");
 
 // ja の固定ガイダンスは voicevox 生成 wav のみで再生する。
 // 再生失敗（404・自動再生ブロック等）はログ出力のみで Web Speech API 読上げは行わない

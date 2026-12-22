@@ -1,4 +1,34 @@
-const API_BASE = import.meta.env.VITE_ROOMS_API_URL || "/api/rooms";
+import { withBase } from "./basePath.js";
+
+const API_BASE = withBase(
+  import.meta.env.VITE_ROOMS_API_URL || "/api/rooms"
+);
+
+// ルーム状態の sprites はサーバーが返すルート相対パス（/picks/... 等）なので、
+// 描画前に BASE_URL 配下へ解決しておく
+function normalizeState(state) {
+  const players = state?.players;
+  if (!players) return state;
+  for (const side of Object.values(players)) {
+    for (const list of [side.field, side.bench]) {
+      for (const p of list ?? []) {
+        if (p?.sprites) {
+          p.sprites = {
+            front: withBase(p.sprites.front),
+            back: withBase(p.sprites.back),
+          };
+        }
+        if (p?.megaForm?.sprites) {
+          p.megaForm.sprites = {
+            front: withBase(p.megaForm.sprites.front),
+            back: withBase(p.megaForm.sprites.back),
+          };
+        }
+      }
+    }
+  }
+  return state;
+}
 
 async function request(path, options = {}) {
   let res;
@@ -21,7 +51,7 @@ async function request(path, options = {}) {
     throw new Error(message);
   }
 
-  return res.json();
+  return normalizeState(await res.json());
 }
 
 function postJson(path, body) {

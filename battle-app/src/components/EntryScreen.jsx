@@ -5,6 +5,17 @@ import { useI18n } from "../i18n/i18n.jsx";
 import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js";
 import { recognizePickImage } from "../utils/pickApi.js";
 import { speakKey, stopSpeaking } from "../utils/battleTts.js";
+import { withBase } from "../utils/basePath.js";
+
+// マスタ・API 由来の sprites はルート相対パスなので、チームに採用する前に
+// BASE_URL 配下へ一括解決しておく（表示側はそのまま src として使う）
+const MASTER = POKEMON_MASTER.map((p) => ({
+  ...p,
+  sprites: {
+    front: withBase(p.sprites?.front ?? ""),
+    back: withBase(p.sprites?.back ?? ""),
+  },
+}));
 
 // 6体エントリー画面（オンライン1人用チーム登録）
 export default function EntryScreen({
@@ -70,12 +81,12 @@ export default function EntryScreen({
   // POKEMON_MASTER は固有ポケモンのみの配列のため、シャッフル先頭6体で重複なし。
   // マスタ総数が6未満のときは重複なしで選べる最大数まで選出する。
   const randomSelect = () => {
-    const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
+    const shuffled = [...MASTER].sort(() => Math.random() - 0.5);
     setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
 
   const randomSix = () => {
-    const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
+    const shuffled = [...MASTER].sort(() => Math.random() - 0.5);
     setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
 
@@ -114,10 +125,8 @@ export default function EntryScreen({
       console.debug("[EntryScreen] recognize-pick result:", result);
 
       const matchedPokemon =
-        POKEMON_MASTER.find(
-          (p) => String(result.pokemonId) === String(p.id)
-        ) ??
-        POKEMON_MASTER.find((p) => result.name === p.name);
+        MASTER.find((p) => String(result.pokemonId) === String(p.id)) ??
+        MASTER.find((p) => result.name === p.name);
 
       // マスタデータにないポケモン（管理者コンソールで DB に新規登録した場合等）は、
       // API レスポンスの result.pokemon / pokemonId / name をそのまま採用し、
@@ -134,7 +143,10 @@ export default function EntryScreen({
           def: Number(p.def) || 50,
           spd: Number(p.spd) || 3,
           moveName: p.moveName || "たいあたり",
-          sprites: p.sprites || { front: "", back: "" },
+          sprites: {
+            front: withBase(p.sprites?.front ?? ""),
+            back: withBase(p.sprites?.back ?? ""),
+          },
         };
       }
 
@@ -230,7 +242,7 @@ export default function EntryScreen({
       </div>
 
       <div className="pokemon-grid">
-        {POKEMON_MASTER.map((p) => (
+        {MASTER.map((p) => (
           <button
             key={p.id}
             className="pokemon-card"
