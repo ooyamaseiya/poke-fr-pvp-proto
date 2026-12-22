@@ -7,7 +7,9 @@ services:
     ports:
       - "${OCR_PORT:-8001}:8001"
     environment:
-      ORIENT_MODEL_PATH: /app/models/frienda_orient_cls.onnx
+      # ocr.Dockerfile の `COPY ocr_server/ /app/` によりイメージ内は
+      # /app/ocr_server/models/ 配下にあるため、ここを一致させる。
+      ORIENT_MODEL_PATH: /app/ocr_server/models/frienda_orient_cls.onnx
       DEBUG_OCR_SAVE_IMAGES: ${DEBUG_OCR_SAVE_IMAGES:-1}
     volumes:
       # :z で SELinux 共有ラベルを付与（Fedora/RHEL ホストで書き込み権限エラーを回避）。
