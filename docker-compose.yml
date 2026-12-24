@@ -178,7 +178,7 @@ services:
     restart: "no"
 
   egress-proxy:
-    image: ubuntu/squid:latest
+    image: docker.io/ubuntu/squid:latest
     networks:
       battle_isolated:
         ipv4_address: 172.30.20.2
@@ -194,7 +194,7 @@ services:
     restart: unless-stopped
 
   egress-dns:
-    image: dockurr/dnsmasq:latest
+    image: docker.io/dockurr/dnsmasq:latest
     networks:
       battle_isolated:
         ipv4_address: 172.30.20.3
