@@ -189,8 +189,8 @@ services:
       egress-dns:
         condition: service_started
     volumes:
-      - ${EGRESS_CONFIG_DIR:-/etc/dev-egress}/squid.conf:/etc/squid/squid.conf:ro,z
-      - ${EGRESS_CONFIG_DIR:-/etc/dev-egress}/allowed_domains.txt:/etc/squid/allowed_domains.txt:ro,z
+      - ${EGRESS_CONFIG_DIR:-/etc/devcon-egress}/squid.conf:/etc/squid/squid.conf:ro,z
+      - ${EGRESS_CONFIG_DIR:-/etc/devcon-egress}/allowed_domains.txt:/etc/squid/allowed_domains.txt:ro,z
     restart: unless-stopped
 
   egress-dns:
@@ -202,8 +202,8 @@ services:
     cap_add:
       - NET_ADMIN
     volumes:
-      - ${EGRESS_CONFIG_DIR:-/etc/dev-egress}/dnsmasq.conf:/etc/dnsmasq.conf:ro,z
-      - ${EGRESS_CONFIG_DIR:-/etc/dev-egress}/hosts.lan:/etc/dnsmasq.d/hosts.lan:ro,z
+      - ${EGRESS_CONFIG_DIR:-/etc/devcon-egress}/dnsmasq.conf:/etc/dnsmasq.conf:ro,z
+      - ${EGRESS_CONFIG_DIR:-/etc/devcon-egress}/hosts.lan:/etc/dnsmasq.d/hosts.lan:ro,z
     restart: unless-stopped
 
 networks:
