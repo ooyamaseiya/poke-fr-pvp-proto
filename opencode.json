@@ -26,21 +26,24 @@
           "name": "Bonsai2.5 27B",
           "reasoning": true,
           "limit": {
-            "context": 102400
+            "context": 102400,
+            "output": 16384
           }
         },
         "Swift-1.5-Qwen3.8-27B-GSQ-RCO-GGUF-Swift-1.5-Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp": {
           "name": "Swift-1.5 27B GSQ RCO IQ3_XXS-MTP",
           "reasoning": true,
           "limit": {
-            "context": 179200
+            "context": 179200,
+            "output": 16384
           }
         },
         "gemma-4-26B-A4B-it-qat-q4_0-gguf-Q4_0": {
           "name": "Gemma4 26B A4B",
           "reasoning": true,
           "limit": {
-            "context": 102400
+            "context": 102400,
+            "output": 16384
           }
         }
       }
