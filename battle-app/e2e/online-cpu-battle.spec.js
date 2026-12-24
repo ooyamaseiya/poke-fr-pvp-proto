@@ -146,6 +146,20 @@ test("CPU対戦 1試合完走 → リザルト → 再戦", async ({ page, reque
       await selectable.first().click();
       await expect(confirmOk).toBeVisible({ timeout: 5_000 });
       await confirmOk.click();
+      // 回帰：攻撃演出中の sprite が BASE_URL 配下（/poke-fr-pvp/）で解決されること。
+      // submitSelect のラッパー経由で lastTurnResult が未正規化だと /picks/... で
+      // 404（「？」表示）になるため、ここで相対パス残存を検知する
+      if (i === 0) {
+        await page.waitForFunction(
+          () => document.querySelectorAll(".battle-sprite").length >= 3,
+          null,
+          { timeout: 5_000 },
+        );
+        const srcs = await page.$$eval(".battle-sprite", (imgs) =>
+          imgs.map((img) => img.getAttribute("src") || ""),
+        );
+        expect(srcs.every((s) => s.includes("/poke-fr-pvp/"))).toBe(true);
+      }
       // 攻撃演出完了 → 次ターン SELECT（選択カード出現）または RESULT まで待機
       await page.waitForFunction(stateTransition, null, { timeout: 30_000 });
       continue;

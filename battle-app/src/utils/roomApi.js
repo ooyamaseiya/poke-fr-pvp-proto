@@ -6,27 +6,55 @@ const API_BASE = withBase(
 
 // ルーム状態の sprites はサーバーが返すルート相対パス（/picks/... 等）なので、
 // 描画前に BASE_URL 配下へ解決しておく
-function normalizeState(state) {
-  const players = state?.players;
-  if (!players) return state;
-  for (const side of Object.values(players)) {
-    for (const list of [side.field, side.bench]) {
-      for (const p of list ?? []) {
-        if (p?.sprites) {
-          p.sprites = {
-            front: withBase(p.sprites.front),
-            back: withBase(p.sprites.back),
-          };
-        }
-        if (p?.megaForm?.sprites) {
-          p.megaForm.sprites = {
-            front: withBase(p.megaForm.sprites.front),
-            back: withBase(p.megaForm.sprites.back),
-          };
+function normalizePokemonSprites(p) {
+  if (!p) return;
+  if (p.sprites) {
+    p.sprites = {
+      front: withBase(p.sprites.front),
+      back: withBase(p.sprites.back),
+    };
+  }
+  if (p.megaForm?.sprites) {
+    p.megaForm.sprites = {
+      front: withBase(p.megaForm.sprites.front),
+      back: withBase(p.megaForm.sprites.back),
+    };
+  }
+}
+
+function normalizeRoomState(target) {
+  if (!target) return;
+  const players = target?.players;
+  if (players) {
+    for (const side of Object.values(players)) {
+      for (const list of [side.field, side.bench]) {
+        for (const p of list ?? []) {
+          normalizePokemonSprites(p);
         }
       }
     }
   }
+  // 攻撃演出が参照する lastTurnResult のスナップショット（fieldAfterAttack /
+  // attackerFieldAfterTransform）は players とは別ノードなので同様に解決する。
+  // 相手（CPU）は DB 由来の相対パスのため、ここを逃すと演出中の sprite が
+  // /picks/...（BASE_URL 欠落）で 404 → 「？」になる
+  for (const atk of target?.lastTurnResult?.attacks ?? []) {
+    for (const p of [
+      ...(atk.fieldAfterAttack ?? []),
+      ...(atk.attackerFieldAfterTransform ?? []),
+    ]) {
+      normalizePokemonSprites(p);
+    }
+  }
+}
+
+// ルーム状態の sprites はサーバーが返すルート相対パス（/picks/... 等）なので、
+// 描画前に BASE_URL 配下へ解決しておく。
+// POST（submitSelect 等）は { roomCode, player, state } のラッパー、
+// GET（ポーリング）は state 本体を返すため、内側の state を正規化しないと
+// 未解決の相対パスが残り、攻撃演出中の sprite が 404（「？」）になる
+function normalizeState(state) {
+  normalizeRoomState(state?.state ?? state);
   return state;
 }
 
