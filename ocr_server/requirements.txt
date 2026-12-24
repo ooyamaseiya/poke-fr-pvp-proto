@@ -6,4 +6,3 @@ rapidocr
 numpy
 opencv-python-headless
 rembg
-opencv-python
