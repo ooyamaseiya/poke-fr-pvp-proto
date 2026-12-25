@@ -14,6 +14,12 @@ import {
   DEFAULT_RECOGNIZE_RESPONSE,
   MOCK_MOVES,
 } from "./mockData.js";
+import {
+  hasValidGimmick,
+  hasMegaForm,
+  applyGimmickForm,
+  getEffectiveAttacker,
+} from "../../src/utils/battleLogic.js";
 
 // ---------------------------------------------------------------------------
 // 定数
@@ -60,6 +66,8 @@ function makePlayerState(joined) {
     initialTotal: null,
     selectedIndex: null,
     gimmickUses: 2,
+    useGimmick: false,
+    gimmickRank: "",
   };
 }
 
@@ -83,6 +91,8 @@ function initSideState(team) {
     isFainted: false,
     fatigueTurns: 0,
     hasUsedGimmick: false,
+    isMegaEvolved: false,
+    isGimmickTransformed: false,
   }));
   const bench = team.slice(3, 6);
   return { field, bench, initialTotal: field.length + bench.length };
@@ -181,7 +191,7 @@ function judgeBattleResult(p1Field, p1Bench, p2Field, p2Bench, p1InitialTotal, p
 /**
  * 攻撃イベント生成（フロントエンド演出用）。
  */
-function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res, didUseGimmick, gimmickRank = "") {
+function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res, didUseGimmick, gimmickRank = "", transformInfo = {}) {
   return {
     attackerPlayer,
     defenderPlayer,
@@ -199,6 +209,45 @@ function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defender
     perTargetDamages: res.perTargetDamages,
     fieldAfterAttack: res.nextField,
     newlyFaintedIndices: res.newlyFaintedIndices,
+    didMegaEvolve: Boolean(transformInfo.didMegaEvolve),
+    didGimmickTransform: Boolean(transformInfo.didGimmickTransform),
+    attackerFieldAfterTransform: transformInfo.attackerFieldAfterTransform ?? null,
+  };
+}
+
+/**
+ * ギミック発動時の変身（メガシンカ / ダイマックス / テラスタル）を適用し、
+ * 演出用フラグとスプライト差し替え後のフィールドを返す。
+ */
+function resolveGimmickTransform(field, idx, didUseGimmick) {
+  if (!didUseGimmick) {
+    return {
+      nextField: field,
+      pokemon: field[idx],
+      didMegaEvolve: false,
+      didGimmickTransform: false,
+      attackerFieldAfterTransform: null,
+    };
+  }
+  const before = field[idx];
+  const transformed = applyGimmickForm(before);
+  const didMegaEvolve =
+    hasMegaForm(before) &&
+    !before.isMegaEvolved &&
+    Boolean(transformed.isMegaEvolved);
+  const didGimmickTransform =
+    !before.isGimmickTransformed && Boolean(transformed.isGimmickTransformed);
+  const updated = { ...transformed, hasUsedGimmick: true };
+  const nextField = field.map((p, i) => (i === idx ? updated : p));
+  return {
+    nextField,
+    pokemon: updated,
+    didMegaEvolve,
+    didGimmickTransform,
+    attackerFieldAfterTransform:
+      didMegaEvolve || didGimmickTransform
+        ? nextField.map((p) => ({ ...p }))
+        : null,
   };
 }
 
@@ -216,9 +265,17 @@ function resolveTurn(room, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = fa
   const p2InitialTotal = room.p2InitialTotal;
   const turn = room.turn;
 
-  // 1. すばやさ比較（同速は常に P1 先攻）
-  const p1Pokemon = p1Field[p1Sel];
-  const p2Pokemon = p2Field[p2Sel];
+  // 1. すばやさ比較（同速は常に P1 先攻。ギミック発動時はメガ後 spd を参照）
+  const p1ValidGimmick =
+    Boolean(p1UseGimmick) &&
+    hasValidGimmick(p1Field[p1Sel]) &&
+    !p1Field[p1Sel].hasUsedGimmick;
+  const p2ValidGimmick =
+    Boolean(p2UseGimmick) &&
+    hasValidGimmick(p2Field[p2Sel]) &&
+    !p2Field[p2Sel].hasUsedGimmick;
+  const p1Pokemon = getEffectiveAttacker(p1Field[p1Sel], p1ValidGimmick);
+  const p2Pokemon = getEffectiveAttacker(p2Field[p2Sel], p2ValidGimmick);
   let turnOrder;
   if (p1Pokemon.spd > p2Pokemon.spd) {
     turnOrder = { first: "P1", second: "P2", isTie: false };
@@ -233,64 +290,59 @@ function resolveTurn(room, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = fa
   const firstSel = firstPlayer === "P1" ? p1Sel : p2Sel;
   const secondSel = secondPlayer === "P1" ? p1Sel : p2Sel;
 
+  const firstDidUseGimmick =
+    firstPlayer === "P1" ? p1ValidGimmick : p2ValidGimmick;
+  const secondDidUseGimmick =
+    secondPlayer === "P1" ? p1ValidGimmick : p2ValidGimmick;
+
   const attacks = [];
   const p1Attacked = new Set();
   const p2Attacked = new Set();
 
-  // ギミック発動の有効性判定
-  const firstDidUseGimmick =
-    firstPlayer === "P1"
-      ? Boolean(p1UseGimmick && p1Field[p1Sel].gimmickType && !p1Field[p1Sel].hasUsedGimmick)
-      : Boolean(p2UseGimmick && p2Field[p2Sel].gimmickType && !p2Field[p2Sel].hasUsedGimmick);
-  const secondDidUseGimmick =
-    secondPlayer === "P1"
-      ? Boolean(p1UseGimmick && p1Field[p1Sel].gimmickType && !p1Field[p1Sel].hasUsedGimmick)
-      : Boolean(p2UseGimmick && p2Field[p2Sel].gimmickType && !p2Field[p2Sel].hasUsedGimmick);
-
-  // 2. 先攻の攻撃
-  const firstPokemon = firstPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
+  // 2. 先攻の攻撃（ギミック変身を攻撃前に適用）
+  const firstTransform = resolveGimmickTransform(
+    firstPlayer === "P1" ? p1Field : p2Field,
+    firstSel,
+    firstDidUseGimmick
+  );
+  if (firstPlayer === "P1") p1Field = firstTransform.nextField;
+  else p2Field = firstTransform.nextField;
   if (firstPlayer === "P1") p1Attacked.add(p1Sel);
   else p2Attacked.add(p2Sel);
   const firstDefenderField = secondPlayer === "P1" ? p1Field : p2Field;
-  const firstAttackRes = applyFixedDamageAttack(firstPokemon, firstDefenderField);
+  const firstAttackRes = applyFixedDamageAttack(firstTransform.pokemon, firstDefenderField);
   attacks.push(
-    makeAttackEvent(firstPlayer, secondPlayer, firstSel, secondSel, firstPokemon, firstAttackRes, firstDidUseGimmick, firstPlayer === "P1" ? p1GimmickRank : p2GimmickRank)
+    makeAttackEvent(firstPlayer, secondPlayer, firstSel, secondSel, firstTransform.pokemon, firstAttackRes, firstDidUseGimmick, firstPlayer === "P1" ? p1GimmickRank : p2GimmickRank, firstTransform)
   );
   if (secondPlayer === "P1") p1Field = firstAttackRes.nextField;
   else p2Field = firstAttackRes.nextField;
 
-  // ギミック消費
-  if (firstDidUseGimmick) {
-    const firstField = firstPlayer === "P1" ? p1Field : p2Field;
-    const idx = firstPlayer === "P1" ? p1Sel : p2Sel;
-    firstField[idx] = { ...firstField[idx], hasUsedGimmick: true };
-  }
-
-  // 3. 後攻のひんしチェック＆後攻の攻撃
-  const secondPokemon = secondPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
+  // 3. 後攻のひんしチェック＆後攻の攻撃（ギミック変身を攻撃前に適用）
+  const secondRaw = secondPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
   let skippedSecond = null;
-  if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
+  if (secondRaw.isFainted || secondRaw.currentHp <= 0) {
     skippedSecond = {
       player: secondPlayer,
-      pokemonName: secondPokemon.name,
+      pokemonName: secondRaw.name,
       reason: "FAINTED",
     };
   } else {
+    const secondTransform = resolveGimmickTransform(
+      secondPlayer === "P1" ? p1Field : p2Field,
+      secondSel,
+      secondDidUseGimmick
+    );
+    if (secondPlayer === "P1") p1Field = secondTransform.nextField;
+    else p2Field = secondTransform.nextField;
     if (secondPlayer === "P1") p1Attacked.add(p1Sel);
     else p2Attacked.add(p2Sel);
     const secondDefenderField = firstPlayer === "P1" ? p1Field : p2Field;
-    const secondAttackRes = applyFixedDamageAttack(secondPokemon, secondDefenderField);
+    const secondAttackRes = applyFixedDamageAttack(secondTransform.pokemon, secondDefenderField);
     attacks.push(
-      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondPokemon, secondAttackRes, secondDidUseGimmick, secondPlayer === "P1" ? p1GimmickRank : p2GimmickRank)
+      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondTransform.pokemon, secondAttackRes, secondDidUseGimmick, secondPlayer === "P1" ? p1GimmickRank : p2GimmickRank, secondTransform)
     );
     if (firstPlayer === "P1") p1Field = secondAttackRes.nextField;
     else p2Field = secondAttackRes.nextField;
-
-    if (secondDidUseGimmick) {
-      const secondField = secondPlayer === "P1" ? p1Field : p2Field;
-      const idx = secondPlayer === "P1" ? p1Sel : p2Sel;
-      secondField[idx] = { ...secondField[idx], hasUsedGimmick: true };
-    }
   }
 
   // 4. 疲労更新
@@ -378,7 +430,7 @@ function runCpuAutoActions(room) {
       const cpuPoke = room.P2.field[cpuIdx];
       const cpuUseGimmick =
         Number(room.P2.gimmickUses) > 0 &&
-        Boolean(cpuPoke?.gimmickType) &&
+        hasValidGimmick(cpuPoke) &&
         !cpuPoke?.hasUsedGimmick &&
         Math.random() < 0.3;
       room.P2.useGimmick = cpuUseGimmick;
@@ -475,6 +527,8 @@ function performReplace(room, player, benchIndex) {
     isFainted: false,
     fatigueTurns: 0,
     hasUsedGimmick: false,
+    isMegaEvolved: false,
+    isGimmickTransformed: false,
   };
   side.field = side.field.map((p, i) => (i === faintedIndex ? freshPokemon : p));
   side.bench = side.bench.filter((_, i) => i !== benchIndex);
@@ -789,7 +843,7 @@ export function createMockBattleServer() {
       const validUseGimmick =
         body.useGimmick === true &&
         Number(side.gimmickUses) > 0 &&
-        Boolean(pokemon.gimmickType) &&
+        hasValidGimmick(pokemon) &&
         !pokemon.hasUsedGimmick;
 
       side.selectedIndex = idx;

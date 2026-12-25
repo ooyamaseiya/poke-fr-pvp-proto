@@ -8,7 +8,6 @@ _.wasm
 .webp
 \*.sqlite
 dist/**
-e2e/**
 server/
 
 # 一時デバッグ・スクショ用ディレクトリ
