@@ -58,6 +58,7 @@ public/
   bgm/
     .gitkeep
     battle.mp3
+    title.mp3
     title.wav
   models/
     pick_detector.onnx
@@ -117,9 +118,7 @@ public/
     ja/
       draw.wav
       entry_complete.wav
-      entry_multi.wav
       entry_single.wav
-      handover_p2.wav
       lobby_menu.wav
       lobby_waiting_opp.wav
       lobby_waiting_team.wav
@@ -134,12 +133,8 @@ public/
       turn_my_4.wav
       turn_my_5.wav
       turn_my.wav
-      turn_p1.wav
-      turn_p2.wav
       wait_opp.wav
       win_my.wav
-      win_p1.wav
-      win_p2.wav
   favicon.svg
   frienda_pick_cls.onnx
 scripts/
@@ -160,13 +155,11 @@ src/
     AttackEffectOverlay.css
     AttackEffectOverlay.jsx
     BattleScreen.css
-    BattleScreen.jsx
     BenchSelectModal.css
     BenchSelectModal.jsx
     CameraScanModal.css
     CameraScanModal.jsx
     EntryScreen.jsx
-    HandoverScreen.jsx
     OnlineBattleScreen.jsx
     OnlineLobbyScreen.css
     OnlineLobbyScreen.jsx
@@ -187,6 +180,7 @@ src/
       ja.json
     i18n.jsx
   utils/
+    basePath.js
     battleAnimation.js
     battleBgm.js
     battleLogic.js
@@ -204,11 +198,8 @@ src/
 index.html
 package.json
 playwright.config.js
-screenshot-responsive-check.mjs
 test-fatigue.mjs
 verify-effectiveness.mjs
-verify-hud.mjs
-verify-step1-multi.mjs
 verify-step1-online-cpu.mjs
 verify-unit.mjs
 vite.config.js
@@ -1128,9 +1119,7 @@ function PokemonCard({
   extraClassName,
   ariaPressed,
   onSelect,
-  orderBadge,
 }) {
-  const { t } = useI18n();
   const isAttacker =
     animState.attackerSide === side && animState.attackerIndex === index;
   const targetList =
@@ -1181,24 +1170,12 @@ function PokemonCard({
           alt={pokemon.name}
         />
       </div>
-      {orderBadge && (
-        <span
-          className={`battle-order-badge ${
-            orderBadge.isFirst
-              ? "battle-order-badge-first"
-              : "battle-order-badge-second"
-          }`}
-        >
-          {orderBadge.isFirst ? t("battle.orderFirst") : t("battle.orderSecond")}
-        </span>
-      )}
     </div>
   );
 }
 function HudCard({
   pokemon,
   side,
-  selected,
   pending,
   selectable,
   ariaPressed,
@@ -1208,9 +1185,6 @@ function HudCard({
 }) {
   const { t } = useI18n();
   const isPlayerSide = side === "player";
-  const selectedClass = selected
-    ? `hud-card-selected ${isPlayerSide ? "hud-card-selected-p1" : "hud-card-selected-p2"}`
-    : "";
   const pendingClass = pending
     ? `hud-card-pending ${isPlayerSide ? "hud-card-pending-p1" : "hud-card-pending-p2"}`
     : "";
@@ -1246,7 +1220,7 @@ function HudCard({
   };
   return (
     <div
-      className={`hud-card ${faintedClass} ${selectedClass} ${pendingClass} ${selectableClass}`.trim()}
+      className={`hud-card ${faintedClass} ${pendingClass} ${selectableClass}`.trim()}
       onClick={selectable ? () => onSelect?.(index) : undefined}
       role={selectable ? "button" : undefined}
       tabIndex={selectable ? 0 : undefined}
@@ -1331,7 +1305,6 @@ export default function BattleStage({
   topField,
   bottomField,
   animState,
-  getTopCardProps,
   getBottomCardProps,
   pendingPokemon,
   pendingSide,
@@ -1359,9 +1332,6 @@ export default function BattleStage({
       <StadiumBackdrop />
       <div className="hud-enemy">
         {topField.map((p, i) => {
-          const cardProps = getTopCardProps ? getTopCardProps(p, i) : {};
-          const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
-          const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
           const evaluation =
             pendingPokemon && pendingSide === "player"
               ? evaluateAttackTarget(getEffectiveAttacker(pendingPokemon, useGimmick), p, {
@@ -1374,27 +1344,21 @@ export default function BattleStage({
               key={`hud-opp-${p.id ?? p.name}-${i}`}
               pokemon={p}
               side="enemy"
-              selected={isSelected}
-              pending={isPending}
               evaluation={evaluation}
             />
           );
         })}
       </div>
       <div className="battle-row battle-row-p2">
-        {topField.map((p, i) => {
-          const cardProps = getTopCardProps ? getTopCardProps(p, i) : {};
-          return (
-            <PokemonCard
-              key={`${p.id ?? p.name}-${i}`}
-              pokemon={p}
-              index={i}
-              side="enemy"
-              animState={animState}
-              {...cardProps}
-            />
-          );
-        })}
+        {topField.map((p, i) => (
+          <PokemonCard
+            key={`${p.id ?? p.name}-${i}`}
+            pokemon={p}
+            index={i}
+            side="enemy"
+            animState={animState}
+          />
+        ))}
       </div>
       <div className="battle-row battle-row-p1">
         {bottomField.map((p, i) => {
@@ -1426,7 +1390,6 @@ export default function BattleStage({
       <div className="hud-player">
         {bottomField.map((p, i) => {
           const cardProps = getBottomCardProps ? getBottomCardProps(p, i) : {};
-          const isSelected = (cardProps.extraClassName || "").includes("battle-card-selected");
           const isPending = (cardProps.extraClassName || "").includes("battle-card-pending");
           const evaluation =
             pendingPokemon && pendingSide === "enemy"
@@ -1441,7 +1404,6 @@ export default function BattleStage({
               pokemon={p}
               side="player"
               index={i}
-              selected={isSelected}
               pending={isPending}
               selectable={cardProps.selectable}
               ariaPressed={cardProps.ariaPressed}
@@ -3532,11 +3494,6 @@ export default function AttackEffectOverlay({ animState }) {
   font-weight: bold;
   letter-spacing: 1px;
 }
-.battle-header-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 .battle-score {
   background: var(--ink);
   color: #fff;
@@ -3556,22 +3513,6 @@ export default function AttackEffectOverlay({ animState }) {
   padding: 2px 8px;
   cursor: pointer;
   line-height: 1.2;
-}
-.battle-reset-hp {
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: bold;
-  color: var(--ink);
-  background: #ffe13b;
-  border: 2px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
-  padding: 2px 8px;
-  cursor: pointer;
-  line-height: 1.2;
-}
-.battle-reset-hp:active {
-  transform: translate(2px, 2px);
-  box-shadow: 0 0 0 var(--ink);
 }
 .battle-back:active {
   transform: translate(2px, 2px);
@@ -3719,39 +3660,15 @@ export default function AttackEffectOverlay({ animState }) {
   top: 106%;
   z-index: 22;
 }
-.battle-card-selected {
-  outline: 3px solid var(--p1);
-  outline-offset: 2px;
-}
-.battle-card-selected-p2 {
-  outline-color: var(--p2);
-}
 .battle-card-pending {
   outline: 3px dashed var(--p1);
   outline-offset: 2px;
-}
-.battle-card-pending-p2 {
-  outline-color: var(--p2);
 }
 .battle-card-selectable {
   cursor: pointer;
 }
 .battle-card-selectable:active .battle-sprite-wrap {
   transform: scale(0.96);
-}
-.battle-order-badge {
-  font-size: 9px;
-  font-weight: bold;
-  letter-spacing: 0.5px;
-  line-height: 1.2;
-  white-space: nowrap;
-  background: #fff;
-  border: 2px solid var(--ink);
-  padding: 1px 4px;
-}
-.battle-order-badge-first {
-  background: #ffe13b;
-  border: 3px solid var(--ink);
 }
 .battle-effect-layer {
   position: absolute;
@@ -3948,13 +3865,6 @@ export default function AttackEffectOverlay({ animState }) {
 .hud-card-selectable:active {
   transform: scale(0.96);
 }
-.hud-card-selected {
-  outline: 3px solid var(--p1);
-  outline-offset: 2px;
-}
-.hud-card-selected-p2 {
-  outline-color: var(--p2);
-}
 .hud-card-pending {
   outline: 3px dashed var(--p1);
   outline-offset: 2px;
@@ -4142,80 +4052,6 @@ export default function AttackEffectOverlay({ animState }) {
   justify-content: space-between;
   gap: 8px;
   height: 100%;
-}
-.battle-message-reset {
-  flex: 0 0 auto;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: bold;
-  padding: 8px 10px;
-  background: #ffe13b;
-  color: var(--ink);
-  border: 3px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.battle-message-reset:active {
-  transform: translate(2px, 2px);
-  box-shadow: 0 0 0 var(--ink);
-}
-.battle-message-reset:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.battle-message-reset:disabled:active {
-  transform: none;
-  box-shadow: 2px 2px 0 var(--ink);
-}
-.battle-handover {
-  position: absolute;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: var(--bg);
-}
-.battle-handover-window {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  background: #fff;
-  border: 4px solid var(--ink);
-  box-shadow: 6px 6px 0 rgba(24, 24, 24, 0.25);
-  padding: 24px 16px;
-  text-align: center;
-}
-.battle-handover-title {
-  font-size: 16px;
-  font-weight: bold;
-  line-height: 1.5;
-}
-.battle-handover-sub {
-  margin: 0;
-  font-size: 12px;
-  font-weight: bold;
-  line-height: 1.4;
-}
-.battle-handover-btn {
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: bold;
-  letter-spacing: 1px;
-  color: #fff;
-  background: var(--p2);
-  border: 3px solid var(--ink);
-  box-shadow: 3px 3px 0 var(--ink);
-  padding: 10px 16px;
-  cursor: pointer;
-}
-.battle-handover-btn:active {
-  transform: translate(3px, 3px);
-  box-shadow: 0 0 0 var(--ink);
 }
 @keyframes battle-lunge-player {
   0% {
@@ -4528,899 +4364,6 @@ export default function AttackEffectOverlay({ animState }) {
   font-weight: bold;
   color: var(--ink);
   white-space: nowrap;
-}
-</file>
-
-<file path="src/components/BattleScreen.jsx">
-import { useEffect, useRef, useState } from "react";
-import { useBattleAudio } from "../hooks/useBattleAudio.js";
-import { playAttackSequence } from "../utils/battleAnimation.js";
-import { playBgm, stopBgm } from "../utils/battleBgm.js";
-import {
-  GIMMICK_TIMING_RESULTS,
-  INITIAL_ANIM_STATE,
-  MAX_TURNS,
-  applyMegaEvolution,
-  calcTotalRemainingHp,
-  calculateDamage,
-  canUseGimmick,
-  computeDamageResult,
-  countAlive,
-  determineTurnOrder,
-  evaluateGimmickTiming,
-  getEffectiveAttacker,
-  hasMegaForm,
-  hasValidGimmick,
-  judgeBattleResult,
-  makeField,
-  normalizeTeam,
-  preventSoftlock,
-  updateFatigue,
-} from "../utils/battleLogic.js";
-import { speakKey, stopSpeaking } from "../utils/battleTts.js";
-import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
-import { useI18n } from "../i18n/i18n.jsx";
-import BattleAudioControls from "./battle/BattleAudioControls.jsx";
-import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
-import BattleStage from "./battle/BattleStage.jsx";
-import GimmickTimingModal from "./battle/GimmickTimingModal.jsx";
-import PhaseSplashOverlay from "./battle/PhaseSplashOverlay.jsx";
-import "./BattleScreen.css";
-import BenchSelectModal from "./BenchSelectModal.jsx";
-import ResultModal from "./ResultModal.jsx";
-export {
-  GIMMICK_TIMING_RESULTS,
-  MAX_TURNS,
-  applyMegaEvolution,
-  calcTotalRemainingHp,
-  calculateDamage,
-  computeDamageResult,
-  countAlive,
-  determineTurnOrder,
-  evaluateGimmickTiming,
-  getEffectiveAttacker,
-  hasMegaForm,
-  judgeBattleResult,
-  preventSoftlock,
-  updateFatigue,
-};
-const PHASE_SELECT_P1 = "SELECT_P1";
-const PHASE_HANDOVER_TO_P2 = "HANDOVER_TO_P2";
-const PHASE_SELECT_P2 = "SELECT_P2";
-const PHASE_SPEED_RESULT = "SPEED_RESULT";
-const PHASE_EXEC_FIRST = "EXEC_FIRST";
-const PHASE_EXEC_SECOND = "EXEC_SECOND";
-const PHASE_REPLACE_P1 = "REPLACE_P1";
-const PHASE_HANDOVER_REPLACE_P2 = "HANDOVER_REPLACE_P2";
-const PHASE_REPLACE_P2 = "REPLACE_P2";
-const PHASE_TEST_END = "TEST_END";
-const PHASE_RESULT = "RESULT";
-export default function BattleScreen({ p1Team, p2Team, onBack }) {
-  const { t } = useI18n();
-  const p1 = normalizeTeam(p1Team);
-  const p2 = normalizeTeam(p2Team);
-  const [p1Field, setP1Field] = useState(() => makeField(p1));
-  const [p2Field, setP2Field] = useState(() => makeField(p2));
-  const [p1Bench, setP1Bench] = useState(() => (p1Team || []).slice(3, 6));
-  const [p2Bench, setP2Bench] = useState(() => (p2Team || []).slice(3, 6));
-  const [turnPhase, setTurnPhase] = useState(PHASE_SELECT_P1);
-  const [pendingIndex, setPendingIndex] = useState(null);
-  const [turn, setTurn] = useState(1);
-  const [p1SelectedIndex, setP1SelectedIndex] = useState(null);
-  const [p2SelectedIndex, setP2SelectedIndex] = useState(null);
-  const [turnOrder, setTurnOrder] = useState(null);
-  const [message, setMessage] = useState("");
-  const [battleResult, setBattleResult] = useState(null);
-  const [animState, setAnimState] = useState(INITIAL_ANIM_STATE);
-  const [isAnimating, setIsAnimating] = useState(false);
-  const [p1GimmickUses, setP1GimmickUses] = useState(2);
-  const [p2GimmickUses, setP2GimmickUses] = useState(2);
-  const [selectedMoveKind, setSelectedMoveKind] = useState("normal");
-  const [timingTarget, setTimingTarget] = useState(null);
-  const [splash, setSplash] = useState(null);
-  const p1UseGimmickRef = useRef(false);
-  const p1GimmickResultRef = useRef(null);
-  const p2GimmickResultRef = useRef(null);
-  const useGimmick = selectedMoveKind === "gimmick";
-  const {
-    sfxMuted,
-    ttsMuted,
-    bgmMuted,
-    toggleSfx,
-    toggleTts,
-    toggleBgm,
-  } = useBattleAudio();
-  const lastSpokenKeyRef = useRef("");
-  const sequenceIdRef = useRef(0);
-  const lastSplashKeyRef = useRef("");
-  useEffect(() => {
-    return () => {
-      sequenceIdRef.current += 1;
-      stopSpeaking();
-      stopBgm();
-    };
-  }, []);
-  useEffect(() => {
-    loadMoveMaster();
-  }, []);
-  // mega_evolve フェーズで画像を差し替える直前に空白が出るのを防ぎ、
-  // 先発・控えのメガ front/back をマウント時点でウォームアップする
-  useEffect(() => {
-    const urls = [];
-    for (const p of [...(p1Team || []), ...(p2Team || [])]) {
-      const front = p.megaForm?.sprites?.front;
-      const back = p.megaForm?.sprites?.back;
-      if (front) urls.push(front);
-      if (back) urls.push(back);
-    }
-    for (const url of urls) {
-      const img = new Image();
-      img.src = url;
-    }
-  }, []);
-  const waitStep = (ms, seqId) =>
-    new Promise((resolve) => {
-      window.setTimeout(() => {
-        resolve(sequenceIdRef.current === seqId);
-      }, ms);
-    });
-  const p1InitialTotal = p1.length + (p1Team || []).slice(3, 6).length;
-  const p2InitialTotal = p2.length + (p2Team || []).slice(3, 6).length;
-  const p1KoCount = Math.max(0, p2InitialTotal - countAlive(p2Field, p2Bench));
-  const p2KoCount = Math.max(0, p1InitialTotal - countAlive(p1Field, p1Bench));
-  const selectP1 = (i) => {
-    setP1SelectedIndex(i);
-    p1UseGimmickRef.current = useGimmick;
-    setSelectedMoveKind("normal");
-    setTurnPhase(PHASE_HANDOVER_TO_P2);
-  };
-  const selectP2 = (i) => {
-    setP2SelectedIndex(i);
-    setSelectedMoveKind("normal");
-    const result = determineTurnOrder(
-      getEffectiveAttacker(p1Field[p1SelectedIndex], p1UseGimmickRef.current),
-      getEffectiveAttacker(p2Field[i], useGimmick),
-    );
-    setTurnOrder(result);
-    setTurnPhase(PHASE_SPEED_RESULT);
-    runTurnFlow(result, p1Field, p2Field, p1SelectedIndex, i);
-  };
-  const confirmSelection = (kind) => {
-    if (pendingIndex === null) return;
-    const chosen = pendingIndex;
-    setPendingIndex(null);
-    if (kind === "gimmick") {
-      setTimingTarget({
-        player: turnPhase === PHASE_SELECT_P1 ? "P1" : "P2",
-        index: chosen,
-      });
-      return;
-    }
-    setSelectedMoveKind("normal");
-    if (turnPhase === PHASE_SELECT_P1) selectP1(chosen);
-    else if (turnPhase === PHASE_SELECT_P2) selectP2(chosen);
-  };
-  const handleTimingComplete = (result) => {
-    const target = timingTarget;
-    setTimingTarget(null);
-    if (!target) return;
-    setSelectedMoveKind("normal");
-    if (target.player === "P1") {
-      p1UseGimmickRef.current = true;
-      p1GimmickResultRef.current = result;
-      setP1SelectedIndex(target.index);
-      setTurnPhase(PHASE_HANDOVER_TO_P2);
-    } else {
-      p2GimmickResultRef.current = result;
-      selectP2(target.index);
-    }
-  };
-  const executeSingleAttack = async ({
-    seqId,
-    attackerSide,
-    defenderSide,
-    attackerIndex,
-    defenderIndex,
-    attacker,
-    defenderField,
-    useGimmick: atkUseGimmick = false,
-    gimmickChargeMult = 1.0,
-    gimmickRank = "",
-  }) => {
-    const didUseGimmick =
-      atkUseGimmick &&
-      hasValidGimmick(attacker) &&
-      !attacker?.hasUsedGimmick;
-    // メガシンカはダメージ計算前に変身後のステータスで計算する（gimmickAtkBonus の二重加算は calculateBaseDamage 側で防止）
-    const didMegaEvolve =
-      didUseGimmick && hasMegaForm(attacker) && !attacker?.isMegaEvolved;
-    const evolvedAttacker = didMegaEvolve ? applyMegaEvolution(attacker) : attacker;
-    const { nextField, totalDamage, effectiveness } = computeDamageResult(
-      evolvedAttacker,
-      defenderField,
-      {
-        useGimmick: didUseGimmick,
-        gimmickChargeMult: didUseGimmick ? gimmickChargeMult : 1.0,
-      },
-    );
-    const targetIndices = defenderField
-      .map((p, i) => (p.isFainted ? null : i))
-      .filter((i) => i !== null);
-    const recipe = getMoveRecipe(attacker.moveName);
-    const baseAnim = {
-      attackerSide,
-      defenderSide,
-      attackerIndex,
-      defenderIndex,
-      targetIndices,
-      moveName: attacker.moveName || "",
-      moveType: attacker.moveType || "",
-      moveCategory: attacker.moveCategory || "",
-      isSpecial: !!didUseGimmick,
-      didMegaEvolve,
-      effectiveness,
-      damage: totalDamage,
-      gimmickType: attacker.gimmickType || "",
-      gimmickRank: didUseGimmick ? gimmickRank : "",
-      attackerName: attacker.name || "",
-      fxColorType: recipe ? recipe.fxColorType : "",
-      fxLayers: recipe ? recipe.fxLayers : [],
-      fxDurationMs: recipe ? recipe.fxDurationMs : 450,
-      fxIntervalMs: recipe ? recipe.fxIntervalMs : 350,
-      fxScale: recipe ? recipe.fxScale : 0.7,
-      fxShake: recipe ? recipe.fxShake : "normal",
-      sfxAttackId: recipe ? recipe.sfxAttackId : "",
-      sfxHitId: recipe ? recipe.sfxHitId : "",
-    };
-    const hasFainted = nextField.some((p) => p.isFainted);
-    const completed = await playAttackSequence({
-      baseAnim,
-      announceMessage: t("battle.attackAnnounce", {
-        player: attackerSide === "player" ? "P1" : "P2",
-        name: attacker.name,
-        move: attacker.moveName,
-      }),
-      damageMessage: t("battle.damageDealt"),
-      waitStep: (ms) => waitStep(ms, seqId),
-      setAnimState,
-      setMessage,
-      onTransform: () => {
-        if (!didMegaEvolve) return;
-        const evolved = { ...evolvedAttacker, hasUsedGimmick: true };
-        if (attackerSide === "player") {
-          setP1Field((f) => f.map((p, i) => (i === attackerIndex ? evolved : p)));
-        } else {
-          setP2Field((f) => f.map((p, i) => (i === attackerIndex ? evolved : p)));
-        }
-      },
-      onHpDrop: () => {
-        if (defenderSide === "player") setP1Field(nextField);
-        else setP2Field(nextField);
-      },
-      hasFainted,
-    });
-    if (!completed) {
-      return { canceled: true, nextDefenderField: defenderField };
-    }
-    return {
-      canceled: false,
-      nextDefenderField: nextField,
-      didUseGimmick,
-      didMegaEvolve,
-      evolvedAttacker,
-    };
-  };
-  const proceedAfterP1Replace = (latestP1Field, latestP2Field, latestP2Bench) => {
-    if (latestP2Field.some((p) => p.isFainted) && latestP2Bench.length > 0) {
-      setTurnPhase(PHASE_HANDOVER_REPLACE_P2);
-      setMessage(t("battle.replaceP2Msg"));
-      return;
-    }
-    if (
-      latestP1Field.every((p) => p.isFainted) ||
-      latestP2Field.every((p) => p.isFainted)
-    ) {
-      setTurnPhase(PHASE_TEST_END);
-      setMessage(t("battle.leadAllFainted"));
-      return;
-    }
-    setTurn((prev) => prev + 1);
-    setTurnPhase(PHASE_SELECT_P1);
-  };
-  const runTurnFlow = async (order, p1F0, p2F0, p1Sel, p2Sel) => {
-    let p1F = p1F0;
-    let p2F = p2F0;
-    const p1Attacked = new Set();
-    const p2Attacked = new Set();
-    const seqId = sequenceIdRef.current;
-    const firstUseGimmick =
-      order.first === "P1" ? p1UseGimmickRef.current : useGimmick;
-    const secondUseGimmick =
-      order.second === "P1" ? p1UseGimmickRef.current : useGimmick;
-    const firstGimmickResult =
-      order.first === "P1" ? p1GimmickResultRef.current : p2GimmickResultRef.current;
-    const secondGimmickResult =
-      order.second === "P1" ? p1GimmickResultRef.current : p2GimmickResultRef.current;
-    try {
-      if (!(await waitStep(3000, seqId))) return;
-      setIsAnimating(true);
-      const firstPlayer = order.first;
-      const secondPlayer = order.second;
-      const firstPokemon = firstPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
-      const firstSide = firstPlayer === "P1" ? "player" : "enemy";
-      const secondSide = secondPlayer === "P1" ? "player" : "enemy";
-      if (firstPlayer === "P1") p1Attacked.add(p1Sel);
-      else p2Attacked.add(p2Sel);
-      setTurnPhase(PHASE_EXEC_FIRST);
-      const firstResult = await executeSingleAttack({
-        seqId,
-        attackerSide: firstSide,
-        defenderSide: secondSide,
-        attackerIndex: firstPlayer === "P1" ? p1Sel : p2Sel,
-        defenderIndex: secondPlayer === "P1" ? p1Sel : p2Sel,
-        attacker: firstPokemon,
-        defenderField: secondPlayer === "P1" ? p1F : p2F,
-        useGimmick: firstUseGimmick,
-        gimmickChargeMult: firstGimmickResult?.multiplier ?? 1.0,
-        gimmickRank: firstGimmickResult?.rank ?? "",
-      });
-      if (firstResult.canceled) return;
-      if (secondPlayer === "P1") p1F = firstResult.nextDefenderField;
-      else p2F = firstResult.nextDefenderField;
-      if (firstResult.didMegaEvolve) {
-        const atkField = firstPlayer === "P1" ? p1F : p2F;
-        atkField[firstPlayer === "P1" ? p1Sel : p2Sel] = {
-          ...firstResult.evolvedAttacker,
-          hasUsedGimmick: true,
-        };
-      }
-      if (firstResult.didUseGimmick) {
-        if (firstPlayer === "P1") {
-          p1F[p1Sel] = { ...p1F[p1Sel], hasUsedGimmick: true };
-          setP1GimmickUses((u) => Math.max(0, u - 1));
-        } else {
-          p2F[p2Sel] = { ...p2F[p2Sel], hasUsedGimmick: true };
-          setP2GimmickUses((u) => Math.max(0, u - 1));
-        }
-      }
-      const secondPokemon = secondPlayer === "P1" ? p1F[p1Sel] : p2F[p2Sel];
-      if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
-        setMessage(t("battle.faintedMsg", { name: secondPokemon.name }));
-        if (!(await waitStep(3000, seqId))) return;
-      } else {
-        if (secondPlayer === "P1") p1Attacked.add(p1Sel);
-        else p2Attacked.add(p2Sel);
-        setTurnPhase(PHASE_EXEC_SECOND);
-        const secondResult = await executeSingleAttack({
-          seqId,
-          attackerSide: secondSide,
-          defenderSide: firstSide,
-          attackerIndex: secondPlayer === "P1" ? p1Sel : p2Sel,
-          defenderIndex: firstPlayer === "P1" ? p1Sel : p2Sel,
-          attacker: secondPokemon,
-          defenderField: firstPlayer === "P1" ? p1F : p2F,
-          useGimmick: secondUseGimmick,
-          gimmickChargeMult: secondGimmickResult?.multiplier ?? 1.0,
-          gimmickRank: secondGimmickResult?.rank ?? "",
-        });
-        if (secondResult.canceled) return;
-        if (firstPlayer === "P1") p1F = secondResult.nextDefenderField;
-        else p2F = secondResult.nextDefenderField;
-        if (secondResult.didMegaEvolve) {
-          const atkField = secondPlayer === "P1" ? p1F : p2F;
-          atkField[secondPlayer === "P1" ? p1Sel : p2Sel] = {
-            ...secondResult.evolvedAttacker,
-            hasUsedGimmick: true,
-          };
-        }
-        if (secondResult.didUseGimmick) {
-          if (secondPlayer === "P1") {
-            p1F[p1Sel] = { ...p1F[p1Sel], hasUsedGimmick: true };
-            setP1GimmickUses((u) => Math.max(0, u - 1));
-          } else {
-            p2F[p2Sel] = { ...p2F[p2Sel], hasUsedGimmick: true };
-            setP2GimmickUses((u) => Math.max(0, u - 1));
-          }
-        }
-      }
-      p1F = updateFatigue(p1F, p1Attacked);
-      p2F = updateFatigue(p2F, p2Attacked);
-      setP1Field(p1F);
-      setP2Field(p2F);
-      setP1SelectedIndex(null);
-      setP2SelectedIndex(null);
-      setTurnOrder(null);
-      setPendingIndex(null);
-      setSelectedMoveKind("normal");
-      setTimingTarget(null);
-      p1UseGimmickRef.current = false;
-      p1GimmickResultRef.current = null;
-      p2GimmickResultRef.current = null;
-      const isBattleOver =
-        countAlive(p1F, p1Bench) === 0 ||
-        countAlive(p2F, p2Bench) === 0 ||
-        turn >= MAX_TURNS;
-      if (isBattleOver) {
-        setBattleResult(
-          judgeBattleResult(
-            p1F,
-            p1Bench,
-            p2F,
-            p2Bench,
-            p1InitialTotal,
-            p2InitialTotal,
-          ),
-        );
-        setTurnPhase(PHASE_RESULT);
-        return;
-      }
-      if (p1F.some((p) => p.isFainted) && p1Bench.length > 0) {
-        setTurnPhase(PHASE_REPLACE_P1);
-        setMessage(t("battle.replaceP1Msg"));
-      } else {
-        proceedAfterP1Replace(p1F, p2F, p2Bench);
-      }
-    } finally {
-      setAnimState(INITIAL_ANIM_STATE);
-      setIsAnimating(false);
-    }
-  };
-  const replaceFromBench = (playerKey, benchIndex) => {
-    const isP1 = playerKey === "P1";
-    const field = isP1 ? p1Field : p2Field;
-    const bench = isP1 ? p1Bench : p2Bench;
-    const faintedIndex = field.findIndex((p) => p.isFainted);
-    if (faintedIndex === -1) return;
-    const benchPokemon = bench[benchIndex];
-    const freshPokemon = {
-      ...benchPokemon,
-      currentHp: benchPokemon.maxHp,
-      isFainted: false,
-      fatigueTurns: 0,
-      hasSwitchInGuard: true,
-      hasUsedGimmick: false,
-      isMegaEvolved: false,
-    };
-    const nextField = field.map((p, i) =>
-      i === faintedIndex ? freshPokemon : p,
-    );
-    const nextBench = bench.filter((_, i) => i !== benchIndex);
-    if (isP1) {
-      setP1Field(nextField);
-      setP1Bench(nextBench);
-    } else {
-      setP2Field(nextField);
-      setP2Bench(nextBench);
-    }
-    setMessage(`${playerKey} は ${benchPokemon.name} を くりだした！`);
-    if (nextField.some((p) => p.isFainted) && nextBench.length > 0) {
-      setTurnPhase(isP1 ? PHASE_REPLACE_P1 : PHASE_REPLACE_P2);
-    } else {
-      setP1SelectedIndex(null);
-      setP2SelectedIndex(null);
-      setTurnOrder(null);
-      proceedAfterP1Replace(
-        isP1 ? nextField : p1Field,
-        isP1 ? p2Field : nextField,
-        isP1 ? p2Bench : nextBench,
-      );
-    }
-  };
-  const resetSelection = () => {
-    sequenceIdRef.current += 1;
-    setAnimState(INITIAL_ANIM_STATE);
-    setIsAnimating(false);
-    setP1SelectedIndex(null);
-    setP2SelectedIndex(null);
-    setTurnOrder(null);
-    setPendingIndex(null);
-    setTimingTarget(null);
-    setSelectedMoveKind("normal");
-    p1GimmickResultRef.current = null;
-    p2GimmickResultRef.current = null;
-    setTurnPhase(PHASE_SELECT_P1);
-  };
-  const resetAll = () => {
-    sequenceIdRef.current += 1;
-    setAnimState(INITIAL_ANIM_STATE);
-    setIsAnimating(false);
-    lastSplashKeyRef.current = "";
-    setSplash(null);
-    setP1Field(makeField(p1));
-    setP2Field(makeField(p2));
-    setP1Bench((p1Team || []).slice(3, 6));
-    setP2Bench((p2Team || []).slice(3, 6));
-    setTurn(1);
-    setP1SelectedIndex(null);
-    setP2SelectedIndex(null);
-    setTurnOrder(null);
-    setPendingIndex(null);
-    setTimingTarget(null);
-    setTurnPhase(PHASE_SELECT_P1);
-    setBattleResult(null);
-    setP1GimmickUses(2);
-    setP2GimmickUses(2);
-    setSelectedMoveKind("normal");
-    p1UseGimmickRef.current = false;
-    p1GimmickResultRef.current = null;
-    p2GimmickResultRef.current = null;
-  };
-  const p1Selected = p1SelectedIndex !== null ? p1Field[p1SelectedIndex] : null;
-  const p2Selected = p2SelectedIndex !== null ? p2Field[p2SelectedIndex] : null;
-  const isSelectingPhase =
-    turnPhase === PHASE_SELECT_P1 || turnPhase === PHASE_SELECT_P2;
-  const activeTeam = turnPhase === PHASE_SELECT_P1 ? p1Field : p2Field;
-  const pendingPokemon =
-    isSelectingPhase && pendingIndex !== null ? activeTeam[pendingIndex] : null;
-  let displayMessage = "";
-  if (
-    turnPhase === PHASE_EXEC_FIRST ||
-    turnPhase === PHASE_EXEC_SECOND ||
-    turnPhase === PHASE_REPLACE_P1 ||
-    turnPhase === PHASE_HANDOVER_REPLACE_P2 ||
-    turnPhase === PHASE_REPLACE_P2 ||
-    turnPhase === PHASE_TEST_END
-  ) {
-    displayMessage = message;
-  } else if (turnPhase === PHASE_SELECT_P1) {
-    displayMessage = t("battle.selectP1");
-  } else if (turnPhase === PHASE_SELECT_P2) {
-    displayMessage = t("battle.selectP2");
-  } else if (turnPhase === PHASE_SPEED_RESULT && turnOrder) {
-    const firstPokemon = turnOrder.first === "P1" ? p1Selected : p2Selected;
-    displayMessage = turnOrder.isTie
-      ? t("battle.speedTieOffline", {
-          spd: p1Selected?.spd,
-          first: turnOrder.first,
-          name: firstPokemon?.name,
-        })
-      : t("battle.speedDiffOffline", {
-          p1Spd: p1Selected?.spd,
-          p2Spd: p2Selected?.spd,
-          first: turnOrder.first,
-          name: firstPokemon?.name,
-        });
-  }
-  useEffect(() => {
-    let key = "";
-    let voiceKey = "";
-    if (turnPhase === PHASE_SELECT_P1) {
-      if (pendingPokemon) {
-        if (canUseGimmick(pendingPokemon, p1GimmickUses)) {
-          key = `move-choice:P1:${turn}:${pendingIndex}`;
-          voiceKey = "select_move_choice";
-        }
-      } else {
-        key = `sel:P1:${turn}`;
-        voiceKey = "turn_p1";
-      }
-    } else if (turnPhase === PHASE_SELECT_P2) {
-      if (pendingPokemon) {
-        if (canUseGimmick(pendingPokemon, p2GimmickUses)) {
-          key = `move-choice:P2:${turn}:${pendingIndex}`;
-          voiceKey = "select_move_choice";
-        }
-      } else {
-        key = `sel:P2:${turn}`;
-        voiceKey = "turn_p2";
-      }
-    } else if (
-      turnPhase === PHASE_HANDOVER_TO_P2 ||
-      turnPhase === PHASE_HANDOVER_REPLACE_P2
-    ) {
-      key = "handover";
-      voiceKey = "handover_p2";
-    } else if (
-      turnPhase === PHASE_REPLACE_P1 ||
-      turnPhase === PHASE_REPLACE_P2
-    ) {
-      key = `replace:${turnPhase}`;
-      voiceKey = "replace_my";
-    } else if (turnPhase === PHASE_RESULT && battleResult) {
-      key = `result:${battleResult.winner}`;
-      voiceKey =
-        battleResult.winner === "P1"
-          ? "win_p1"
-          : battleResult.winner === "P2"
-            ? "win_p2"
-            : "draw";
-    }
-    if (key && key !== lastSpokenKeyRef.current) {
-      lastSpokenKeyRef.current = key;
-      speakKey(voiceKey);
-    }
-  }, [
-    turnPhase,
-    battleResult,
-    turn,
-    pendingPokemon,
-    pendingIndex,
-    p1GimmickUses,
-    p2GimmickUses,
-  ]);
-  useEffect(() => {
-    let next = null;
-    if (turnPhase === PHASE_SELECT_P1) {
-      next = {
-        key: "p1-select:" + turn,
-        title: t("splash.turnPlayer", { player: "P1" }),
-        subtitle: t("splash.turnSub", { turn, maxTurns: MAX_TURNS }),
-        variant: "p1",
-      };
-    } else if (turnPhase === PHASE_SELECT_P2) {
-      next = {
-        key: "p2-select:" + turn,
-        title: t("splash.turnPlayer", { player: "P2" }),
-        subtitle: t("splash.turnSub", { turn, maxTurns: MAX_TURNS }),
-        variant: "p2",
-      };
-    } else if (turnPhase === PHASE_REPLACE_P1) {
-      next = {
-        key: "p1-replace:" + turn,
-        title: t("splash.replacePlayer", { player: "P1" }),
-        subtitle: t("splash.replaceSub"),
-        variant: "p1",
-      };
-    } else if (turnPhase === PHASE_REPLACE_P2) {
-      next = {
-        key: "p2-replace:" + turn,
-        title: t("splash.replacePlayer", { player: "P2" }),
-        subtitle: t("splash.replaceSub"),
-        variant: "p2",
-      };
-    } else if (turnPhase === PHASE_RESULT && battleResult) {
-      next = {
-        key: "result:" + battleResult.winner,
-        title: t("splash.battleFinish"),
-        subtitle: "",
-        variant: "gold",
-      };
-    }
-    if (next && next.key !== lastSplashKeyRef.current) {
-      lastSplashKeyRef.current = next.key;
-      setSplash(next);
-    }
-  }, [turnPhase, turn, battleResult, t]);
-  useEffect(() => {
-    if (!splash) return;
-    const id = window.setTimeout(() => setSplash(null), 3000);
-    return () => window.clearTimeout(id);
-  }, [splash]);
-  useEffect(() => {
-    if (turnPhase === PHASE_RESULT && battleResult) {
-      playBgm(battleResult.winner === "DRAW" ? "defeat" : "victory", {
-        loop: false,
-      });
-    } else {
-      playBgm("battle", { loop: true });
-    }
-  }, [turnPhase, battleResult]);
-  return (
-    <div className="battle-screen">
-      <header className="battle-header">
-        <span className="battle-turn">
-          TURN {turn}/{MAX_TURNS}
-        </span>
-        <div className="battle-header-right">
-          <span className="battle-score">
-            P1 {p1KoCount} - {p2KoCount} P2
-          </span>
-          <span className="battle-bench-count" title="P1の控え残数">
-            {t("battle.benchP1", { count: p1Bench.length })}
-          </span>
-          <span className="battle-bench-count" title="P2の控え残数">
-            {t("battle.benchP2", { count: p2Bench.length })}
-          </span>
-          <span className="battle-gimmick-uses-header">
-            {t("battle.gimmickUsesLabel", { count: p1GimmickUses })}
-          </span>
-          <BattleAudioControls
-            sfxMuted={sfxMuted}
-            ttsMuted={ttsMuted}
-            bgmMuted={bgmMuted}
-            onToggleSfx={toggleSfx}
-            onToggleTts={toggleTts}
-            onToggleBgm={toggleBgm}
-          />
-          <button
-            className="battle-reset-hp"
-            data-sfx="cancel"
-            onClick={resetAll}
-            disabled={isAnimating}
-            title={t("battle.resetHpTitle")}
-          >
-            {t("battle.resetHpBtn")}
-          </button>
-          <button
-            className="battle-back"
-            data-sfx="cancel"
-            onClick={onBack}
-            disabled={isAnimating}
-          >
-            {t("battle.backBtn")}
-          </button>
-        </div>
-      </header>
-      <BattleStage
-        topField={p2Field}
-        bottomField={p1Field}
-        animState={animState}
-        pendingPokemon={pendingPokemon}
-        pendingSide={
-          pendingPokemon
-            ? turnPhase === PHASE_SELECT_P2
-              ? "enemy"
-              : "player"
-            : null
-        }
-        useGimmick={useGimmick}
-        getTopCardProps={(p, i) => {
-          const selectable =
-            turnPhase === PHASE_SELECT_P2 &&
-            !isAnimating &&
-            !p.isFainted &&
-            p.fatigueTurns === 0;
-          const extraClassName =
-            turnPhase === PHASE_SPEED_RESULT && i === p2SelectedIndex
-              ? "battle-card-selected battle-card-selected-p2"
-              : turnPhase === PHASE_SELECT_P2 && i === pendingIndex
-                ? "battle-card-pending battle-card-pending-p2"
-                : "";
-          return {
-            selectable,
-            extraClassName,
-            ariaPressed: turnPhase === PHASE_SELECT_P2 && i === pendingIndex,
-            onSelect: (idx) => {
-              setPendingIndex(idx);
-              setSelectedMoveKind("normal");
-            },
-            orderBadge:
-              turnPhase === PHASE_SPEED_RESULT && i === p2SelectedIndex && turnOrder
-                ? { isFirst: turnOrder.first === "P2" }
-                : null,
-          };
-        }}
-        getBottomCardProps={(p, i) => {
-          const selectable =
-            turnPhase === PHASE_SELECT_P1 &&
-            !isAnimating &&
-            !p.isFainted &&
-            p.fatigueTurns === 0;
-          const extraClassName =
-            turnPhase === PHASE_SPEED_RESULT && i === p1SelectedIndex
-              ? "battle-card-selected battle-card-selected-p1"
-              : turnPhase === PHASE_SELECT_P1 && i === pendingIndex
-                ? "battle-card-pending battle-card-pending-p1"
-                : "";
-          return {
-            selectable,
-            extraClassName,
-            ariaPressed: turnPhase === PHASE_SELECT_P1 && i === pendingIndex,
-            onSelect: (idx) => {
-              setPendingIndex(idx);
-              setSelectedMoveKind("normal");
-            },
-            orderBadge:
-              turnPhase === PHASE_SPEED_RESULT && i === p1SelectedIndex && turnOrder
-                ? { isFirst: turnOrder.first === "P1" }
-                : null,
-          };
-        }}
-      />
-      <PhaseSplashOverlay splash={splash} />
-      <div className="battle-message">
-        {pendingPokemon ? (
-          <BattleConfirmBox
-            pokemon={pendingPokemon}
-            onConfirm={confirmSelection}
-            onSelectMove={setSelectedMoveKind}
-            disabled={isAnimating}
-            remainingGimmickUses={
-              turnPhase === PHASE_SELECT_P1 ? p1GimmickUses : p2GimmickUses
-            }
-            selectedMoveKind={selectedMoveKind}
-          />
-        ) : (
-          <div className="battle-message-row">
-            <p>{displayMessage}</p>
-            {turnPhase === PHASE_SPEED_RESULT && (
-              <button
-                type="button"
-                className="battle-message-reset"
-                data-sfx="cancel"
-                onClick={resetSelection}
-                disabled={isAnimating}
-              >
-                {t("battle.reselectBtn")}
-              </button>
-            )}
-            {turnPhase === PHASE_TEST_END && (
-              <button
-                type="button"
-                className="battle-message-reset"
-                data-sfx="cancel"
-                onClick={resetAll}
-                disabled={isAnimating}
-              >
-                {t("battle.reselectResetBtn")}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-      {turnPhase === PHASE_HANDOVER_TO_P2 && (
-        <div className="battle-handover">
-          <div className="battle-handover-window">
-            <div className="battle-handover-title">
-              {t("handover.battleTitle")}
-            </div>
-            <p className="battle-handover-sub">
-              {t("handover.battleSubSelect")}
-            </p>
-            <button
-              className="battle-handover-btn"
-              data-sfx="confirm"
-              onClick={() => {
-                setPendingIndex(null);
-                setTurnPhase(PHASE_SELECT_P2);
-              }}
-            >
-              {t("handover.battleBtnSelect")}
-            </button>
-          </div>
-        </div>
-      )}
-      {turnPhase === PHASE_HANDOVER_REPLACE_P2 && (
-        <div className="battle-handover">
-          <div className="battle-handover-window">
-            <div className="battle-handover-title">
-              {t("handover.battleTitle")}
-            </div>
-            <p className="battle-handover-sub">
-              {t("handover.battleSubReplace")}
-            </p>
-            <button
-              className="battle-handover-btn"
-              data-sfx="confirm"
-              onClick={() => {
-                setTurnPhase(PHASE_REPLACE_P2);
-                setMessage(t("battle.replaceP2Msg"));
-              }}
-            >
-              {t("handover.battleBtnReplace")}
-            </button>
-          </div>
-        </div>
-      )}
-      <GimmickTimingModal
-        isOpen={timingTarget !== null}
-        onComplete={handleTimingComplete}
-      />
-      <BenchSelectModal
-        isOpen={turnPhase === PHASE_REPLACE_P1}
-        playerLabel="P1"
-        benchPokemons={p1Bench}
-        onSelect={(idx) => replaceFromBench("P1", idx)}
-      />
-      <BenchSelectModal
-        isOpen={turnPhase === PHASE_REPLACE_P2}
-        playerLabel="P2"
-        benchPokemons={p2Bench}
-        onSelect={(idx) => replaceFromBench("P2", idx)}
-      />
-      <ResultModal
-        isOpen={turnPhase === PHASE_RESULT && battleResult !== null}
-        winner={battleResult?.winner ?? "DRAW"}
-        reason={battleResult?.reason ?? ""}
-        p1Ko={battleResult?.p1Ko ?? 0}
-        p2Ko={battleResult?.p2Ko ?? 0}
-        p1RemainingHp={battleResult?.p1RemainingHp ?? 0}
-        p2RemainingHp={battleResult?.p2RemainingHp ?? 0}
-        onRematch={resetAll}
-        onReturnTitle={onBack}
-      />
-    </div>
-  );
 }
 </file>
 
@@ -6172,18 +5115,22 @@ import { useI18n } from "../i18n/i18n.jsx";
 import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js";
 import { recognizePickImage } from "../utils/pickApi.js";
 import { speakKey, stopSpeaking } from "../utils/battleTts.js";
+import { withBase } from "../utils/basePath.js";
+const MASTER = POKEMON_MASTER.map((p) => ({
+  ...p,
+  sprites: {
+    front: withBase(p.sprites?.front ?? ""),
+    back: withBase(p.sprites?.back ?? ""),
+  },
+}));
+// 6体エントリー画面（オンライン1人用チーム登録）
 export default function EntryScreen({
-  player,
-  playerColor,
-  selected,
-  onConfirm,
   singlePlayerLabel,
   onSingleComplete,
   onCancel,
 }) {
   const { t } = useI18n();
-  const [team, setTeam] = useState(selected ?? []);
-  const isSingleMode = singlePlayerLabel !== undefined && singlePlayerLabel !== null;
+  const [team, setTeam] = useState([]);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [scanStatusMessage, setScanStatusMessage] = useState("");
@@ -6203,15 +5150,15 @@ export default function EntryScreen({
   const wasCompleteRef = useRef(false);
   useEffect(() => {
     stopSpeaking(); // 直前の画面（ロビー等）の残響を止めてから案内
-    const key = isSingleMode ? "entry:single" : `entry:${player}`;
+    const key = "entry:single";
     if (key !== lastSpokenKeyRef.current) {
       lastSpokenKeyRef.current = key;
-      speakKey(isSingleMode ? "entry_single" : "entry_multi");
+      speakKey("entry_single");
     }
     return () => {
       stopSpeaking();
     };
-  }, [isSingleMode, player]);
+  }, []);
   useEffect(() => {
     if (isComplete && !wasCompleteRef.current) {
       wasCompleteRef.current = true;
@@ -6229,11 +5176,11 @@ export default function EntryScreen({
     setTeam((t) => t.filter((_, i) => i !== index));
   };
   const randomSelect = () => {
-    const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
+    const shuffled = [...MASTER].sort(() => Math.random() - 0.5);
     setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
   const randomSix = () => {
-    const shuffled = [...POKEMON_MASTER].sort(() => Math.random() - 0.5);
+    const shuffled = [...MASTER].sort(() => Math.random() - 0.5);
     setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
   const handleOpenCamera = async () => {
@@ -6265,10 +5212,8 @@ export default function EntryScreen({
       const result = await recognizePickImage(highResDataUrl);
       console.debug("[EntryScreen] recognize-pick result:", result);
       const matchedPokemon =
-        POKEMON_MASTER.find(
-          (p) => String(result.pokemonId) === String(p.id)
-        ) ??
-        POKEMON_MASTER.find((p) => result.name === p.name);
+        MASTER.find((p) => String(result.pokemonId) === String(p.id)) ??
+        MASTER.find((p) => result.name === p.name);
       let resolvedPokemon = matchedPokemon;
       if (!resolvedPokemon && (result.pokemon || result.pokemonId)) {
         const p = result.pokemon || {};
@@ -6281,7 +5226,10 @@ export default function EntryScreen({
           def: Number(p.def) || 50,
           spd: Number(p.spd) || 3,
           moveName: p.moveName || "たいあたり",
-          sprites: p.sprites || { front: "", back: "" },
+          sprites: {
+            front: withBase(p.sprites?.front ?? ""),
+            back: withBase(p.sprites?.back ?? ""),
+          },
         };
       }
       if (!resolvedPokemon) {
@@ -6314,9 +5262,7 @@ export default function EntryScreen({
   return (
     <div className="window">
       <div className="window-title">
-        {isSingleMode
-          ? t("entry.titleSingle", { player: singlePlayerLabel })
-          : t("entry.titleMulti", { player })}
+        {t("entry.titleSingle", { player: singlePlayerLabel })}
       </div>
       <p className="window-subtitle">
         {t("entry.subtitle")}
@@ -6366,7 +5312,7 @@ export default function EntryScreen({
         })}
       </div>
       <div className="pokemon-grid">
-        {POKEMON_MASTER.map((p) => (
+        {MASTER.map((p) => (
           <button
             key={p.id}
             className="pokemon-card"
@@ -6390,21 +5336,19 @@ export default function EntryScreen({
         ))}
       </div>
       <div className="entry-footer">
-        {isSingleMode && onCancel && (
+        {onCancel && (
           <button className="btn" data-sfx="cancel" onClick={onCancel}>
             {t("entry.cancelBtn")}
           </button>
         )}
-        {isSingleMode && (
-          <button
-            className="btn"
-            data-sfx="click"
-            onClick={randomSix}
-            disabled={isComplete}
-          >
-            {t("entry.randomSixBtn")}
-          </button>
-        )}
+        <button
+          className="btn"
+          data-sfx="click"
+          onClick={randomSix}
+          disabled={isComplete}
+        >
+          {t("entry.randomSixBtn")}
+        </button>
         <button
           className="btn"
           data-sfx="click"
@@ -6416,9 +5360,7 @@ export default function EntryScreen({
         <button
           className="btn btn-primary"
           data-sfx="confirm"
-            onClick={() => {
-              isSingleMode ? onSingleComplete(team) : onConfirm(team);
-            }}
+          onClick={() => onSingleComplete(team)}
           disabled={!isComplete}
         >
           {t("entry.confirmBtn")}
@@ -6432,31 +5374,6 @@ export default function EntryScreen({
         onCapture={handleCameraCapture}
         onClose={handleCloseCamera}
       />
-    </div>
-  );
-}
-</file>
-
-<file path="src/components/HandoverScreen.jsx">
-import { useEffect } from "react";
-import { useI18n } from "../i18n/i18n.jsx";
-export default function HandoverScreen({ onContinue }) {
-  const { t } = useI18n();
-  const delayMs = 3000;
-  useEffect(() => {
-    const timer = setTimeout(() => onContinue(), delayMs);
-    return () => clearTimeout(timer);
-  }, [onContinue]);
-  return (
-    <div className="window">
-      <div className="window-title">{t("handover.windowTitle")}</div>
-      <p className="handover-message">
-        {t("handover.screenLine1")}
-        <br />
-        {t("handover.screenLine2")}
-        <br />
-        {t("handover.screenLine3")}
-      </p>
     </div>
   );
 }
@@ -8636,7 +7553,6 @@ export function useBattleAudio() {
     "title": "POKE BATTLE",
     "subtitleLine1": "One smartphone,",
     "subtitleLine2": "one battle!",
-    "modeOffline": "1-player battle (offline)",
     "modeOnline": "2-player online battle",
     "credit": "VOICEVOX:Zundamon"
   },
@@ -8653,7 +7569,6 @@ export function useBattleAudio() {
   },
   "entry": {
     "titleSingle": "Team registration for {player} (online battle)",
-    "titleMulti": "How to choose for Player {player}",
     "subtitle": "Tap a Pokemon card to add it (no duplicates)",
     "scanBtn": "📷 Scan a Pick",
     "scanAria": "Scan a Pick with the camera",
@@ -8685,17 +7600,6 @@ export function useBattleAudio() {
     "cameraError": "The camera failed to start. Check camera permissions!",
     "manualCaptureBtn": "Capture manually",
     "closeBtn": "Close"
-  },
-  "handover": {
-    "windowTitle": "Handover",
-    "screenLine1": "To P2,",
-    "screenLine2": "pass the",
-    "screenLine3": "smartphone!",
-    "battleTitle": "Pass the smartphone to P2!",
-    "battleSubSelect": "P1's selection is hidden",
-    "battleBtnSelect": "P2 ready OK!",
-    "battleSubReplace": "P2's Pokemon fainted! Choose a replacement from the bench",
-    "battleBtnReplace": "P2 replace ready OK!"
   },
   "lobby": {
     "title": "Online battle",
@@ -8736,32 +7640,19 @@ export function useBattleAudio() {
     "waitOppTeam": "Waiting for the opponent to register their team..."
   },
   "battle": {
-    "benchP1": "P1 bench: {count}",
-    "benchP2": "P2 bench: {count}",
-    "resetHpBtn": "Reset HP",
-    "resetHpTitle": "For testing: restore all HP and start over",
     "backBtn": "Back",
     "meBadge": "You: {player}",
-    "selectP1": "P1's turn! Tap the Pokemon to attack!",
-    "selectP2": "P2's turn! Tap the Pokemon to attack!",
     "selectOnlineMy": "Your turn! Tap the Pokemon to attack!",
     "selectOnlineMyOppReady": "Your turn! Tap the Pokemon to attack! (Opponent has selected!)",
     "waitOnlineOpp": "Selection done! Waiting for the opponent's selection...",
     "replacePrompt": "A Pokemon has fainted! Choose a replacement from the bench!",
     "waitOppReplace": "The opponent is choosing their next Pokemon...",
     "battleEnd": "Battle over!",
-    "speedTieOffline": "Same speed (▲{spd})! Random first strike goes to {first}'s {name}!",
-    "speedDiffOffline": "P1 (▲{p1Spd}) vs P2 (▲{p2Spd})! First strike goes to {first}'s {name}!",
     "speedTieOnline": "Same speed! Random first strike goes to {first}'s {name}!",
     "speedDiffOnline": "{first}'s {name} is faster! First strike goes to {first}!",
     "attackAnnounce": "{player}'s {name} uses {move}!",
     "damageDealt": "Damage to the opponent's Pokemon!",
     "faintedMsg": "{name} fainted!",
-    "replaceP1Msg": "P1's Pokemon fainted! Choose the next Pokemon!",
-    "replaceP2Msg": "P2's Pokemon fainted! Choose the next Pokemon!",
-    "leadAllFainted": "All 3 lead Pokemon are down! Reset it",
-    "reselectBtn": "Choose again",
-    "reselectResetBtn": "Choose again (Reset HP)",
     "errRoomNotFound": "Room not found. Try again from 'Back'",
     "confirmMove": "Move: {move}",
     "defaultMove": "Tackle",
@@ -8772,8 +7663,6 @@ export function useBattleAudio() {
     "confirmOk": "OK",
     "confirmMoveMsg": "{name} will use {move}! If that's OK, press OK!",
     "spdLabel": "▲{spd}",
-    "orderFirst": "1st strike",
-    "orderSecond": "2nd effect",
     "fatigueTitle": "Fatigued ({turns} turns left)",
     "evalGreat": "Super effective",
     "evalNormal": "Normal",
@@ -8813,42 +7702,13 @@ export function useBattleAudio() {
   },
   "splash": {
     "turnSub": "TURN {turn}/{maxTurns}",
-    "turnPlayer": "{player}'s TURN!",
     "turnNumber": "TURN {turn}!",
     "finalTurn": "FINAL TURN!",
     "waitOpponent": "WAITING FOR OPPONENT...",
-    "replacePlayer": "{player} REPLACE!",
     "replaceYour": "CHOOSE REPLACEMENT!",
     "replaceSub": "Pick your next Pokemon!",
     "waitOppReplace": "OPPONENT REPLACING...",
     "battleFinish": "BATTLE FINISH!"
-  },
-  "voice": {
-    "entry_single": "Select 6 Pokemon to battle!",
-    "entry_multi": "Player 1 and Player 2, choose your Pokemon!",
-    "entry_complete": "All 6 are ready! Press confirm!",
-    "lobby_menu": "Create a room, or enter the code!",
-    "lobby_waiting_opp": "The room is ready! Tell your opponent the code!",
-    "lobby_waiting_team": "Waiting for the opponent's team...",
-    "turn_p1": "Player 1's turn! Tap a Pokemon to attack!",
-    "turn_p2": "Player 2's turn! Tap a Pokemon to attack!",
-    "turn_my": "Tap the Pokemon to attack!",
-    "turn_my_1": "Turn 1! Tap the Pokemon to attack!",
-    "turn_my_2": "Turn 2! Tap the Pokemon to attack!",
-    "turn_my_3": "Turn 3! Tap the Pokemon to attack!",
-    "turn_my_4": "Turn 4! Tap the Pokemon to attack!",
-    "turn_my_5": "Turn 5! Tap the Pokemon to attack!",
-    "turn_final": "Final turn! Tap the Pokemon to attack!",
-    "select_move_choice": "Choose which move to use!",
-    "wait_opp": "Waiting for the opponent...",
-    "handover_p2": "Pass the smartphone to Player 2!",
-    "replace_my": "Choose the next Pokemon!",
-    "replace_opp": "The opponent is choosing a Pokemon...",
-    "win_p1": "Player 1 wins! Nice!",
-    "win_p2": "Player 2 wins! Nice!",
-    "win_my": "You win! Nice!",
-    "lose_my": "Sorry, the opponent wins!",
-    "draw": "It's a draw!"
   }
 }
 </file>
@@ -8859,7 +7719,6 @@ export function useBattleAudio() {
     "title": "POKE BATTLE",
     "subtitleLine1": "2人で1つのスマホ、",
     "subtitleLine2": "1戦！",
-    "modeOffline": "1だいで たいせん（オフライン）",
     "modeOnline": "2だいで つうしんたいせん（オンライン）",
     "credit": "VOICEVOX:ずんだもん"
   },
@@ -8876,7 +7735,6 @@ export function useBattleAudio() {
   },
   "entry": {
     "titleSingle": "{player} の パーティとうろく（つうしんたいせん）",
-    "titleMulti": "プレイヤー{player} の選び方",
     "subtitle": "ポケモンのカードをタップして追加する（同じポケモンは1体まで）",
     "scanBtn": "📷 ピックを スキャン",
     "scanAria": "カメラでピックをスキャン",
@@ -8908,17 +7766,6 @@ export function useBattleAudio() {
     "cameraError": "カメラを きどうできませんでした。カメラの きょかを かくにんしてね！",
     "manualCaptureBtn": "しゅどうで さつえい",
     "closeBtn": "とじる"
-  },
-  "handover": {
-    "windowTitle": "手渡し",
-    "screenLine1": "P2に",
-    "screenLine2": "スマホを",
-    "screenLine3": "わたしてね！",
-    "battleTitle": "P2に スマホを わたしてね！",
-    "battleSubSelect": "P1の せんたくは かくされているよ",
-    "battleBtnSelect": "P2 じゅんび OK！",
-    "battleSubReplace": "P2の ポケモンが たおれたよ！ ひかえから えらんでね",
-    "battleBtnReplace": "P2 こうたい じゅんび OK！"
   },
   "lobby": {
     "title": "つうしんたいせん",
@@ -8959,32 +7806,19 @@ export function useBattleAudio() {
     "waitOppTeam": "あいてが パーティを とうろくするのを まっています…"
   },
   "battle": {
-    "benchP1": "P1ひかえ: {count}",
-    "benchP2": "P2ひかえ: {count}",
-    "resetHpBtn": "HPリセット",
-    "resetHpTitle": "テスト用：全HP回復して最初からやり直す",
     "backBtn": "もどる",
     "meBadge": "あなた: {player}",
-    "selectP1": "P1の ターン！ こうげきする ポケモンを タップしてね！",
-    "selectP2": "P2の ターン！ こうげきする ポケモンを タップしてね！",
     "selectOnlineMy": "あなたの ターン！ こうげきする ポケモンを タップしてね！",
     "selectOnlineMyOppReady": "あなたの ターン！ こうげきする ポケモンを タップしてね！（あいては せんたくずみ！）",
     "waitOnlineOpp": "せんたく かんりょう！ あいての せんたくを まっています…",
     "replacePrompt": "ひんしの ポケモンが います！ ひかえの ポケモンを えらんでね！",
     "waitOppReplace": "あいてが つぎに だす ポケモンを えらんでいます…",
     "battleEnd": "バトル しゅうりょう！",
-    "speedTieOffline": "すばやさが おなじ(▲{spd})！ ランダムで せんこうは {first} の {name} に きまった！",
-    "speedDiffOffline": "P1(▲{p1Spd}) vs P2(▲{p2Spd})！ せんこうは {first} の {name}！",
     "speedTieOnline": "すばやさが おなじ！ ランダムで せんこうは {first} の {name}！",
     "speedDiffOnline": "{first} の {name} の すばやさが はやい！ せんこうは {first}！",
     "attackAnnounce": "{player} の {name} の {move}！",
     "damageDealt": "あいての ポケモンたちに ダメージ！",
     "faintedMsg": "{name} は たおれた！",
-    "replaceP1Msg": "P1の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
-    "replaceP2Msg": "P2の ポケモンが たおれた！ つぎに だす ポケモンを えらんでね！",
-    "leadAllFainted": "せんぱつ 3たいが ぜんめつした！ リセットしてね",
-    "reselectBtn": "もういちど えらぶ",
-    "reselectResetBtn": "もういちど えらぶ（HPリセット）",
     "errRoomNotFound": "ルームが みつかりません。『もどる』から やりなおしてね",
     "confirmMove": "わざ: {move}",
     "defaultMove": "たいあたり",
@@ -8995,8 +7829,6 @@ export function useBattleAudio() {
     "confirmOk": "OK",
     "confirmMoveMsg": "{name} の {move}！これで よければ OKを おしてね！",
     "spdLabel": "▲{spd}",
-    "orderFirst": "1st せんこう",
-    "orderSecond": "2nd こうこう",
     "fatigueTitle": "疲労中（あと{turns}ターン）",
     "evalGreat": "こうかばつぐん",
     "evalNormal": "ふつう",
@@ -9036,42 +7868,13 @@ export function useBattleAudio() {
   },
   "splash": {
     "turnSub": "TURN {turn}/{maxTurns}",
-    "turnPlayer": "{player}の ターン！",
     "turnNumber": "{turn} ターン目！",
     "finalTurn": "さいしゅう ターン！",
     "waitOpponent": "あいての せんたくまち…",
-    "replacePlayer": "{player}の こうたい！",
     "replaceYour": "こうたい タイム！",
     "replaceSub": "つぎの ポケモンを えらぼう！",
     "waitOppReplace": "あいての こうたいまち…",
     "battleFinish": "バトル しゅうりょう！"
-  },
-  "voice": {
-    "entry_single": "たたかうポケモンを6たいえらんでねなのだ！",
-    "entry_multi": "プレイヤー1とプレイヤー2のポケモンをえらんでねなのだ！",
-    "entry_complete": "6たいそろったよ！けっていをおしてねなのだ！",
-    "lobby_menu": "ルームをつくるか、あいことばをいれてねなのだ！",
-    "lobby_waiting_opp": "ルームができたよ！あいてにばんごうをおしえてねなのだ！",
-    "lobby_waiting_team": "あいてのじゅんびをまっているよなのだ！",
-    "turn_p1": "プレイヤー1のターン！たたかうポケモンをタップしてねなのだ！",
-    "turn_p2": "プレイヤー2のターン！たたかうポケモンをタップしてねなのだ！",
-    "turn_my": "たたかうポケモンをタップしてねなのだ！",
-    "turn_my_1": "1 ターン目！たたかうポケモンをタップしてねなのだ！",
-    "turn_my_2": "2 ターン目！たたかうポケモンをタップしてねなのだ！",
-    "turn_my_3": "3 ターン目！たたかうポケモンをタップしてねなのだ！",
-    "turn_my_4": "4 ターン目！たたかうポケモンをタップしてねなのだ！",
-    "turn_my_5": "5 ターン目！たたかうポケモンをタップしてねなのだ！",
-    "turn_final": "さいしゅう ターン！たたかうポケモンをタップしてねなのだ！",
-    "select_move_choice": "つかうわざをえらんでねなのだ！",
-    "wait_opp": "あいてをまっているよなのだ！",
-    "handover_p2": "プレイヤー2にわたしてねなのだ！",
-    "replace_my": "つぎにだすポケモンをえらんでねなのだ！",
-    "replace_opp": "あいてがポケモンをえらんでいるよなのだ！",
-    "win_p1": "プレイヤー1のかち！やったねなのだ！",
-    "win_p2": "プレイヤー2のかち！やったねなのだ！",
-    "win_my": "きみのかち！やったねなのだ！",
-    "lose_my": "ざんねん、あいてのかち！なのだ！",
-    "draw": "ひきわけなのだ！"
   }
 }
 </file>
@@ -9148,6 +7951,14 @@ export function useI18n() {
 }
 </file>
 
+<file path="src/utils/basePath.js">
+export function withBase(path) {
+  if (typeof path !== "string" || path === "") return path;
+  if (/^(https?:|data:|blob:|\/\/)/.test(path)) return path;
+  return `${import.meta.env.BASE_URL}${path.replace(/^\/+/, "")}`;
+}
+</file>
+
 <file path="src/utils/battleAnimation.js">
 import {
   playAttackSfx,
@@ -9202,6 +8013,7 @@ export async function playAttackSequence({
 </file>
 
 <file path="src/utils/battleBgm.js">
+import { withBase } from "./basePath.js";
 const BGM_MUTED_KEY = "pokemon_battle_bgm_muted";
 let bgmMuted = false;
 try {
@@ -9264,7 +8076,7 @@ function registerOneShotUnlock() {
 }
 function loadAndPlay(trackName, ext, { loop, volume, gen }) {
   return new Promise((resolve, reject) => {
-    const src = `/bgm/${trackName}.${ext}`;
+    const src = withBase(`/bgm/${trackName}.${ext}`);
     const el = new Audio(src);
     el.loop = loop;
     el.volume = volume;
@@ -9383,13 +8195,9 @@ export function playBgm(trackName, { loop = true, volume = 0.3 } = {}) {
 export function stopBgm() {
   teardownAudio();
 }
-export function cleanupBgm() {
-  teardownAudio();
-}
 </file>
 
 <file path="src/utils/battleLogic.js">
-import { LEAD_COUNT, POKEMON_MASTER } from "../data/pokemonMaster.js";
 export const BALANCE_CONFIG = {
   maxTurns: 6,
   maxGimmickUses: 2,
@@ -9412,9 +8220,6 @@ export const BALANCE_CONFIG = {
   },
 };
 export const MAX_TURNS = BALANCE_CONFIG.maxTurns;
-export const FALLBACK_TEAM = POKEMON_MASTER.slice(0, LEAD_COUNT);
-export const MAX_GIMMICK_USES = BALANCE_CONFIG.maxGimmickUses;
-export const GIMMICK_ATK_BONUS = BALANCE_CONFIG.gimmickAtkBonus;
 export const INITIAL_ANIM_STATE = {
   phase: "idle",
   attackerSide: null,
@@ -9468,26 +8273,6 @@ export function evaluateGimmickTiming(progress) {
   if (diff <= 0.16) return GIMMICK_TIMING_RESULTS.GOOD;
   return GIMMICK_TIMING_RESULTS.MISS;
 }
-export function normalizeTeam(team) {
-  if (!Array.isArray(team) || team.length === 0) return FALLBACK_TEAM;
-  return team.slice(0, LEAD_COUNT);
-}
-export function makeField(team) {
-  return team.map((p) => ({
-    ...p,
-    currentHp: p.maxHp,
-    isFainted: false,
-    fatigueTurns: 0,
-    hasSwitchInGuard: false,
-    hasUsedGimmick: false,
-    isMegaEvolved: false,
-  }));
-}
-export const CRITICAL_RATE = BALANCE_CONFIG.criticalRate;
-export const CRITICAL_MULTIPLIER = BALANCE_CONFIG.criticalMultiplier;
-export const MIN_DAMAGE = BALANCE_CONFIG.minDamage;
-export const SPREAD_MULTIPLIERS = BALANCE_CONFIG.spreadMultipliers;
-export const SWITCH_IN_GUARD_MULTIPLIER = BALANCE_CONFIG.switchInGuardMultiplier;
 export function hasValidGimmick(pokemon) {
   const g =
     typeof pokemon?.gimmickType === "string"
@@ -9541,7 +8326,7 @@ export function getEffectiveAttacker(pokemon, useGimmick) {
   return pokemon;
 }
 // 乱数・急所・相性倍率を掛ける前の基礎値。
-// 防御が攻撃を上回る弱攻撃でも 1 以上を確保し、後段の最低保証（MIN_DAMAGE）と急所倍率の
+// 防御が攻撃を上回る弱攻撃でも 1 以上を確保し、後段の最低保証と急所倍率の
 // 掛け算を壊さない。
 export function calculateBaseDamage(attacker, defender, options = {}) {
   const atkStat = Number(attacker?.atk) || 100;
@@ -10127,6 +8912,7 @@ export function playUiSfx(type = "click") {
 </file>
 
 <file path="src/utils/battleTts.js">
+import { withBase } from "./basePath.js";
 const TTS_MUTED_KEY = "pokemon_battle_tts_muted";
 let ttsMuted = false;
 try {
@@ -10196,20 +8982,21 @@ export function playVoiceSequence(paths, { interrupt = true } = {}) {
   };
   playNext();
 }
-const VOICE_BASE = "/voices/ja";
+const VOICE_BASE = withBase("/voices/ja");
 export function speakKey(voiceKey, options = {}) {
   playVoiceSequence([`${VOICE_BASE}/${voiceKey}.wav`], options);
 }
 </file>
 
 <file path="src/utils/moveApi.js">
+import { withBase } from "./basePath.js";
 let cache = null;
 let inFlight = null;
 export async function loadMoveMaster() {
   if (inFlight) return inFlight;
   inFlight = (async () => {
     try {
-      const res = await fetch("/api/moves");
+      const res = await fetch(withBase("/api/moves"));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       cache = Array.isArray(data) ? data : [];
@@ -10263,7 +9050,10 @@ export function getMoveRecipe(moveName) {
 </file>
 
 <file path="src/utils/pickApi.js">
-const API_URL = import.meta.env.VITE_PICK_API_URL || "/api/recognize-pick";
+import { withBase } from "./basePath.js";
+const API_URL = withBase(
+  import.meta.env.VITE_PICK_API_URL || "/api/recognize-pick"
+);
 export async function recognizePickImage(imageDataUrl) {
   const blob = await fetch(imageDataUrl).then((r) => r.blob());
   const formData = new FormData();
@@ -10333,7 +9123,33 @@ export async function detectPickBack(canvas224, threshold = 0.85) {
 </file>
 
 <file path="src/utils/roomApi.js">
-const API_BASE = import.meta.env.VITE_ROOMS_API_URL || "/api/rooms";
+import { withBase } from "./basePath.js";
+const API_BASE = withBase(
+  import.meta.env.VITE_ROOMS_API_URL || "/api/rooms"
+);
+function normalizeState(state) {
+  const players = state?.players;
+  if (!players) return state;
+  for (const side of Object.values(players)) {
+    for (const list of [side.field, side.bench]) {
+      for (const p of list ?? []) {
+        if (p?.sprites) {
+          p.sprites = {
+            front: withBase(p.sprites.front),
+            back: withBase(p.sprites.back),
+          };
+        }
+        if (p?.megaForm?.sprites) {
+          p.megaForm.sprites = {
+            front: withBase(p.megaForm.sprites.front),
+            back: withBase(p.megaForm.sprites.back),
+          };
+        }
+      }
+    }
+  }
+  return state;
+}
 async function request(path, options = {}) {
   let res;
   try {
@@ -10352,7 +9168,7 @@ async function request(path, options = {}) {
     }
     throw new Error(message);
   }
-  return res.json();
+  return normalizeState(await res.json());
 }
 function postJson(path, body) {
   return request(path, {
@@ -10405,15 +9221,12 @@ export function requestRematch(roomCode, player) {
 
 <file path="src/App.jsx">
 import { useState, useCallback, useEffect } from "react";
-import EntryScreen from "./components/EntryScreen.jsx";
-import HandoverScreen from "./components/HandoverScreen.jsx";
-import BattleScreen from "./components/BattleScreen.jsx";
 import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
 import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
 import { useI18n } from "./i18n/i18n.jsx";
 import { playBgm, stopBgm } from "./utils/battleBgm.js";
 import { playUiSfx } from "./utils/battleSfx.js";
-function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
+function ModeSelectScreen({ onSelectOnline }) {
   const { lang, setLang, t } = useI18n();
   return (
     <div className="window">
@@ -10424,13 +9237,6 @@ function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
         {t("app.subtitleLine2")}
       </p>
       <div className="entry-footer">
-        <button
-          className="btn btn-primary"
-          data-sfx="confirm"
-          onClick={onSelectOffline}
-        >
-          {t("app.modeOffline")}
-        </button>
         <button
           className="btn btn-primary"
           data-sfx="confirm"
@@ -10455,16 +9261,9 @@ function ModeSelectScreen({ onSelectOffline, onSelectOnline }) {
 }
 export default function App() {
   const [phase, setPhase] = useState("MODE");
-  const [p1Team, setP1Team] = useState([]);
-  const [p2Team, setP2Team] = useState([]);
   const [onlineReady, setOnlineReady] = useState(null);
-  const startOffline = useCallback(() => {
-    setP1Team([]);
-    setP2Team([]);
-    setPhase("ENTRY_P1");
-  }, []);
   useEffect(() => {
-    if (phase === "BATTLE" || phase === "ONLINE_BATTLE") {
+    if (phase === "ONLINE_BATTLE") {
       stopBgm();
       return;
     }
@@ -10473,17 +9272,6 @@ export default function App() {
   const startOnline = useCallback(() => {
     setOnlineReady(null);
     setPhase("ONLINE_LOBBY");
-  }, []);
-  const confirmP1 = useCallback((team) => {
-    setP1Team(team);
-    setPhase("HANDOVER_TO_P2");
-  }, []);
-  const handleHandover = useCallback(() => {
-    setPhase("ENTRY_P2");
-  }, []);
-  const confirmP2 = useCallback((team) => {
-    setP2Team(team);
-    setPhase("BATTLE");
   }, []);
   const backToTitle = useCallback(() => {
     setPhase("MODE");
@@ -10521,40 +9309,7 @@ export default function App() {
   let screen;
   switch (phase) {
     case "MODE":
-      screen = (
-        <ModeSelectScreen
-          onSelectOffline={startOffline}
-          onSelectOnline={startOnline}
-        />
-      );
-      break;
-    case "ENTRY_P1":
-      screen = (
-        <EntryScreen
-          player={1}
-          playerColor="#2860d8"
-          selected={p1Team}
-          onConfirm={confirmP1}
-        />
-      );
-      break;
-    case "HANDOVER_TO_P2":
-      screen = <HandoverScreen onContinue={handleHandover} />;
-      break;
-    case "ENTRY_P2":
-      screen = (
-        <EntryScreen
-          player={2}
-          playerColor="#d82828"
-          selected={p2Team}
-          onConfirm={confirmP2}
-        />
-      );
-      break;
-    case "BATTLE":
-      screen = (
-        <BattleScreen p1Team={p1Team} p2Team={p2Team} onBack={backToTitle} />
-      );
+      screen = <ModeSelectScreen onSelectOnline={startOnline} />;
       break;
     case "ONLINE_LOBBY":
       screen = (
@@ -10580,9 +9335,7 @@ export default function App() {
   return (
     <div
       className={`app-shell ${
-        phase === "BATTLE" || phase === "ONLINE_BATTLE"
-          ? "app-shell-battle"
-          : ""
+        phase === "ONLINE_BATTLE" ? "app-shell-battle" : ""
       }`}
     >
       {screen}
@@ -10827,13 +9580,6 @@ img {
   padding: 4px 8px;
   margin: 0 0 12px;
 }
-.handover-message {
-  font-size: 20px;
-  font-weight: bold;
-  text-align: center;
-  margin: 0;
-  padding: 24px 0;
-}
 </file>
 
 <file path="src/main.jsx">
@@ -10867,7 +9613,8 @@ MOCK_EXTRACT=false
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
+    <link rel="preload" as="audio" href="%BASE_URL%bgm/title.mp3" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no"
@@ -10898,8 +9645,6 @@ MOCK_EXTRACT=false
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui-host=0.0.0.0 --ui-port=8080",
     "test:e2e:report": "playwright show-report --host 0.0.0.0 --port 9323",
-    "test:e2e:mock": "node e2e/verify-mock-e2e.mjs",
-    "test:e2e:cpu": "node e2e/test-online-cpu-battle.mjs",
     "simulate": "node scripts/simulate-battles.mjs"
   },
   "dependencies": {
@@ -10963,102 +9708,6 @@ export default defineConfig({
 });
 </file>
 
-<file path="screenshot-responsive-check.mjs">
-import { chromium } from "playwright";
-import { mkdir } from "node:fs/promises";
-const BASE = "http://127.0.0.1:4174";
-const OUT_DIR = "/tmp/opencode/responsive-check";
-async function waitReady(url) {
-  for (let i = 0; i < 60; i++) {
-    try {
-      await fetch(url);
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 500));
-    }
-  }
-  throw new Error(`server not ready: ${url}`);
-}
-async function gotoOfflineBattle(page) {
-  await page.goto(BASE, { waitUntil: "networkidle" });
-  await page.getByText("1だいで たいせん（オフライン）").click();
-  for (let i = 0; i < 6; i++) {
-    await page.locator(".pokemon-card").nth(i).click();
-  }
-  await page.getByRole("button", { name: "これで けつい！" }).click();
-  await page.locator(".slot").first().waitFor({ timeout: 15_000 });
-  for (let i = 0; i < 6; i++) {
-    await page.locator(".pokemon-card").nth(i).click();
-  }
-  await page.getByRole("button", { name: "これで けつい！" }).click();
-  await page.locator(".battle-turn").waitFor({ timeout: 15_000 });
-}
-const VIEWPORTS = [
-  [360, 640, "small-phone"],
-  [375, 667, "small-phone-375"],
-  [420, 900, "std-phone"],
-  [768, 1024, "tablet"],
-  [820, 1180, "tablet-820"],
-];
-await mkdir(OUT_DIR, { recursive: true });
-await waitReady("http://127.0.0.1:13001/api/health");
-await waitReady("http://127.0.0.1:18001/health");
-await waitReady(`${BASE}`);
-const browser = await chromium.launch({
-  executablePath:
-    process.env.PLAYWRIGHT_CHROMIUM_PATH ||
-    "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
-  args: ["--no-sandbox", "--disable-dev-shm-usage"],
-});
-for (const [w, h, tag] of VIEWPORTS) {
-  const context = await browser.newContext({ viewport: { width: w, height: h } });
-  const page = await context.newPage();
-  const pageErrors = [];
-  page.on("pageerror", (e) => pageErrors.push(e.message));
-  await gotoOfflineBattle(page);
-  const metrics = await page.evaluate(() => {
-    const cs = (sel) => getComputedStyle(document.querySelector(sel));
-    const field = cs(".battle-field");
-    const screen = document.querySelector(".battle-screen");
-    const fieldEl = document.querySelector(".battle-field");
-    const enemyCard = document.querySelector('.battle-card[data-side="enemy"]');
-    const playerCard = document.querySelector('.battle-card[data-side="player"]');
-    const hudEnemy = document.querySelector(".hud-enemy");
-    const hudSprite = document.querySelector(".hud-sprite");
-    const turn = document.querySelector(".battle-turn");
-    const msg = document.querySelector(".battle-message p");
-    const hudName = document.querySelector(".hud-name");
-    return {
-      screenWidth: screen.getBoundingClientRect().width,
-      fieldWidth: fieldEl.getBoundingClientRect().width,
-      fieldHeight: fieldEl.getBoundingClientRect().height,
-      enemySize: field.getPropertyValue("--enemy-size"),
-      playerSize: field.getPropertyValue("--player-size"),
-      enemyCardW: enemyCard.getBoundingClientRect().width,
-      playerCardW: playerCard.getBoundingClientRect().width,
-      hudEnemyW: hudEnemy.getBoundingClientRect().width,
-      hudSpriteW: hudSprite ? hudSprite.getBoundingClientRect().width : null,
-      turnFont: turn.fontSize,
-      msgFont: msg.fontSize,
-      hudNameFont: hudName.fontSize,
-      playerHudAreaPadding: cs(".battle-player-hud-area").padding,
-    };
-  });
-  await page.screenshot({ path: `${OUT_DIR}/${tag}.png` });
-  const cards = page.locator(".battle-card");
-  const counts = {};
-  for (let i = 0; i < 6; i++) {
-    const box = await cards.nth(i).boundingBox();
-    counts[i] = box
-      ? { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) }
-      : null;
-  }
-  console.log(`[${tag} ${w}x${h}]`, JSON.stringify({ ...metrics, cardBoxes: counts, pageErrors }));
-  await context.close();
-}
-await browser.close();
-</file>
-
 <file path="test-fatigue.mjs">
 import { createServer } from "vite";
 const server = await createServer({
@@ -11077,7 +9726,7 @@ function check(name, cond) {
     console.log(`FAIL: ${name}`);
   }
 }
-const mod = await server.ssrLoadModule("/src/components/BattleScreen.jsx");
+const mod = await server.ssrLoadModule("/src/utils/battleLogic.js");
 const { updateFatigue, preventSoftlock } = mod;
 function mk(name, { hp = 100, maxHp = 100, isFainted = false, fatigue = 0 } = {}) {
   return { name, currentHp: hp, maxHp, isFainted, fatigueTurns: fatigue };
@@ -11223,395 +9872,6 @@ await server.close();
 process.exit(fail === 0 ? 0 : 1);
 </file>
 
-<file path="verify-hud.mjs">
-import { chromium } from "playwright";
-import { spawn } from "node:child_process";
-const PORT = 4175;
-const BASE = `http://127.0.0.1:${PORT}`;
-const APP_DIR = "/workspaces/poke-fr-pvp-proto/battle-app";
-const server = spawn("npx", ["vite", "preview", "--port", String(PORT), "--strictPort", "--host", "127.0.0.1"], {
-  cwd: APP_DIR,
-  stdio: "ignore",
-  env: { ...process.env, CI: "1" },
-});
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitForPageUp() {
-  for (let i = 0; i < 30; i++) {
-    try {
-      const res = await fetch(BASE);
-      if (res.ok) return;
-    } catch {}
-    await sleep(500);
-  }
-  throw new Error("Server did not start.");
-}
-await waitForPageUp();
-const browser = await chromium.launch({
-  executablePath: "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
-  args: ["--no-sandbox", "--disable-dev-shm-usage"],
-});
-const errors = [];
-const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
-page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-page.on("console", (m) => {
-  if (m.type() === "error") errors.push(`console.error: ${m.text()}`);
-});
-let pass = 0;
-let fail = 0;
-function check(name, cond) {
-  if (cond) {
-    pass++;
-    console.log(`PASS: ${name}`);
-  } else {
-    fail++;
-    console.log(`FAIL: ${name}`);
-  }
-}
-async function playEntry(cards) {
-  await page.locator(".pokemon-card").nth(cards[0]).click();
-  for (const i of cards.slice(1)) {
-    await page.locator(".pokemon-card").nth(i).click();
-  }
-  await page.getByText("これで けつい！").click();
-}
-async function startBattle(p1Cards, p2Cards) {
-  await page.getByText("1だいで たいせん（オフライン）").click();
-  await page.waitForSelector("text=の選び方");
-  await playEntry(p1Cards);
-  await page.waitForSelector("text=の選び方", { timeout: 10000 });
-  await playEntry(p2Cards);
-  await page.waitForSelector("text=TURN 1/6");
-  await page.waitForSelector("text=P1の ターン！");
-}
-async function playTurn(p1i, p2i) {
-  await page.locator(".hud-player .hud-card").nth(p1i).click();
-  await page.waitForSelector(".battle-confirm-ok");
-  await page.locator(".battle-confirm-ok").click();
-  await page.waitForSelector(".battle-handover");
-  await page.locator(".battle-handover-btn").click();
-  await page.waitForSelector("text=P2の ターン！");
-  await tapP2(p2i);
-  await page.waitForSelector("text=P1の ターン！", { timeout: 20000 });
-}
-async function tapP2(i) {
-  await page.locator(".battle-row-p2 .battle-card").nth(i).click();
-  await page.waitForSelector(".battle-confirm-ok");
-  await page.locator(".battle-confirm-ok").click();
-}
-console.log("\n=== シーン1：レイアウト・タップ連動・疲労・HP減少 ===");
-await page.goto(BASE, { waitUntil: "networkidle" });
-await page.waitForSelector("text=POKE BATTLE");
-await startBattle([4, 9, 6, 0, 1, 2], [4, 9, 6, 0, 1, 2]);
-{
-  const enemyHud = page.locator(".hud-enemy");
-  const enemyCards = page.locator(".hud-enemy .hud-card");
-  check("LAYOUT: 敵HUDカード3枚", (await enemyCards.count()) === 3);
-  const eb = [];
-  for (let i = 0; i < 3; i++) eb.push(await enemyCards.nth(i).boundingBox());
-  check(
-    "LAYOUT: 敵HUDが縦並び（上から順に下がる）",
-    eb[0] && eb[1] && eb[2] &&
-    eb[0].y < eb[1].y && eb[1].y < eb[2].y
-  );
-  check(
-    "LAYOUT: 敵HUDが画面左上",
-    eb[0] && eb[0].x < 40 && eb[0].y < 60
-  );
-  check(
-    "LAYOUT: 敵HUDの幅 ≤ 190px",
-    eb[0] && eb[0].width <= 190
-  );
-  const inField = await page.evaluate(() => {
-    const e = document.querySelector(".hud-enemy");
-    return e && e.closest(".battle-field") === document.querySelector(".battle-field");
-  });
-  check("LAYOUT: 敵HUDは battle-field 内", inField === true);
-  const sibling = await page.evaluate(() => {
-    const f = document.querySelector(".battle-field");
-    return f && f.nextElementSibling && f.nextElementSibling.classList.contains("battle-player-hud-area");
-  });
-  check("LAYOUT: 味方HUDエリアは battle-field の直下（DOM兄弟）", sibling === true);
-  const playerCards = page.locator(".hud-player .hud-card");
-  check("LAYOUT: 味方HUDカード3枚", (await playerCards.count()) === 3);
-  const pb = [];
-  for (let i = 0; i < 3; i++) pb.push(await playerCards.nth(i).boundingBox());
-  check(
-    "LAYOUT: 味方HUDが横3列（yが同じ・xが増える）",
-    pb[0] && pb[1] && pb[2] &&
-    Math.abs(pb[0].y - pb[1].y) < 2 && Math.abs(pb[1].y - pb[2].y) < 2 &&
-    pb[0].x < pb[1].x && pb[1].x < pb[2].x
-  );
-  const fieldBox = await page.locator(".battle-field").boundingBox();
-  check(
-    "LAYOUT: 味方HUDエリアはステージ下端より下",
-    pb[0] && fieldBox && pb[0].y >= fieldBox.y + fieldBox.height - 4
-  );
-  const pe = await page.evaluate(() => {
-    const c = document.querySelector(".hud-player .hud-card");
-    return getComputedStyle(c).pointerEvents;
-  });
-  check("LAYOUT: 味方HUDカードはインタラクティブ（pointer-events: auto）", pe === "auto");
-  const peE = await page.evaluate(() => {
-    const c = document.querySelector(".hud-enemy .hud-card");
-    return getComputedStyle(c).pointerEvents;
-  });
-  check("LAYOUT: 敵HUDカードは非インタラクティブ（pointer-events: none）", peE === "none");
-  const hpTexts = await playerCards.locator(".battle-hp").allTextContents();
-  check(
-    "LAYOUT: 味方HUDにHP数値表示",
-    hpTexts.length === 3 && hpTexts.every((t) => /^\d+\/\d+$/.test(t))
-  );
-}
-await page.screenshot({ path: "/tmp/opencode/hud_layout.png" });
-{
-  await page.locator(".hud-player .hud-card").nth(1).click();
-  await page.waitForSelector(".battle-confirm-ok");
-  check(
-    "TAP: 味方HUDカードタップで仮選択（confirm表示）",
-    (await page.locator(".battle-confirm-ok").count()) === 1
-  );
-  check(
-    "TAP: 仮選択ハイライト（HUD側）",
-    (await page.locator(".hud-card-pending-p1").count()) === 1
-  );
-  check(
-    "TAP: 仮選択ハイライト（ステージ側・連動）",
-    (await page.locator(".battle-card-pending-p1").count()) === 1
-  );
-  check(
-    "TAP: 味方HUDカードに cursor: pointer",
-    (await page.evaluate(() =>
-      getComputedStyle(document.querySelectorAll(".hud-player .hud-card")[1]).cursor
-    )) === "pointer"
-  );
-  await page.locator(".battle-confirm-ok").click();
-  await page.waitForSelector(".battle-handover");
-  await page.locator(".battle-handover-btn").click();
-  await page.waitForSelector("text=P2の ターン！");
-  await tapP2(2);
-  check(
-    "TAP: SPEED_RESULT 選択中ハイライト（味方HUD）",
-    (await page.locator(".hud-card-selected-p1").count()) === 1
-  );
-  check(
-    "TAP: SPEED_RESULT 選択中ハイライト（敵HUD）",
-    (await page.locator(".hud-card-selected-p2").count()) === 1
-  );
-  check(
-    "TAP: SPEED_RESULT 選択中ハイライト（ステージ）",
-    (await page.locator(".battle-card-selected").count()) === 2
-  );
-  await page.screenshot({ path: "/tmp/opencode/hud_speed_result.png" });
-  await page.waitForSelector("text=P1の ターン！", { timeout: 20000 });
-}
-{
-  const p1Fatigue = await page.locator(".hud-player .hud-card").nth(1).locator(".hud-fatigue").count();
-  check("STATE: 攻撃した味方のHUDに疲労バッジ💦", p1Fatigue === 1);
-  const fillWidth = await page.evaluate(() => {
-    const fills = document.querySelectorAll(".hud-enemy .hp-fill");
-    return Array.from(fills).map((f) => f.style.width);
-  });
-  check(
-    "STATE: 敵HUDのHPバーが減少（100%未満）",
-    fillWidth.length === 3 && fillWidth.some((w) => w !== "" && w !== "100%")
-  );
-  // 疲労中の味方は選択不可（cursor 非pointer）
-  const cursor = await page.evaluate(() =>
-    getComputedStyle(document.querySelectorAll(".hud-player .hud-card")[1]).cursor
-  );
-  check("STATE: 疲労中の味方HUDカードは選択不可", cursor !== "pointer");
-}
-await page.screenshot({ path: "/tmp/opencode/hud_t1.png" });
-{
-  await page.locator(".battle-row-p1 .battle-card").nth(2).click();
-  await page.waitForSelector(".battle-confirm-ok");
-  await page.locator(".battle-confirm-ok").click();
-  await page.waitForSelector(".battle-handover");
-  await page.locator(".battle-handover-btn").click();
-  await page.waitForSelector("text=P2の ターン！");
-  await tapP2(1);
-  await page.waitForSelector("text=P1の ターン！", { timeout: 20000 });
-  const p1f = await page.locator(".hud-player .hud-card").nth(2).locator(".hud-fatigue").textContent();
-  const p1f2 = await page.locator(".hud-player .hud-card").nth(1).locator(".hud-fatigue").textContent();
-  check("STATE: 疲労のターン進行（💦2 / 💦1）", p1f === "💦2" && p1f2 === "💦1");
-}
-await page.screenshot({ path: "/tmp/opencode/hud_t2.png" });
-await page.getByText("もどる").click();
-await page.waitForSelector("text=POKE BATTLE");
-console.log("\n=== シーン2：戦闘不能の反映 ===");
-await page.addInitScript(() => {
-  Math.random = () => 1.0;
-});
-await page.goto(BASE, { waitUntil: "networkidle" });
-await page.waitForSelector("text=POKE BATTLE");
-await startBattle([0, 1, 9, 2, 3, 4], [5, 0, 1, 2, 3, 4]);
-await playTurn(0, 0);
-await page.locator(".battle-row-p1 .battle-card").nth(1).click();
-await page.waitForSelector(".battle-confirm-ok");
-await page.locator(".battle-confirm-ok").click();
-await page.waitForSelector(".battle-handover");
-await page.locator(".battle-handover-btn").click();
-await page.waitForSelector("text=P2の ターン！");
-await tapP2(1);
-await page.waitForSelector("text=P2の ポケモンが たおれた", { timeout: 20000 });
-{
-  const hudFainted = await page.locator(".hud-card-fainted").count();
-  check("FAINT: 敵HUDに戦闘不能カード（グレーアウト）", hudFainted >= 1);
-  const stageFainted = await page.locator(".battle-sprite-fainted").count();
-  check("FAINT: ステージ立ち絵に戦闘不能（グレーアウト）", stageFainted >= 1);
-  const opacity = await page.evaluate(() => {
-    const c = document.querySelector(".hud-card-fainted");
-    return c ? getComputedStyle(c).opacity : "1";
-  });
-  check("FAINT: 戦闘不能HUDカードは半透明", opacity !== "1" && opacity !== "");
-}
-await page.screenshot({ path: "/tmp/opencode/hud_faint.png" });
-await browser.close();
-server.kill();
-await sleep(300);
-console.log(`\n=== RESULT: ${pass} passed, ${fail} failed ===`);
-if (errors.length) {
-  console.log("Console/page errors:");
-  errors.forEach((e) => console.log("  " + e));
-  fail++;
-}
-process.exit(fail === 0 ? 0 : 1);
-</file>
-
-<file path="verify-step1-multi.mjs">
-import { chromium } from "playwright";
-const PORT = 4173;
-const BASE = `http://127.0.0.1:${PORT}`;
-const browser = await chromium.launch({
-  executablePath: "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
-  args: ["--no-sandbox", "--disable-dev-shm-usage"],
-});
-const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
-const errors = [];
-page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-let pass = 0;
-let fail = 0;
-const check = (name, cond) => {
-  if (cond) {
-    pass++;
-    console.log(`PASS: ${name}`);
-  } else {
-    fail++;
-    console.log(`FAIL: ${name}`);
-  }
-};
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-await page.goto(BASE, { waitUntil: "networkidle" });
-await page.getByText("1だいで たいせん（オフライン）").click();
-await page.getByText("ランダムで6たい えらぶ").click();
-await page.getByText("これで けつい！").click();
-await page.waitForSelector("text=手渡し");
-await page.waitForTimeout(3200);
-await page.getByText("ランダムで6たい えらぶ").click();
-await page.getByText("これで けつい！").click();
-await page.waitForSelector("text=TURN 1/6");
-check("BATTLE: 画面表示", true);
-await page.locator(".battle-row-p1 .battle-card").nth(0).click();
-await page.locator(".battle-confirm-ok").click();
-await page.locator(".battle-handover-btn").click();
-await page.waitForSelector("text=P2の ターン！");
-await page.locator(".battle-row-p2 .battle-card").nth(0).click();
-await page.locator(".battle-confirm-ok").click();
-let effectSnapshot = null;
-let hitSnapshot = null;
-const deadline = Date.now() + 15000;
-while (Date.now() < deadline) {
-  const phase = await page.getAttribute(".battle-field", "data-battle-phase");
-  if (phase === "effect" && !effectSnapshot) {
-    effectSnapshot = await page.evaluate(() => {
-      const svg = document.querySelector(".fx-svg");
-      const overlay = document.querySelector(".fx-overlay");
-      const rootGroups = svg ? Array.from(svg.children) : [];
-      return {
-        hasOverlay: !!overlay,
-        template: overlay?.dataset.fxTemplate ?? null,
-        rootGroups: rootGroups.length,
-        innerTargetGroups: rootGroups.reduce(
-          (n, g) => n + g.querySelectorAll(":scope > g").length,
-          0,
-        ),
-        rings: document.querySelectorAll(".fx-ring").length,
-        defenderCards: document.querySelectorAll(
-          '.battle-card[data-anim-role="defender"]',
-        ).length,
-        attackerCards: document.querySelectorAll(
-          '.battle-card[data-anim-role="attacker"]',
-        ).length,
-      };
-    });
-  } else if (phase === "hit" && !hitSnapshot) {
-    hitSnapshot = await page.evaluate(() => {
-      const defenders = Array.from(
-        document.querySelectorAll(
-          '.battle-card[data-anim-role="defender"][data-anim-phase="hit"]',
-        ),
-      );
-      const anims = defenders.map((c) => {
-        const wrap = c.querySelector(".battle-sprite-wrap");
-        return wrap ? getComputedStyle(wrap).animationName : "";
-      });
-      const field = document.querySelector(".battle-field");
-      return {
-        defenderHitCards: defenders.length,
-        totalDefenderRole: document.querySelectorAll(
-          '.battle-card[data-anim-role="defender"]',
-        ).length,
-        animationNames: anims,
-        fieldPhase: field?.dataset.battlePhase ?? "",
-        fieldHitIntensity: field?.dataset.hitIntensity ?? "",
-      };
-    });
-  }
-  if (effectSnapshot && hitSnapshot) break;
-  await sleep(40);
-}
-// ---- 10. 判定 ----
-check("EFFECT: オーバーレイ表示", effectSnapshot?.hasOverlay === true);
-check(
-  "EFFECT: slash/beam/burst/sparkle は targets 3点（内側 g 3グループ）",
-  (["slash", "beam", "burst", "sparkle"].includes(effectSnapshot?.template) &&
-    effectSnapshot?.rootGroups === 1 &&
-    effectSnapshot?.innerTargetGroups === 3) ||
-    effectSnapshot?.template === "aura" ||
-    effectSnapshot?.template === "blizzard",
-);
-check(
-  "EFFECT: 被弾リングが 3点以上に配置（slash/beam/burst/blizzard）",
-  ["sparkle", "aura"].includes(effectSnapshot?.template) ||
-    effectSnapshot?.rings >= 3,
-);
-check(
-  "EFFECT: 攻撃者1体だけ attacker ロール",
-  effectSnapshot?.attackerCards === 1,
-);
-check(
-  "HIT: 生存相手3体すべてに defender ロール付与（同時）",
-  hitSnapshot?.totalDefenderRole === 3 && hitSnapshot?.defenderHitCards === 3,
-);
-check(
-  "HIT: 被弾リアクション（点滅・シェイク）アニメーション適用（生存3体すべて）",
-  (hitSnapshot?.animationNames ?? []).every(
-    (a) => a !== "" && a !== "none",
-  ),
-);
-check(
-  "HIT: 画面シェイク（data-hit-intensity 付与）",
-  ["strong", "normal"].includes(hitSnapshot?.fieldHitIntensity),
-);
-check("PAGE: コンソールエラーなし", errors.length === 0);
-console.log(`\neffect: ${JSON.stringify(effectSnapshot)}`);
-console.log(`hit: ${JSON.stringify(hitSnapshot)}`);
-console.log(`errors: ${JSON.stringify(errors)}`);
-console.log(`\n=== STEP1 FUNCTIONAL: ${pass} passed, ${fail} failed ===`);
-await browser.close();
-process.exit(fail === 0 ? 0 : 1);
-</file>
-
 <file path="verify-step1-online-cpu.mjs">
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
@@ -11627,7 +9887,7 @@ const BATTLE_BASE = `http://127.0.0.1:${BATTLE_PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mock = await startMockBattleServer({ port: BATTLE_PORT, host: "127.0.0.1" });
 const viteBin = path.join(BATTLE_APP_DIR, "node_modules", "vite", "bin", "vite.js");
-const viteServer = spawn("node", [viteBin, "preview", "--port", String(VITE_PORT), "--strictPort", "--host", "127.0.0.1"], {
+const viteServer = spawn("node", [viteBin, "--port", String(VITE_PORT), "--strictPort", "--host", "127.0.0.1"], {
   cwd: BATTLE_APP_DIR,
   stdio: "ignore",
   env: { ...process.env, CI: "1", API_PROXY_TARGET: BATTLE_BASE },
@@ -11643,7 +9903,14 @@ try {
     } catch {}
     await sleep(500);
   }
-  if (!viteUp) throw new Error("Vite preview did not start.");
+  if (!viteUp) throw new Error("Vite did not start.");
+  const [pokemons, moves] = await Promise.all([
+    fetch(`${BATTLE_BASE}/api/pokemons`).then((r) => r.json()),
+    fetch(`${BATTLE_BASE}/api/moves`).then((r) => r.json()),
+  ]);
+  const firstMove = pokemons[0].moveName;
+  const recipe = moves.find((m) => m.name === firstMove);
+  const expectedLayers = (recipe?.fxLayers ?? []).filter((l) => typeof l === "string" && l.trim() !== "").length;
   browser = await chromium.launch({
     executablePath: "/opt/ms-playwright/chromium-1254/chrome-linux64/chrome",
     args: ["--no-sandbox", "--disable-dev-shm-usage"],
@@ -11676,15 +9943,12 @@ try {
         const svg = document.querySelector(".fx-svg");
         const overlay = document.querySelector(".fx-overlay");
         const rootGroups = svg ? Array.from(svg.children) : [];
+        const targetFrame = document.querySelector(".fx8-target-frame");
         return {
           hasOverlay: !!overlay,
           template: overlay?.dataset.fxTemplate ?? null,
           rootGroups: rootGroups.length,
-          innerTargetGroups: rootGroups.reduce(
-            (n, g) => n + g.querySelectorAll(":scope > g").length,
-            0,
-          ),
-          rings: document.querySelectorAll(".fx-ring").length,
+          targetFrameGroups: targetFrame ? targetFrame.querySelectorAll(":scope > g").length : 0,
           defenderCards: document.querySelectorAll(
             '.battle-card[data-anim-role="defender"]',
           ).length,
@@ -11721,17 +9985,14 @@ try {
   // ---- 8. 判定 ----
   check("EFFECT: オーバーレイ表示", effectSnapshot?.hasOverlay === true);
   check(
-    "EFFECT: slash/beam/burst/sparkle は targets 3点（内側 g 3グループ）",
-    (["slash", "beam", "burst", "sparkle"].includes(effectSnapshot?.template) &&
-      effectSnapshot?.rootGroups === 1 &&
-      effectSnapshot?.innerTargetGroups === 3) ||
-      effectSnapshot?.template === "aura" ||
-      effectSnapshot?.template === "blizzard",
+    `EFFECT: レイヤー駆動（template=layers）でルート g = レイヤー数(${expectedLayers}) + TargetFrame 1`,
+    expectedLayers > 0 &&
+      effectSnapshot?.template === "layers" &&
+      effectSnapshot?.rootGroups === expectedLayers + 1,
   );
   check(
-    "EFFECT: 被弾リングが 3点以上に配置（slash/beam/burst/blizzard）",
-    ["sparkle", "aura"].includes(effectSnapshot?.template) ||
-      effectSnapshot?.rings >= 3,
+    "EFFECT: TargetFrame が生存3体ずつのターゲットフレームを配置",
+    effectSnapshot?.targetFrameGroups === 3,
   );
   check(
     "EFFECT: 攻撃者1体だけ attacker ロール",
@@ -11782,7 +10043,7 @@ function check(name, cond) {
 }
 let mod;
 try {
-  mod = await server.ssrLoadModule("/src/components/BattleScreen.jsx");
+  mod = await server.ssrLoadModule("/src/utils/battleLogic.js");
 } catch (e) {
   console.error("Failed to load module:", e.message);
   process.exit(1);
@@ -12089,7 +10350,7 @@ const T6 = 6;
   check("updateFatigue: 非攻撃者は 0 (減算下限)", next[1].fatigueTurns === 0 && next[2].fatigueTurns === 0);
 }
 {
-  const { canUseGimmick } = await server.ssrLoadModule("/src/utils/battleLogic.js");
+  const { canUseGimmick } = mod;
   check(
     "canUseGimmick: gimmickTypeあり+残り2+未使用 = true",
     canUseGimmick({ gimmickType: "MEGA", hasUsedGimmick: false }, 2) === true,
@@ -12240,10 +10501,13 @@ process.exit(fail === 0 ? 0 : 1);
 </file>
 
 <file path="vite.config.js">
-import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-const API_PROXY_TARGET = process.env.API_PROXY_TARGET || "http://localhost:3001";
+import { defineConfig } from "vite";
+const API_PROXY_TARGET =
+  process.env.API_PROXY_TARGET || "http://localhost:3001";
+const BASE_PATH = "/poke-fr-pvp/";
 export default defineConfig({
+  base: BASE_PATH,
   plugins: [react()],
   optimizeDeps: {
     exclude: ["onnxruntime-web"],
@@ -12251,15 +10515,26 @@ export default defineConfig({
   server: {
     host: true,
     proxy: {
-      '/api': {
+      "/poke-fr-pvp/api": {
+        target: API_PROXY_TARGET,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/poke-fr-pvp/, ""),
+      },
+      "/api": {
         target: API_PROXY_TARGET,
         changeOrigin: true,
       },
     },
   },
   preview: {
+    allowedHosts: ["repo.tailbb0c25.ts.net"],
     proxy: {
-      '/api': {
+      "/poke-fr-pvp/api": {
+        target: API_PROXY_TARGET,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/poke-fr-pvp/, ""),
+      },
+      "/api": {
         target: API_PROXY_TARGET,
         changeOrigin: true,
       },
