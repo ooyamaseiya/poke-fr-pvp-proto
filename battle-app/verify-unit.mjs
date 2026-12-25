@@ -37,6 +37,9 @@ const {
   computeDamageResult,
   updateFatigue,
   evaluateGimmickTiming,
+  evaluateMegaShoot,
+  evaluateDmaxGauge,
+  evaluateTeraPattern,
   applyMegaEvolution,
   applyGimmickForm,
   determineTurnOrder,
@@ -290,6 +293,121 @@ const T6 = 6;
   check(
     "evaluateGimmickTiming: 0.2 = MISS（1.0）",
     miss.rank === "MISS" && miss.multiplier === 1.0,
+  );
+}
+
+// evaluateMegaShoot：命中数で判定（3個全部=PERFECT / 2個=GOOD / 0〜1個=MISS）
+{
+  check(
+    "evaluateMegaShoot: hits=3 = PERFECT（1.25）",
+    evaluateMegaShoot(3, 3).rank === "PERFECT" &&
+      evaluateMegaShoot(3, 3).multiplier === 1.25,
+  );
+  check(
+    "evaluateMegaShoot: hits=4（上限超過）= PERFECT",
+    evaluateMegaShoot(4, 3).rank === "PERFECT",
+  );
+  check(
+    "evaluateMegaShoot: hits=2 = GOOD（1.1）",
+    evaluateMegaShoot(2, 3).rank === "GOOD" &&
+      evaluateMegaShoot(2, 3).multiplier === 1.1,
+  );
+  check(
+    "evaluateMegaShoot: hits=1 = MISS（1.0）",
+    evaluateMegaShoot(1, 3).rank === "MISS" &&
+      evaluateMegaShoot(1, 3).multiplier === 1.0,
+  );
+  check(
+    "evaluateMegaShoot: hits=0 = MISS（1.0）",
+    evaluateMegaShoot(0, 3).rank === "MISS" &&
+      evaluateMegaShoot(0, 3).multiplier === 1.0,
+  );
+  check(
+    "evaluateMegaShoot: 負数・非数も MISS に丸められる",
+    evaluateMegaShoot(-1, 3).rank === "MISS" &&
+      evaluateMegaShoot("2", 3).rank === "GOOD",
+  );
+  check(
+    "evaluateMegaShoot: totalTargets 指定（5個中3個 = ceil(5/2)=3 で GOOD）",
+    evaluateMegaShoot(3, 5).rank === "GOOD" &&
+      evaluateMegaShoot(2, 5).rank === "MISS" &&
+      evaluateMegaShoot(5, 5).rank === "PERFECT",
+  );
+}
+
+// evaluateDmaxGauge：停止位置（0.0〜1.0、中央 0.5）からのズレ幅で判定
+{
+  check(
+    "evaluateDmaxGauge: 0.50（中央）= PERFECT（1.25）",
+    evaluateDmaxGauge(0.5).rank === "PERFECT" &&
+      evaluateDmaxGauge(0.5).multiplier === 1.25,
+  );
+  check(
+    "evaluateDmaxGauge: 0.58（PERFECT 境界）= PERFECT",
+    evaluateDmaxGauge(0.58).rank === "PERFECT" &&
+      evaluateDmaxGauge(0.42).rank === "PERFECT",
+  );
+  check(
+    "evaluateDmaxGauge: 0.60（GOOD 内）= GOOD（1.1）",
+    evaluateDmaxGauge(0.6).rank === "GOOD" &&
+      evaluateDmaxGauge(0.6).multiplier === 1.1,
+  );
+  check(
+    "evaluateDmaxGauge: 0.70（GOOD 境界）= GOOD",
+    evaluateDmaxGauge(0.7).rank === "GOOD" &&
+      evaluateDmaxGauge(0.3).rank === "GOOD",
+  );
+  check(
+    "evaluateDmaxGauge: 0.72（GOOD 外）= MISS（1.0）",
+    evaluateDmaxGauge(0.72).rank === "MISS" &&
+      evaluateDmaxGauge(0.72).multiplier === 1.0,
+  );
+  check(
+    "evaluateDmaxGauge: 端（0 / 1）= MISS",
+    evaluateDmaxGauge(0).rank === "MISS" && evaluateDmaxGauge(1).rank === "MISS",
+  );
+  check(
+    "evaluateDmaxGauge: 非数・null は MISS に丸められる",
+    evaluateDmaxGauge("0.5").rank === "MISS" &&
+      evaluateDmaxGauge(null).rank === "MISS",
+  );
+}
+
+// evaluateTeraPattern：全一致=PERFECT / 2正解=GOOD / 0〜1正解=MISS
+{
+  check(
+    "evaluateTeraPattern: isAllMatched=true = PERFECT（1.25）",
+    evaluateTeraPattern(true, 3, 3).rank === "PERFECT" &&
+      evaluateTeraPattern(true, 3, 3).multiplier === 1.25,
+  );
+  check(
+    "evaluateTeraPattern: correctCount=3（満点）= PERFECT",
+    evaluateTeraPattern(false, 3, 3).rank === "PERFECT",
+  );
+  check(
+    "evaluateTeraPattern: correctCount=2 = GOOD（1.1）",
+    evaluateTeraPattern(false, 2, 3).rank === "GOOD" &&
+      evaluateTeraPattern(false, 2, 3).multiplier === 1.1,
+  );
+  check(
+    "evaluateTeraPattern: correctCount=1 = MISS（1.0）",
+    evaluateTeraPattern(false, 1, 3).rank === "MISS" &&
+      evaluateTeraPattern(false, 1, 3).multiplier === 1.0,
+  );
+  check(
+    "evaluateTeraPattern: correctCount=0 = MISS",
+    evaluateTeraPattern(false, 0, 3).rank === "MISS",
+  );
+  check(
+    "evaluateTeraPattern: 負数・非数は MISS / 丸められる",
+    evaluateTeraPattern(false, -1, 3).rank === "MISS" &&
+      evaluateTeraPattern(false, "2", 3).rank === "GOOD",
+  );
+  check(
+    "evaluateTeraPattern: totalSteps 指定（5段で4正解 = GOOD / 5正解 = PERFECT）",
+    evaluateTeraPattern(false, 4, 5).rank === "GOOD" &&
+      evaluateTeraPattern(false, 5, 5).rank === "PERFECT" &&
+      evaluateTeraPattern(false, 3, 5).rank === "MISS",
   );
 }
 

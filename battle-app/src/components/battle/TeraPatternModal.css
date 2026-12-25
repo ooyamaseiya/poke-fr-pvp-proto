@@ -1,0 +1,162 @@
+/* テラスタル ミニゲーム：4色クリスタルの点灯記憶 → 同順タップ（制限 5000ms） */
+
+.tera-pattern-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 24, 0.78);
+}
+
+.tera-pattern-window {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 28px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1b2140, #10142c);
+  border: 2px solid rgba(160, 90, 255, 0.55);
+  box-shadow: 0 0 26px rgba(160, 90, 255, 0.28);
+  animation: tpm-pop 260ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+@keyframes tpm-pop {
+  0% {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.tera-pattern-title {
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #c9a4ff;
+  text-shadow: 0 0 8px rgba(160, 90, 255, 0.6);
+}
+
+.tera-pattern-hint {
+  margin: 0;
+  font-size: 13px;
+  color: #cfd6ff;
+  min-height: 18px;
+}
+
+.tera-pattern-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.tera-pattern-crystal {
+  width: 84px;
+  height: 84px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 16px;
+  border: 3px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  color: #111;
+  font-weight: bold;
+}
+
+.tera-pattern-crystal-0 {
+  background: linear-gradient(180deg, #ff8a8a, #e83030);
+}
+
+.tera-pattern-crystal-1 {
+  background: linear-gradient(180deg, #8ab6ff, #2f6fe8);
+}
+
+.tera-pattern-crystal-2 {
+  background: linear-gradient(180deg, #8ae0a4, #2eae54);
+}
+
+.tera-pattern-crystal-3 {
+  background: linear-gradient(180deg, #d49aff, #8e3fd6);
+}
+
+.tera-pattern-crystal-glyph {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.tera-pattern-crystal-num {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.tera-pattern-crystal.is-lit {
+  border-color: #fff;
+  box-shadow: 0 0 20px rgba(255, 255, 255, 0.95);
+  animation: tpm-lit 400ms ease-in-out;
+}
+
+@keyframes tpm-lit {
+  0% {
+    transform: scale(0.9);
+  }
+  50% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.tera-pattern-crystal:disabled {
+  cursor: default;
+}
+
+.tera-pattern-badge {
+  min-width: 200px;
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
+  border-radius: 14px;
+  border: 3px solid #ffd700;
+  background: rgba(17, 17, 17, 0.85);
+  animation: tpm-badge 550ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+@keyframes tpm-badge {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.tera-pattern-badge-text {
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #ffd700;
+  text-shadow: 0 0 10px rgba(255, 215, 0, 0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tera-pattern-window,
+  .tera-pattern-badge,
+  .tera-pattern-crystal.is-lit {
+    animation: none;
+  }
+}

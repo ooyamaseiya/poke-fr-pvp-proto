@@ -81,6 +81,35 @@ export function evaluateGimmickTiming(progress) {
   return GIMMICK_TIMING_RESULTS.MISS;
 }
 
+// メガシンカ（スワイプ射撃）：命中数で判定。時間切れ・ミスでも MISS(1.0) 保証。
+export function evaluateMegaShoot(hits, totalTargets = 3) {
+  const h = Math.max(0, Math.floor(Number(hits) || 0));
+  if (h >= totalTargets) return GIMMICK_TIMING_RESULTS.PERFECT;
+  if (h >= Math.ceil(totalTargets / 2)) return GIMMICK_TIMING_RESULTS.GOOD;
+  return GIMMICK_TIMING_RESULTS.MISS;
+}
+
+// ダイマックス（ゲージ往復）：停止位置（0.0〜1.0、中央 0.5）からのズレ幅で判定。
+// 浮点表現（0.58-0.5 = 0.08000000000000002 等）で境界が誤判定されないよう
+// 微小公差を付ける
+export function evaluateDmaxGauge(position) {
+  const p =
+    typeof position === "number" && Number.isFinite(position) ? position : 0;
+  const diff = Math.abs(p - 0.5);
+  if (diff <= 0.08 + 1e-9) return GIMMICK_TIMING_RESULTS.PERFECT;
+  if (diff <= 0.20 + 1e-9) return GIMMICK_TIMING_RESULTS.GOOD;
+  return GIMMICK_TIMING_RESULTS.MISS;
+}
+
+// テラスタル（パターン入力）：全一致または満点で PERFECT、
+// 1つだけズレでも GOOD（入力ミス・時間切れでも MISS 以下は保証されない）
+export function evaluateTeraPattern(isAllMatched, correctCount, totalSteps = 3) {
+  const c = Math.max(0, Math.floor(Number(correctCount) || 0));
+  if (isAllMatched || c >= totalSteps) return GIMMICK_TIMING_RESULTS.PERFECT;
+  if (c >= Math.max(1, totalSteps - 1)) return GIMMICK_TIMING_RESULTS.GOOD;
+  return GIMMICK_TIMING_RESULTS.MISS;
+}
+
 // DB はギミック非所持を "なし" という文字列で出力するため除外する
 export function hasValidGimmick(pokemon) {
   const g =

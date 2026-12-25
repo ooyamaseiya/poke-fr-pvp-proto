@@ -134,6 +134,29 @@
     "badgeGood": "GOOD! ×1.10",
     "badgeMiss": "MISS ×1.00"
   },
+  "megaShoot": {
+    "title": "Mega Energy Shoot!",
+    "hint": "Swipe up to hit the targets!",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
+  "dmaxGauge": {
+    "title": "Dynamax Gauge Stop!",
+    "hint": "Stop the gauge in the center zone!",
+    "stopBtn": "STOP!",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
+  "teraPattern": {
+    "title": "Tera Pattern Resonance!",
+    "hintMemorize": "Memorize the order of the lights!",
+    "hintInput": "Tap in the same order!",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
   "benchModal": {
     "title": "{player}'s replace",
     "sub": "Choose the next Pokemon!",

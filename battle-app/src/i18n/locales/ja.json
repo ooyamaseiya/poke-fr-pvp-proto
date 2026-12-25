@@ -134,6 +134,29 @@
     "badgeGood": "GOOD! ×1.10",
     "badgeMiss": "MISS ×1.00"
   },
+  "megaShoot": {
+    "title": "メガエネルギー・シュート！",
+    "hint": "ひかる タまを うえに スワイプして マくを ねらってね！",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
+  "dmaxGauge": {
+    "title": "ダイマックス・ゲージストップ！",
+    "hint": "バーが ちゅうかんに きたら とめてね！",
+    "stopBtn": "ストップ！",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
+  "teraPattern": {
+    "title": "テラスタル・パターン共鳴！",
+    "hintMemorize": "ひかる じゅんばんを おぼえてね！",
+    "hintInput": "おなじ じゅんばんで タップしてね！",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
   "benchModal": {
     "title": "{player} の こうたい",
     "sub": "つぎに だす ポケモンを えらんでね！",
