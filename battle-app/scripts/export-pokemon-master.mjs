@@ -52,6 +52,9 @@ const entries = rows.map((row) => {
   const megaFront = row.mega_sprite_front || "";
   const megaBack = row.mega_sprite_back || "";
   if (megaFront || megaBack) megaForm.sprites = { front: megaFront, back: megaBack };
+  // ギミックスプライト：gimmick_sprite_* を優先、空なら mega_sprite_* をフォールバック
+  const gimmickFront = row.gimmick_sprite_front || row.mega_sprite_front || "";
+  const gimmickBack = row.gimmick_sprite_back || row.mega_sprite_back || "";
   return {
     id: String(row.id),
     name: String(row.name),
@@ -72,6 +75,10 @@ const entries = rows.map((row) => {
       front: row.sprite_front || "",
       back: row.sprite_back || "",
     },
+    gimmickSprites:
+      gimmickFront || gimmickBack
+        ? { front: gimmickFront, back: gimmickBack }
+        : null,
     megaForm: Object.keys(megaForm).length ? megaForm : null,
   };
 });
@@ -92,6 +99,11 @@ const megaFormSource = (mf) => {
     f.push(`sprites: {\n      front: ${str(mf.sprites.front)},\n      back: ${str(mf.sprites.back)},\n    }`);
   }
   return `megaForm: {\n      ${f.join(",\n      ")}\n    }`;
+};
+
+const gimmickSpritesSource = (gs) => {
+  if (!gs) return "gimmickSprites: null";
+  return `gimmickSprites: {\n      front: ${str(gs.front)},\n      back: ${str(gs.back)},\n    }`;
 };
 
 const entriesSource = entries
@@ -116,6 +128,7 @@ const entriesSource = entries
       front: ${str(p.sprites.front)},
       back: ${str(p.sprites.back)},
     }`,
+      gimmickSpritesSource(p.gimmickSprites),
       megaFormSource(p.megaForm),
     ];
     return `  {\n    ${fields.join(",\n    ")}\n  }`;

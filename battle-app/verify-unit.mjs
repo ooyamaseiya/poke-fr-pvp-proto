@@ -38,6 +38,7 @@ const {
   updateFatigue,
   evaluateGimmickTiming,
   applyMegaEvolution,
+  applyGimmickForm,
   determineTurnOrder,
   getEffectiveAttacker,
   hasMegaForm,
@@ -520,6 +521,123 @@ const T6 = 6;
     evolved.sprites.front === "/picks/2-4-005_front.png" &&
       evolved.sprites.back === "/picks/2-4-005_mega_back.png",
   );
+}
+
+// ===================== applyGimmickForm =====================
+{
+  // ダイマックス：gimmickSprites 存在 → スプライト差し替え + isGimmickTransformed
+  const dmax = {
+    name: "X",
+    maxHp: 150,
+    currentHp: 150,
+    atk: 100,
+    def: 100,
+    spd: 3,
+    isGimmickTransformed: false,
+    gimmickType: "ダイマックス",
+    sprites: { front: "/picks/3-2-017_front.png", back: "/picks/3-2-017_back.png" },
+    gimmickSprites: { front: "/picks/3-2-017_dmax_front.png", back: "/picks/3-2-017_dmax_back.png" },
+  };
+  const d = applyGimmickForm(dmax);
+  check(
+    "applyGimmickForm: ダイマックス+gimmickSprites はスプライト差し替え",
+    d.sprites.front === "/picks/3-2-017_dmax_front.png" &&
+      d.sprites.back === "/picks/3-2-017_dmax_back.png" &&
+      d.isGimmickTransformed === true,
+  );
+  check("applyGimmickForm: ダイマックスは maxHp/currentHp を不変（比率計算を壊さない）", d.maxHp === 150 && d.currentHp === 150);
+  check(
+    "applyGimmickForm: ダイマックスは元オブジェクトを破壊しない",
+    dmax.isGimmickTransformed === false && dmax.sprites.front === "/picks/3-2-017_front.png",
+  );
+  check("applyGimmickForm: ダイマックスは idempotent（同一オブジェクトを返す）", applyGimmickForm(d) === d);
+}
+
+{
+  // テラスタル：gimmickSprites 存在 → スプライト差し替え + isGimmickTransformed
+  const tera = {
+    name: "X",
+    maxHp: 139,
+    currentHp: 139,
+    isGimmickTransformed: false,
+    gimmickType: "テラスタル",
+    sprites: { front: "/picks/3-2-018_front.png", back: "/picks/3-2-018_back.png" },
+    gimmickSprites: { front: "/picks/3-2-018_tera_front.png", back: "/picks/3-2-018_tera_back.png" },
+  };
+  const t = applyGimmickForm(tera);
+  check(
+    "applyGimmickForm: テラスタル+gimmickSprites はスプライト差し替え",
+    t.sprites.front === "/picks/3-2-018_tera_front.png" &&
+      t.sprites.back === "/picks/3-2-018_tera_back.png" &&
+      t.isGimmickTransformed === true,
+  );
+}
+
+{
+  // メガシンカ：applyMegaEvolution と同一（megaForm でステータス・スプライト上書き）
+  const mega = {
+    name: "カイリュー",
+    type1: "ドラゴン",
+    type2: "ひこう",
+    maxHp: 173,
+    currentHp: 173,
+    isMegaEvolved: false,
+    isGimmickTransformed: false,
+    gimmickType: "メガシンカ",
+    sprites: { front: "/picks/2-4-005_front.png", back: "/picks/2-4-005_back.png" },
+    megaForm: {
+      name: "メガカイリュー",
+      atk: 190,
+      sprites: { front: "/picks/2-4-005_mega_front.png", back: "/picks/2-4-005_mega_back.png" },
+    },
+  };
+  const m = applyGimmickForm(mega);
+  check(
+    "applyGimmickForm: メガシンカは applyMegaEvolution と同一（name/atk/sprites）",
+    m.name === "メガカイリュー" &&
+      m.atk === 190 &&
+      m.isMegaEvolved === true &&
+      m.sprites.front === "/picks/2-4-005_mega_front.png",
+  );
+}
+
+{
+  // Zワザ：姿は変わらない（元オブジェクトをそのまま返す）
+  const z = {
+    name: "X",
+    maxHp: 179,
+    currentHp: 179,
+    gimmickType: "Zワザ",
+    sprites: { front: "/picks/2-5-019_front.png", back: "/picks/2-5-019_back.png" },
+  };
+  check("applyGimmickForm: Zワザは元オブジェクトをそのまま返す", applyGimmickForm(z) === z);
+}
+
+{
+  // gimmickSprites 未設定（ダイマックス/テラスタル）：フォールバックで元オブジェクトを返す
+  const noSprites = {
+    name: "X",
+    maxHp: 150,
+    currentHp: 150,
+    isGimmickTransformed: false,
+    gimmickType: "ダイマックス",
+    sprites: { front: "/picks/3-2-017_front.png", back: "/picks/3-2-017_back.png" },
+  };
+  check("applyGimmickForm: gimmickSprites 無しは元オブジェクトを返す（フォールバック）", applyGimmickForm(noSprites) === noSprites);
+  const noSpritesTera = {
+    name: "Y",
+    maxHp: 139,
+    currentHp: 139,
+    isGimmickTransformed: false,
+    gimmickType: "テラスタル",
+  };
+  check("applyGimmickForm: gimmickSprites 無し(テラスタル)は元オブジェクトを返す", applyGimmickForm(noSpritesTera) === noSpritesTera);
+}
+
+{
+  // gimmickType なし：元オブジェクトを返す
+  const none = { name: "X", maxHp: 100, currentHp: 100 };
+  check("applyGimmickForm: gimmickType なしは元オブジェクトを返す", applyGimmickForm(none) === none);
 }
 
 // calculateDamage: megaForm 保持ポケモンは useGimmick=true でも +20 が二重加算されない

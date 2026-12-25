@@ -21,6 +21,7 @@ export const POKEMON_MASTER = [
       front: "/picks/3-2-004_front.png",
       back: "/picks/3-2-004_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -43,6 +44,7 @@ export const POKEMON_MASTER = [
       front: "/picks/3-2-017_front.png",
       back: "/picks/3-2-017_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -65,6 +67,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-1-009_front.png",
       back: "/picks/2-1-009_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -87,6 +90,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-3-001_front.png",
       back: "/picks/2-3-001_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -109,6 +113,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-3-002_front.png",
       back: "/picks/2-3-002_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -131,6 +136,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-002_front.png",
       back: "/picks/2-4-002_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -153,6 +159,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-003_front.png",
       back: "/picks/2-4-003_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -174,6 +181,10 @@ export const POKEMON_MASTER = [
     sprites: {
       front: "/picks/2-4-005_front.png",
       back: "/picks/2-4-005_back.png",
+    },
+    gimmickSprites: {
+      front: "/picks/2-4-005_mega_front.png",
+      back: "/picks/2-4-005_mega_back.png",
     },
     megaForm: {
       name: "メガカイリュー",
@@ -208,6 +219,10 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-006_front.png",
       back: "/picks/2-4-006_back.png",
     },
+    gimmickSprites: {
+      front: "/picks/2-4-006_mega_front.png",
+      back: "/picks/2-4-006_mega_back.png",
+    },
     megaForm: {
       name: "メガバンギラス",
       type1: "いわ",
@@ -240,6 +255,10 @@ export const POKEMON_MASTER = [
     sprites: {
       front: "/picks/2-5-007_front.png",
       back: "/picks/2-5-007_back.png",
+    },
+    gimmickSprites: {
+      front: "/picks/2-5-007_mega_front.png",
+      back: "/picks/2-5-007_mega_back.png",
     },
     megaForm: {
       name: "メガエンブオー",
@@ -274,6 +293,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-5-019_front.png",
       back: "/picks/2-5-019_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   }
 ];

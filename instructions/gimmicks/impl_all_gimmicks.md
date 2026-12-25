@@ -191,6 +191,7 @@ SQLite の `pokemons` テーブルに汎用カラムを追加する（既存の 
    - `INITIAL_ANIM_STATE` に `didGimmickTransform: false` を追加する。
 2. **`src/utils/battleAnimation.js`**:
    - `playAttackSequence` の変身フェーズ判定を以下のように拡張する。
+
    ```js
    if (baseAnim.didMegaEvolve || baseAnim.didGimmickTransform) {
      setAnimState({ ...baseAnim, phase: "mega_evolve" });

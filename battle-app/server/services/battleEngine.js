@@ -111,6 +111,32 @@ export function getEffectiveAttacker(pokemon, useGimmick) {
   return pokemon;
 }
 
+/**
+ * ギミック発動時の変身（姿の変更）を適用する。
+ * - メガシンカ：applyMegaEvolution と同一（ステータス・タイプ・スプライトを megaForm で上書き）
+ * - ダイマックス/テラスタル：gimmickSprites が存在すればスプライトを差し替え、
+ *   isGimmickTransformed: true を付与（maxHp 等の元オブジェクトは破壊しない）
+ * - Zワザ / gimmickSprites 無し：元のポケモンをそのまま返す（姿は変えない）
+ */
+export function applyGimmickForm(pokemon) {
+  if (pokemon?.gimmickType === 'メガシンカ') {
+    return applyMegaEvolution(pokemon);
+  }
+  if (pokemon?.isGimmickTransformed) return pokemon;
+  const g = pokemon?.gimmickType;
+  if ((g === 'ダイマックス' || g === 'テラスタル') && pokemon?.gimmickSprites) {
+    return {
+      ...pokemon,
+      sprites: {
+        front: pokemon.gimmickSprites.front || pokemon.sprites?.front || '',
+        back: pokemon.gimmickSprites.back || pokemon.sprites?.back || '',
+      },
+      isGimmickTransformed: true,
+    };
+  }
+  return pokemon;
+}
+
 // ---------------------------------------------------------------------------
 // ③ ダメージ計算・全体攻撃（BattleScreen.jsx の calculateDamage と同一仕様）
 // ---------------------------------------------------------------------------
@@ -380,7 +406,7 @@ export function judgeBattleResult(
 // ---------------------------------------------------------------------------
 
 /** 攻撃イベント（フロントのアニメーション再生用）を生成する */
-function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res, didUseGimmick, gimmickRank = '', didMegaEvolve = false, attackerFieldAfterTransform = null) {
+function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defenderIndex, pokemon, res, didUseGimmick, gimmickRank = '', didMegaEvolve = false, didGimmickTransform = false, attackerFieldAfterTransform = null) {
   return {
     attackerPlayer,
     defenderPlayer,
@@ -399,9 +425,11 @@ function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defender
     perTargetDamages: res.perTargetDamages,
     fieldAfterAttack: res.nextField, // アニメーションの hp_drop 反映用スナップショット
     newlyFaintedIndices: res.newlyFaintedIndices,
-    // メガシンカ時はフロントが mega_evolve タイミングで攻撃側フィールドを差し替える
+    // ギミック変身（メガ/ダイマックス/テラスタル）時はフロントが
+    // mega_evolve タイミングで攻撃側フィールドを差し替える
     didMegaEvolve,
-    attackerFieldAfterTransform: didMegaEvolve ? attackerFieldAfterTransform : null,
+    didGimmickTransform,
+    attackerFieldAfterTransform: didGimmickTransform ? attackerFieldAfterTransform : null,
   };
 }
 
@@ -467,16 +495,21 @@ export function resolveTurn(
   // 2. 先攻の攻撃
   let firstPokemon = firstPlayer === 'P1' ? p1Field[p1Sel] : p2Field[p2Sel];
   let firstDidMegaEvolve = false;
-  // メガシンカはダメージ計算前に攻撃側フィールドへ即反映し、
-  // 後攻の攻撃が変身後の def/type を対した形で計算されるようにする
+  let firstDidGimmickTransform = false;
+  // ギミック変身（メガ/ダイマックス/テラスタル）はダメージ計算前に攻撃側フィールドへ
+  // 即反映し、後攻の攻撃が変身後の def/type を対した形で計算されるようにする。
+  // Zワザは姿が変わらないため applyGimmickForm は元オブジェクトを返す。
   if (firstDidUseGimmick) {
     const atkField = firstPlayer === 'P1' ? p1Field : p2Field;
     const idx = firstPlayer === 'P1' ? p1Sel : p2Sel;
-    const evolved = { ...applyMegaEvolution(atkField[idx]), hasUsedGimmick: true };
-    if (hasMegaForm(atkField[idx]) && !atkField[idx].isMegaEvolved) {
-      atkField[idx] = evolved;
-      firstPokemon = evolved;
-      firstDidMegaEvolve = true;
+    const transformed = { ...applyGimmickForm(atkField[idx]), hasUsedGimmick: true };
+    const didTransform =
+      Boolean(transformed.isMegaEvolved) || Boolean(transformed.isGimmickTransformed);
+    if (didTransform) {
+      atkField[idx] = transformed;
+      firstPokemon = transformed;
+      firstDidMegaEvolve = Boolean(transformed.isMegaEvolved);
+      firstDidGimmickTransform = true;
     }
   }
   if (firstPlayer === 'P1') p1Attacked.add(p1Sel);
@@ -499,7 +532,8 @@ export function resolveTurn(
       firstDidUseGimmick,
       firstGimmickRank,
       firstDidMegaEvolve,
-      firstDidMegaEvolve ? (firstPlayer === 'P1' ? p1Field : p2Field) : null,
+      firstDidGimmickTransform,
+      firstDidGimmickTransform ? (firstPlayer === 'P1' ? p1Field : p2Field) : null,
     ),
   );
   if (secondPlayer === 'P1') p1Field = firstAttackRes.nextField;
@@ -515,6 +549,7 @@ export function resolveTurn(
   // 3. 後攻のひんしチェック＆後攻の攻撃
   let secondPokemon = secondPlayer === 'P1' ? p1Field[p1Sel] : p2Field[p2Sel];
   let secondDidMegaEvolve = false;
+  let secondDidGimmickTransform = false;
   let skippedSecond = null;
   if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
     // たおれている：後攻の攻撃をスキップ（ギミックは消費されない）
@@ -530,11 +565,14 @@ export function resolveTurn(
     if (secondDidUseGimmick) {
       const atkField = secondPlayer === 'P1' ? p1Field : p2Field;
       const idx = secondPlayer === 'P1' ? p1Sel : p2Sel;
-      const evolved = { ...applyMegaEvolution(atkField[idx]), hasUsedGimmick: true };
-      if (hasMegaForm(atkField[idx]) && !atkField[idx].isMegaEvolved) {
-        atkField[idx] = evolved;
-        secondPokemon = evolved;
-        secondDidMegaEvolve = true;
+      const transformed = { ...applyGimmickForm(atkField[idx]), hasUsedGimmick: true };
+      const didTransform =
+        Boolean(transformed.isMegaEvolved) || Boolean(transformed.isGimmickTransformed);
+      if (didTransform) {
+        atkField[idx] = transformed;
+        secondPokemon = transformed;
+        secondDidMegaEvolve = Boolean(transformed.isMegaEvolved);
+        secondDidGimmickTransform = true;
       }
     }
     const secondDefenderField = firstPlayer === 'P1' ? p1Field : p2Field;
@@ -555,7 +593,8 @@ export function resolveTurn(
         secondDidUseGimmick,
         secondGimmickRank,
         secondDidMegaEvolve,
-        secondDidMegaEvolve ? (secondPlayer === 'P1' ? p1Field : p2Field) : null,
+        secondDidGimmickTransform,
+        secondDidGimmickTransform ? (secondPlayer === 'P1' ? p1Field : p2Field) : null,
       ),
     );
     if (firstPlayer === 'P1') p1Field = secondAttackRes.nextField;

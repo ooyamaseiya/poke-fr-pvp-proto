@@ -54,6 +54,8 @@ const MIGRATION_COLUMNS = [
   ['mega_spd', 'INTEGER DEFAULT NULL'],
   ['mega_sprite_front', "TEXT DEFAULT ''"],
   ['mega_sprite_back', "TEXT DEFAULT ''"],
+  ['gimmick_sprite_front', "TEXT DEFAULT ''"],
+  ['gimmick_sprite_back', "TEXT DEFAULT ''"],
 ];
 
 // 技ごとの演出調整パラメータ（サイズ倍率・間隔・画面揺れ）のマイグレーション対象。
@@ -190,6 +192,9 @@ function toFrontend(row) {
   const hasAnyMega =
     megaName || megaType1 || megaType2 || megaAtk != null || megaDef != null ||
     megaSpd != null || megaFront || megaBack;
+  const gimmickFront = row.gimmick_sprite_front || '';
+  const gimmickBack = row.gimmick_sprite_back || '';
+  const hasAnyGimmick = gimmickFront || gimmickBack;
   return {
     id: row.id,
     pickCode: row.pick_code || '',
@@ -219,6 +224,10 @@ function toFrontend(row) {
       front: row.sprite_front || '',
       back: row.sprite_back || '',
     },
+    // ギミックスプライト（Zワザ・なしは null）
+    gimmickSprites: hasAnyGimmick
+      ? { front: gimmickFront, back: gimmickBack }
+      : null,
     megaForm: hasAnyMega
       ? {
           name: megaName || undefined,
@@ -282,6 +291,10 @@ export function upsertPokemon(data) {
     rankTier: toStringSafe(data.rankTier),
     specialTag: toStringSafe(data.specialTag),
     category: toStringSafe(data.category),
+    megaSpriteFront: toStringSafe(data.megaSpriteFront),
+    megaSpriteBack: toStringSafe(data.megaSpriteBack),
+    gimmickSpriteFront: toStringSafe(data.gimmickSpriteFront),
+    gimmickSpriteBack: toStringSafe(data.gimmickSpriteBack),
   };
 
   db.prepare(`
@@ -290,14 +303,16 @@ export function upsertPokemon(data) {
       pick_code, name_en, atk, def, sp_atk, sp_def,
       type1, type2, move_name_en, move_type, move_category, move_power,
       gimmick_type, special_move_name, special_move_name_en,
-      grade, rank_tier, special_tag, category
+      grade, rank_tier, special_tag, category,
+      mega_sprite_front, mega_sprite_back, gimmick_sprite_front, gimmick_sprite_back
     )
     VALUES (
       @id, @name, @maxHp, @spd, @moveName, @spriteFront, @spriteBack,
       @pickCode, @nameEn, @atk, @def, @spAtk, @spDef,
       @type1, @type2, @moveNameEn, @moveType, @moveCategory, @movePower,
       @gimmickType, @specialMoveName, @specialMoveNameEn,
-      @grade, @rankTier, @specialTag, @category
+      @grade, @rankTier, @specialTag, @category,
+      @megaSpriteFront, @megaSpriteBack, @gimmickSpriteFront, @gimmickSpriteBack
     )
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
@@ -324,7 +339,11 @@ export function upsertPokemon(data) {
       grade = excluded.grade,
       rank_tier = excluded.rank_tier,
       special_tag = excluded.special_tag,
-      category = excluded.category;
+      category = excluded.category,
+      mega_sprite_front = excluded.mega_sprite_front,
+      mega_sprite_back = excluded.mega_sprite_back,
+      gimmick_sprite_front = excluded.gimmick_sprite_front,
+      gimmick_sprite_back = excluded.gimmick_sprite_back;
   `).run(params);
 
   const row = db.prepare('SELECT * FROM pokemons WHERE id = ?').get(id);

@@ -16,6 +16,7 @@ import {
 } from '../services/pickImageStore.js';
 import { suggestFromTexts } from '../services/pickOcrParser.js';
 import { lookupMoveMeta, lookupPokemonMeta } from '../services/pokeMetaLookup.js';
+import { generateGimmickSprites } from '../services/gimmickSpriteGenerator.js';
 
 const router = Router();
 const upload = multer({
@@ -30,7 +31,7 @@ router.get('/pokemons', (req, res) => {
   res.status(200).json(getAllPokemons());
 });
 
-router.post('/pokemons', (req, res) => {
+router.post('/pokemons', async (req, res) => {
   const body = req.body || {};
   const { name, maxHp, spd, moveName, spriteFront, spriteBack, pickCode } = body;
 
@@ -51,15 +52,28 @@ router.post('/pokemons', (req, res) => {
     if (resolvedBack == null && images.back) resolvedBack = images.back;
   }
 
+  // ギミック（メガシンカ/ダイマックス/テラスタル）の自動スプライト生成。
+  // 失敗しても登録自体は続行し、gimmick_sprite_* は空文字で保存して警告を返す。
+  const gimmickType = typeof body.gimmickType === 'string' ? body.gimmickType : '';
+  const gen = await generateGimmickSprites(pickCode, gimmickType);
+  // メガシンカ互換：既存の mega_sprite_* にも同じパスを保存する
+  const isMega = gimmickType === 'メガシンカ';
+  const megaFront = isMega ? gen.front : '';
+  const megaBack = isMega ? gen.back : '';
+
   const saved = upsertPokemon({
     ...body,
     spd: typeof spd === 'number' ? spd : 3,
     moveName: typeof moveName === 'string' ? moveName : '',
     spriteFront: resolvedFront,
     spriteBack: resolvedBack,
+    megaSpriteFront: megaFront,
+    megaSpriteBack: megaBack,
+    gimmickSpriteFront: gen.front,
+    gimmickSpriteBack: gen.back,
   });
 
-  res.status(200).json(saved);
+  res.status(200).json({ ...saved, gimmickWarning: gen.warning });
 });
 
 router.delete('/pokemons/:id', (req, res) => {

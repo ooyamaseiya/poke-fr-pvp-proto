@@ -39,6 +39,7 @@ export const INITIAL_ANIM_STATE = {
   gimmickType: "",
   gimmickRank: "",
   didMegaEvolve: false,
+  didGimmickTransform: false,
   attackerName: "",
   fxColorType: "",
   fxLayers: [],
@@ -135,6 +136,30 @@ export function applyMegaEvolution(pokemon) {
 export function getEffectiveAttacker(pokemon, useGimmick) {
   if (useGimmick && hasMegaForm(pokemon) && !pokemon?.isMegaEvolved) {
     return applyMegaEvolution(pokemon);
+  }
+  return pokemon;
+}
+
+// ギミック発動時の変身（姿の変更）を適用する。
+// - メガシンカ：applyMegaEvolution と同一（ステータス・タイプ・スプライトを megaForm で上書き）
+// - ダイマックス/テラスタル：gimmickSprites が存在すればスプライトを差し替え、
+//   isGimmickTransformed: true を付与（maxHp 等の元オブジェクトは破壊しない）
+// - Zワザ / gimmickSprites 無し：元のポケモンをそのまま返す（姿は変えない）
+export function applyGimmickForm(pokemon) {
+  if (pokemon?.gimmickType === "メガシンカ") {
+    return applyMegaEvolution(pokemon);
+  }
+  if (pokemon?.isGimmickTransformed) return pokemon;
+  const g = pokemon?.gimmickType;
+  if ((g === "ダイマックス" || g === "テラスタル") && pokemon?.gimmickSprites) {
+    return {
+      ...pokemon,
+      sprites: {
+        front: pokemon.gimmickSprites.front || pokemon.sprites?.front || "",
+        back: pokemon.gimmickSprites.back || pokemon.sprites?.back || "",
+      },
+      isGimmickTransformed: true,
+    };
   }
   return pokemon;
 }

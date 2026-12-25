@@ -28,7 +28,7 @@ export async function playAttackSequence({
 
   // 変身は windup 前の演出：onTransform で攻撃側フィールドの画像・ステータスを
   // このタイミングで差し替え、450ms は CSS の mega_evolve アニメ時間内に収める
-  if (baseAnim.didMegaEvolve) {
+  if (baseAnim.didMegaEvolve || baseAnim.didGimmickTransform) {
     setAnimState({ ...baseAnim, phase: "mega_evolve" });
     onTransform?.();
     if (!(await waitStep(450))) return false;

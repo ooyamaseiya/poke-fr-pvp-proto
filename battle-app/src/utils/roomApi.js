@@ -20,6 +20,12 @@ function normalizePokemonSprites(p) {
       back: withBase(p.megaForm.sprites.back),
     };
   }
+  if (p?.gimmickSprites) {
+    p.gimmickSprites = {
+      front: withBase(p.gimmickSprites.front),
+      back: withBase(p.gimmickSprites.back),
+    };
+  }
 }
 
 function normalizeRoomState(target) {

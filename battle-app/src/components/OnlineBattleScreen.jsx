@@ -15,7 +15,7 @@ import {
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
-import GimmickTimingModal from "./battle/GimmickTimingModal.jsx";
+import GimmickMiniGameModal from "./battle/GimmickMiniGameModal.jsx";
 import PhaseSplashOverlay from "./battle/PhaseSplashOverlay.jsx";
 import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
@@ -87,7 +87,7 @@ export default function OnlineBattleScreen({
   }, []);
 
   // mega_evolve フェーズで画像を差し替える直前に空白が出るのを防ぐため、
-  // 自チーム・相手チームの mega front/back をウォームアップする。
+  // 自チーム・相手チームの mega / gimmick front/back をウォームアップする。
   // 相手 bench は TEAM_SETUP 中伏せのため、マウント時だけでなく roomState 変化時に
   // 未ロード URL だけ追加ロードする（ref Set で重複防止）
   const loadedMegaUrlsRef = useRef(new Set());
@@ -98,9 +98,11 @@ export default function OnlineBattleScreen({
       roomState?.players?.[oppPlayer],
     ]) {
       for (const p of [...(side?.field ?? []), ...(side?.bench ?? [])]) {
-        const front = p.megaForm?.sprites?.front;
-        const back = p.megaForm?.sprites?.back;
-        for (const url of [front, back]) {
+        const megaFront = p.megaForm?.sprites?.front;
+        const megaBack = p.megaForm?.sprites?.back;
+        const gimmickFront = p.gimmickSprites?.front;
+        const gimmickBack = p.gimmickSprites?.back;
+        for (const url of [megaFront, megaBack, gimmickFront, gimmickBack]) {
           if (url && !loadedMegaUrlsRef.current.has(url)) {
             loadedMegaUrlsRef.current.add(url);
             urls.push(url);
@@ -168,6 +170,7 @@ export default function OnlineBattleScreen({
           moveCategory: atk.moveCategory,
           isSpecial: !!atk.isSpecial,
           didMegaEvolve: !!atk.didMegaEvolve,
+          didGimmickTransform: !!atk.didGimmickTransform,
           gimmickType: atk.gimmickType || "",
           gimmickRank: atk.gimmickRank || "",
           attackerName: atk.attackerName,
@@ -671,8 +674,13 @@ export default function OnlineBattleScreen({
         )}
       </div>
 
-      <GimmickTimingModal
+      <GimmickMiniGameModal
         isOpen={timingTarget !== null}
+        gimmickType={
+          timingTarget !== null
+            ? displayMyField[timingTarget]?.gimmickType
+            : ""
+        }
         onComplete={handleTimingComplete}
       />
 
