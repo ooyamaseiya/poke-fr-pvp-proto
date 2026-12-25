@@ -56,12 +56,24 @@ const timerId = window.setInterval(tick, FRAME_INTERVAL_MS);
 # 本番ビルド
 npm run build
 
-# 純粋関数の単体テスト
+# 純粋関数の単体テスト（Vite SSR で実コードを import）
+node verify-unit.mjs
 node test-fatigue.mjs
 node verify-effectiveness.mjs
 
+# サーバーロジックの単体テスト
+node server/testCpuAgent.js
+node server/db/testDb.js
+node server/db/testOcrSearch.js
+node server/services/testCpuRoomBattle.js
+node server/services/testPickOcrParser.js
+node server/services/testRoomBattle.js
+
 # モックサーバーを使った E2E テスト（実サーバー起動不要）
 npm run test:e2e
+
+# 手動機能不能検証スクリプト（FX レイヤー・被弾リアクション。vite dev 起動）
+node verify-step1-online-cpu.mjs
 ```
 
 ---

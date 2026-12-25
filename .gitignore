@@ -11,9 +11,13 @@ data/processed_realistic/
 battle-app/dist/
 battle-app/test-results/
 battle-app/playwright-report/
+battle-app/output/
 raw_images/
 
+__pycache__/
+*.pyc
 generated.xml
+repomix-output.xml
 
 # シークレット・環境変数・秘密鍵ファイル（gitleaks との多層防御）
 .env

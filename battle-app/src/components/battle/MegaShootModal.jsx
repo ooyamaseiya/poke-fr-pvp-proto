@@ -203,7 +203,9 @@ export default function MegaShootModal({ isOpen, onComplete }) {
             <button
               key={i}
               type="button"
-              className={`mega-shoot-target${hitFlags[i] ? " is-hit" : ""}`}
+              className={`mega-shoot-target mega-shoot-target-${i}${
+                hitFlags[i] ? " is-hit" : ""
+              }`}
               ref={(el) => (targetRefs.current[i] = el)}
               onClick={() => shootTarget(i)}
               aria-label={`ターゲット ${i + 1}`}
