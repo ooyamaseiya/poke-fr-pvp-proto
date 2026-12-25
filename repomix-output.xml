@@ -147,11 +147,18 @@ src/
       BattleAudioControls.jsx
       BattleConfirmBox.jsx
       BattleStage.jsx
+      DmaxGaugeModal.css
+      DmaxGaugeModal.jsx
+      GimmickMiniGameModal.jsx
       GimmickTimingModal.css
       GimmickTimingModal.jsx
+      MegaShootModal.css
+      MegaShootModal.jsx
       PhaseSplashOverlay.css
       PhaseSplashOverlay.jsx
       StadiumBackdrop.jsx
+      TeraPatternModal.css
+      TeraPatternModal.jsx
     AttackEffectOverlay.css
     AttackEffectOverlay.jsx
     BattleScreen.css
@@ -269,6 +276,9 @@ const entries = rows.map((row) => {
   const megaFront = row.mega_sprite_front || "";
   const megaBack = row.mega_sprite_back || "";
   if (megaFront || megaBack) megaForm.sprites = { front: megaFront, back: megaBack };
+  // ギミックスプライト：gimmick_sprite_* を優先、空なら mega_sprite_* をフォールバック
+  const gimmickFront = row.gimmick_sprite_front || row.mega_sprite_front || "";
+  const gimmickBack = row.gimmick_sprite_back || row.mega_sprite_back || "";
   return {
     id: String(row.id),
     name: String(row.name),
@@ -289,6 +299,10 @@ const entries = rows.map((row) => {
       front: row.sprite_front || "",
       back: row.sprite_back || "",
     },
+    gimmickSprites:
+      gimmickFront || gimmickBack
+        ? { front: gimmickFront, back: gimmickBack }
+        : null,
     megaForm: Object.keys(megaForm).length ? megaForm : null,
   };
 });
@@ -307,6 +321,10 @@ const megaFormSource = (mf) => {
     f.push(`sprites: {\n      front: ${str(mf.sprites.front)},\n      back: ${str(mf.sprites.back)},\n    }`);
   }
   return `megaForm: {\n      ${f.join(",\n      ")}\n    }`;
+};
+const gimmickSpritesSource = (gs) => {
+  if (!gs) return "gimmickSprites: null";
+  return `gimmickSprites: {\n      front: ${str(gs.front)},\n      back: ${str(gs.back)},\n    }`;
 };
 const entriesSource = entries
   .map((p) => {
@@ -330,6 +348,7 @@ const entriesSource = entries
       front: ${str(p.sprites.front)},
       back: ${str(p.sprites.back)},
     }`,
+      gimmickSpritesSource(p.gimmickSprites),
       megaFormSource(p.megaForm),
     ];
     return `  {\n    ${fields.join(",\n    ")}\n  }`;
@@ -1419,6 +1438,268 @@ export default function BattleStage({
 }
 </file>
 
+<file path="src/components/battle/DmaxGaugeModal.css">
+.dmax-gauge-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 24, 0.78);
+}
+.dmax-gauge-window {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 28px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1b2140, #10142c);
+  border: 2px solid rgba(255, 120, 60, 0.55);
+  box-shadow: 0 0 26px rgba(255, 120, 60, 0.28);
+  animation: dgs-pop 260ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@keyframes dgs-pop {
+  0% {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.dmax-gauge-title {
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #ff7838;
+  text-shadow: 0 0 8px rgba(255, 120, 56, 0.6);
+}
+.dmax-gauge-hint {
+  margin: 0;
+  font-size: 13px;
+  color: #cfd6ff;
+}
+.dmax-gauge-bar {
+  position: relative;
+  width: 100%;
+  height: 46px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+.dmax-gauge-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.dmax-gauge-zone-good {
+  left: 30%;
+  width: 40%;
+  background: rgba(48, 184, 48, 0.35);
+}
+.dmax-gauge-zone-perfect {
+  left: 42%;
+  width: 16%;
+  background: rgba(255, 215, 0, 0.45);
+  box-shadow: inset 0 0 12px rgba(255, 215, 0, 0.5);
+}
+.dmax-gauge-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  margin-left: -5px;
+  background: #ffffff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.9);
+}
+.dmax-gauge-btn {
+  min-width: 220px;
+  padding: 16px 28px;
+  font-size: 22px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #111;
+  background: linear-gradient(180deg, #ff9a5c, #ff7838);
+  border: 3px solid #111;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.dmax-gauge-btn:active {
+  transform: translateY(2px);
+}
+.dmax-gauge-badge {
+  min-width: 200px;
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
+  border-radius: 14px;
+  border: 3px solid #ffd700;
+  background: rgba(17, 17, 17, 0.85);
+  animation: dgs-badge 550ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@keyframes dgs-badge {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.dmax-gauge-badge-text {
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #ffd700;
+  text-shadow: 0 0 10px rgba(255, 215, 0, 0.7);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dmax-gauge-window,
+  .dmax-gauge-badge {
+    animation: none;
+  }
+}
+</file>
+
+<file path="src/components/battle/DmaxGaugeModal.jsx">
+import { useEffect, useRef, useState } from "react";
+import { evaluateDmaxGauge } from "../../utils/battleLogic.js";
+import { playUiSfx, playCutInSfx } from "../../utils/battleSfx.js";
+import { useI18n } from "../../i18n/i18n.jsx";
+import "./DmaxGaugeModal.css";
+const TRIP_MS = 550;
+const RESULT_SHOW_MS = 550;
+export default function DmaxGaugeModal({ isOpen, onComplete }) {
+  const { t } = useI18n();
+  const [phase, setPhase] = useState("playing");
+  const [result, setResult] = useState(null);
+  const [position, setPosition] = useState(0);
+  const judgedRef = useRef(false);
+  const positionRef = useRef(0);
+  const rafRef = useRef(0);
+  const resultTimerRef = useRef(0);
+  const startRef = useRef(0);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const judge = () => {
+    if (judgedRef.current) return;
+    judgedRef.current = true;
+    cancelAnimationFrame(rafRef.current);
+    const r = evaluateDmaxGauge(positionRef.current);
+    setResult(r);
+    setPosition(positionRef.current);
+    setPhase("result");
+    if (r.rank === "PERFECT") playCutInSfx();
+    else if (r.rank === "GOOD") playUiSfx("confirm");
+    else playUiSfx("cancel");
+    resultTimerRef.current = window.setTimeout(() => {
+      onCompleteRef.current?.(r);
+    }, RESULT_SHOW_MS);
+  };
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    judgedRef.current = false;
+    positionRef.current = 0;
+    setPhase("playing");
+    setResult(null);
+    setPosition(0);
+    startRef.current = performance.now();
+    const tick = (now) => {
+      const cycle = ((now - startRef.current) % (TRIP_MS * 2)) / (TRIP_MS * 2);
+      const p = cycle < 0.5 ? cycle * 2 : 2 - cycle * 2;
+      positionRef.current = p;
+      setPosition(p);
+      rafRef.current = window.requestAnimationFrame(tick);
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
+    const onKeyDown = (e) => {
+      if (e.key === " " || e.key === "Enter" || e.code === "Space") {
+        e.preventDefault();
+        judge();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      window.clearTimeout(resultTimerRef.current);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen]);
+  if (!isOpen) return null;
+  const badgeText =
+    result?.rank === "PERFECT"
+      ? t("dmaxGauge.badgePerfect")
+      : result?.rank === "GOOD"
+        ? t("dmaxGauge.badgeGood")
+        : t("dmaxGauge.badgeMiss");
+  return (
+    <div className="dmax-gauge-modal" role="dialog" aria-label={t("dmaxGauge.title")}>
+      <div className="dmax-gauge-window">
+        <div className="dmax-gauge-title">{t("dmaxGauge.title")}</div>
+        <p className="dmax-gauge-hint">{t("dmaxGauge.hint")}</p>
+        <div className="dmax-gauge-bar" aria-hidden="true">
+          <div className="dmax-gauge-zone dmax-gauge-zone-good" />
+          <div className="dmax-gauge-zone dmax-gauge-zone-perfect" />
+          <div
+            className="dmax-gauge-cursor"
+            style={{ left: `${position * 100}%` }}
+          />
+        </div>
+        {phase === "result" ? (
+          <div className="dmax-gauge-badge">
+            <span className="dmax-gauge-badge-text">{badgeText}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="dmax-gauge-btn"
+            data-sfx="select"
+            onClick={judge}
+          >
+            {t("dmaxGauge.stopBtn")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+</file>
+
+<file path="src/components/battle/GimmickMiniGameModal.jsx">
+import GimmickTimingModal from "./GimmickTimingModal.jsx";
+import MegaShootModal from "./MegaShootModal.jsx";
+import DmaxGaugeModal from "./DmaxGaugeModal.jsx";
+import TeraPatternModal from "./TeraPatternModal.jsx";
+const GIMMICK_MINIGAME_MAP = {
+  メガシンカ: MegaShootModal,
+  ダイマックス: DmaxGaugeModal,
+  テラスタル: TeraPatternModal,
+  Zワザ: GimmickTimingModal,
+};
+export default function GimmickMiniGameModal({ isOpen, gimmickType, onComplete }) {
+  if (!isOpen) return null;
+  const MiniGameComponent =
+    GIMMICK_MINIGAME_MAP[gimmickType] || GimmickTimingModal;
+  return (
+    <MiniGameComponent
+      isOpen={isOpen}
+      gimmickType={gimmickType}
+      onComplete={onComplete}
+    />
+  );
+}
+</file>
+
 <file path="src/components/battle/GimmickTimingModal.css">
 .gimmick-timing-modal {
   position: fixed;
@@ -1652,6 +1933,405 @@ export default function GimmickTimingModal({ isOpen, onComplete }) {
           >
             {t("gimmickTiming.tapBtn")}
           </button>
+        )}
+      </div>
+    </div>
+  );
+}
+</file>
+
+<file path="src/components/battle/MegaShootModal.css">
+.mega-shoot-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 24, 0.78);
+}
+.mega-shoot-window {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 24px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1b2140, #10142c);
+  border: 2px solid rgba(97, 218, 251, 0.55);
+  box-shadow: 0 0 26px rgba(97, 218, 251, 0.28);
+  animation: mss-pop 260ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@keyframes mss-pop {
+  0% {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.mega-shoot-title {
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #61dafb;
+  text-shadow: 0 0 8px rgba(97, 218, 251, 0.6);
+}
+.mega-shoot-hint {
+  margin: 0;
+  font-size: 13px;
+  color: #cfd6ff;
+}
+.mega-shoot-stage {
+  position: relative;
+  width: 300px;
+  height: 260px;
+  touch-action: none;
+  user-select: none;
+}
+.mega-shoot-target {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  border: 3px solid rgba(97, 218, 251, 0.85);
+  cursor: pointer;
+}
+.mega-shoot-target-0 {
+  left: 6%;
+  top: 22%;
+}
+.mega-shoot-target-1 {
+  left: 50%;
+  top: 8%;
+  transform: translateX(-50%);
+}
+.mega-shoot-target-2 {
+  left: 94%;
+  top: 24%;
+  transform: translateX(-100%);
+}
+.mega-shoot-target-core {
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #eaffff, #61dafb 55%, #1b7a8c);
+  box-shadow: 0 0 12px rgba(97, 218, 251, 0.8);
+}
+.mega-shoot-target.is-hit {
+  border-color: #ffd700;
+  animation: mss-hit 420ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+.mega-shoot-target.is-hit .mega-shoot-target-core {
+  background: radial-gradient(circle at 35% 35%, #fffbe0, #ffd700 55%, #a3821a);
+  box-shadow: 0 0 18px rgba(255, 215, 0, 0.9);
+}
+@keyframes mss-hit {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.mega-shoot-target-1.is-hit,
+.mega-shoot-target-2.is-hit {
+  animation: none;
+}
+.mega-shoot-orb {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffffff, #ffe93b 50%, #b8931a);
+  box-shadow: 0 0 16px rgba(255, 233, 59, 0.9);
+}
+.mega-shoot-orb.is-flying {
+  transition:
+    transform 200ms ease-out,
+    opacity 200ms ease-out;
+  opacity: 0.25;
+}
+.mega-shoot-stage {
+  overflow: hidden;
+}
+.mega-shoot-timer {
+  width: 100%;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.mega-shoot-timer-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #61dafb, #ffd700);
+}
+.mega-shoot-badge {
+  min-width: 200px;
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
+  border-radius: 14px;
+  border: 3px solid #ffd700;
+  background: rgba(17, 17, 17, 0.85);
+  animation: mss-badge 550ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@keyframes mss-badge {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.mega-shoot-badge-text {
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #ffd700;
+  text-shadow: 0 0 10px rgba(255, 215, 0, 0.7);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mega-shoot-window,
+  .mega-shoot-badge,
+  .mega-shoot-target.is-hit,
+  .mega-shoot-orb.is-flying {
+    animation: none;
+    transition: none;
+  }
+}
+</file>
+
+<file path="src/components/battle/MegaShootModal.jsx">
+import { useEffect, useRef, useState } from "react";
+import { evaluateMegaShoot } from "../../utils/battleLogic.js";
+import { playUiSfx, playCutInSfx } from "../../utils/battleSfx.js";
+import { useI18n } from "../../i18n/i18n.jsx";
+import "./MegaShootModal.css";
+const TIME_LIMIT_MS = 4000;
+const RESULT_SHOW_MS = 550;
+const TOTAL_TARGETS = 3;
+const MIN_SWIPE_DY = -30;
+const FLIGHT_MS = 200;
+export default function MegaShootModal({ isOpen, onComplete }) {
+  const { t } = useI18n();
+  const [phase, setPhase] = useState("playing");
+  const [timeLeft, setTimeLeft] = useState(TIME_LIMIT_MS);
+  const [result, setResult] = useState(null);
+  const [flight, setFlight] = useState(null);
+  const [hitFlags, setHitFlags] = useState([false, false, false]);
+  const judgedRef = useRef(false);
+  const hitsRef = useRef(0);
+  const hitRef = useRef([false, false, false]);
+  const flightActiveRef = useRef(false);
+  const startRef = useRef(0);
+  const rafRef = useRef(0);
+  const flightTimerRef = useRef(0);
+  const resultTimerRef = useRef(0);
+  const pointerStartRef = useRef(null);
+  const orbRef = useRef(null);
+  const targetRefs = useRef([]);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const reducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const finish = (r) => {
+    if (judgedRef.current) return;
+    judgedRef.current = true;
+    flightActiveRef.current = false;
+    cancelAnimationFrame(rafRef.current);
+    window.clearTimeout(flightTimerRef.current);
+    window.clearTimeout(resultTimerRef.current);
+    setResult(r);
+    setFlight(null);
+    setPhase("result");
+    if (r.rank === "PERFECT") playCutInSfx();
+    else if (r.rank === "GOOD") playUiSfx("confirm");
+    else playUiSfx("cancel");
+    resultTimerRef.current = window.setTimeout(() => {
+      onCompleteRef.current?.(r);
+    }, RESULT_SHOW_MS);
+  };
+  const resolveShot = (originX, originY, dx, dy) => {
+    let best = -1;
+    let bestDist = Infinity;
+    targetRefs.current.forEach((el, i) => {
+      if (!el || hitRef.current[i]) return;
+      const r = el.getBoundingClientRect();
+      const tx = r.left + r.width / 2;
+      const ty = r.top + r.height / 2;
+      const dist = Math.hypot(tx - originX, ty - originY);
+      if (dist === 0) return;
+      const halfWidth = Math.asin(Math.min(1, (r.width / 2) / dist));
+      const toTarget = Math.atan2(ty - originY, tx - originX);
+      const swipe = Math.atan2(dy, dx);
+      let delta = Math.abs(swipe - toTarget);
+      if (delta > Math.PI) delta = 2 * Math.PI - delta;
+      if (delta <= halfWidth && dist < bestDist) {
+        best = i;
+        bestDist = dist;
+      }
+    });
+    if (best < 0) {
+      playUiSfx("cancel");
+      return;
+    }
+    hitRef.current[best] = true;
+    hitsRef.current += 1;
+    setHitFlags(hitRef.current.slice());
+    playUiSfx("confirm");
+    if (hitsRef.current >= TOTAL_TARGETS) {
+      finish(evaluateMegaShoot(hitsRef.current, TOTAL_TARGETS));
+    }
+  };
+  const shootTarget = (i) => {
+    if (judgedRef.current || hitRef.current[i]) return;
+    const el = targetRefs.current[i];
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const orb = orbRef.current?.getBoundingClientRect();
+    const dx = r.left + r.width / 2 - (orb ? orb.left + orb.width / 2 : 0);
+    const dy = r.top + r.height / 2 - (orb ? orb.top + orb.height / 2 : 0);
+    if (dy >= 0) return;
+    if (flightActiveRef.current) return;
+    const originX = orb ? orb.left + orb.width / 2 : 0;
+    const originY = orb ? orb.top + orb.height / 2 : 0;
+    flightActiveRef.current = true;
+    setFlight({ dx, dy });
+    flightTimerRef.current = window.setTimeout(() => {
+      flightActiveRef.current = false;
+      setFlight(null);
+      resolveShot(originX, originY, dx, dy);
+    }, reducedMotion ? 0 : FLIGHT_MS);
+  };
+  const onPointerDown = (e) => {
+    if (judgedRef.current) return;
+    pointerStartRef.current = { x: e.clientX, y: e.clientY };
+  };
+  const onPointerUp = (e) => {
+    if (judgedRef.current || !pointerStartRef.current) return;
+    const dx = e.clientX - pointerStartRef.current.x;
+    const dy = e.clientY - pointerStartRef.current.y;
+    pointerStartRef.current = null;
+    if (dy >= MIN_SWIPE_DY) return;
+    if (flightActiveRef.current) return;
+    const orb = orbRef.current?.getBoundingClientRect();
+    if (!orb) return;
+    flightActiveRef.current = true;
+    setFlight({ dx, dy });
+    flightTimerRef.current = window.setTimeout(() => {
+      flightActiveRef.current = false;
+      setFlight(null);
+      resolveShot(
+        orb.left + orb.width / 2,
+        orb.top + orb.height / 2,
+        dx,
+        dy,
+      );
+    }, reducedMotion ? 0 : FLIGHT_MS);
+  };
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    judgedRef.current = false;
+    hitsRef.current = 0;
+    hitRef.current = [false, false, false];
+    flightActiveRef.current = false;
+    pointerStartRef.current = null;
+    setHitFlags([false, false, false]);
+    setTimeLeft(TIME_LIMIT_MS);
+    setPhase("playing");
+    setResult(null);
+    setFlight(null);
+    startRef.current = performance.now();
+    const tick = (now) => {
+      const left = TIME_LIMIT_MS - (now - startRef.current);
+      if (left <= 0) {
+        setTimeLeft(0);
+        finish(evaluateMegaShoot(hitsRef.current, TOTAL_TARGETS));
+        return;
+      }
+      setTimeLeft(left);
+      rafRef.current = window.requestAnimationFrame(tick);
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      window.clearTimeout(flightTimerRef.current);
+      window.clearTimeout(resultTimerRef.current);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [isOpen]);
+  if (!isOpen) return null;
+  const badgeText =
+    result?.rank === "PERFECT"
+      ? t("megaShoot.badgePerfect")
+      : result?.rank === "GOOD"
+        ? t("megaShoot.badgeGood")
+        : t("megaShoot.badgeMiss");
+  return (
+    <div className="mega-shoot-modal" role="dialog" aria-label={t("megaShoot.title")}>
+      <div className="mega-shoot-window">
+        <div className="mega-shoot-title">{t("megaShoot.title")}</div>
+        <p className="mega-shoot-hint">{t("megaShoot.hint")}</p>
+        <div
+          className="mega-shoot-stage"
+          onPointerDown={onPointerDown}
+          onPointerUp={onPointerUp}
+          onPointerCancel={() => (pointerStartRef.current = null)}
+        >
+          {[0, 1, 2].map((i) => (
+            <button
+              key={i}
+              type="button"
+              className={`mega-shoot-target${hitFlags[i] ? " is-hit" : ""}`}
+              ref={(el) => (targetRefs.current[i] = el)}
+              onClick={() => shootTarget(i)}
+              aria-label={`ターゲット ${i + 1}`}
+            >
+              <span className="mega-shoot-target-core" aria-hidden="true" />
+            </button>
+          ))}
+          <div
+            ref={orbRef}
+            className={`mega-shoot-orb${flight ? " is-flying" : ""}`}
+            style={
+              flight
+                ? { transform: `translate(${flight.dx}px, ${flight.dy}px)` }
+                : undefined
+            }
+            aria-hidden="true"
+          />
+        </div>
+        <div className="mega-shoot-timer" aria-hidden="true">
+          <div
+            className="mega-shoot-timer-fill"
+            style={{ width: `${(timeLeft / TIME_LIMIT_MS) * 100}%` }}
+          />
+        </div>
+        {phase === "result" && (
+          <div className="mega-shoot-badge">
+            <span className="mega-shoot-badge-text">{badgeText}</span>
+          </div>
         )}
       </div>
     </div>
@@ -1918,6 +2598,307 @@ function StadiumBackdrop() {
   );
 }
 export default StadiumBackdrop;
+</file>
+
+<file path="src/components/battle/TeraPatternModal.css">
+.tera-pattern-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 24, 0.78);
+}
+.tera-pattern-window {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 28px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1b2140, #10142c);
+  border: 2px solid rgba(160, 90, 255, 0.55);
+  box-shadow: 0 0 26px rgba(160, 90, 255, 0.28);
+  animation: tpm-pop 260ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@keyframes tpm-pop {
+  0% {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.tera-pattern-title {
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #c9a4ff;
+  text-shadow: 0 0 8px rgba(160, 90, 255, 0.6);
+}
+.tera-pattern-hint {
+  margin: 0;
+  font-size: 13px;
+  color: #cfd6ff;
+  min-height: 18px;
+}
+.tera-pattern-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+.tera-pattern-crystal {
+  width: 84px;
+  height: 84px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 16px;
+  border: 3px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  color: #111;
+  font-weight: bold;
+}
+.tera-pattern-crystal-0 {
+  background: linear-gradient(180deg, #ff8a8a, #e83030);
+}
+.tera-pattern-crystal-1 {
+  background: linear-gradient(180deg, #8ab6ff, #2f6fe8);
+}
+.tera-pattern-crystal-2 {
+  background: linear-gradient(180deg, #8ae0a4, #2eae54);
+}
+.tera-pattern-crystal-3 {
+  background: linear-gradient(180deg, #d49aff, #8e3fd6);
+}
+.tera-pattern-crystal-glyph {
+  font-size: 26px;
+  line-height: 1;
+}
+.tera-pattern-crystal-num {
+  font-size: 13px;
+  opacity: 0.85;
+}
+.tera-pattern-crystal.is-lit {
+  border-color: #fff;
+  box-shadow: 0 0 20px rgba(255, 255, 255, 0.95);
+  animation: tpm-lit 400ms ease-in-out;
+}
+@keyframes tpm-lit {
+  0% {
+    transform: scale(0.9);
+  }
+  50% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.tera-pattern-crystal:disabled {
+  cursor: default;
+}
+.tera-pattern-badge {
+  min-width: 200px;
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
+  border-radius: 14px;
+  border: 3px solid #ffd700;
+  background: rgba(17, 17, 17, 0.85);
+  animation: tpm-badge 550ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@keyframes tpm-badge {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.tera-pattern-badge-text {
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #ffd700;
+  text-shadow: 0 0 10px rgba(255, 215, 0, 0.7);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tera-pattern-window,
+  .tera-pattern-badge,
+  .tera-pattern-crystal.is-lit {
+    animation: none;
+  }
+}
+</file>
+
+<file path="src/components/battle/TeraPatternModal.jsx">
+import { useEffect, useRef, useState } from "react";
+import { evaluateTeraPattern } from "../../utils/battleLogic.js";
+import { playUiSfx, playCutInSfx } from "../../utils/battleSfx.js";
+import { useI18n } from "../../i18n/i18n.jsx";
+import "./TeraPatternModal.css";
+const MEMORIZE_STEP_MS = 600;
+const HIGHLIGHT_MS = 400;
+const INPUT_LIMIT_MS = 5000;
+const SEQUENCE_LEN = 3;
+const CRYSTAL_COUNT = 4;
+const RESULT_SHOW_MS = 550;
+const CRYSTALS = [
+  { name: "あか", glyph: "▲", num: "1" },
+  { name: "あお", glyph: "●", num: "2" },
+  { name: "みどり", glyph: "■", num: "3" },
+  { name: "むらさき", glyph: "◆", num: "4" },
+];
+export default function TeraPatternModal({ isOpen, onComplete }) {
+  const { t } = useI18n();
+  const [phase, setPhase] = useState("memorize");
+  const [highlight, setHighlight] = useState(-1);
+  const [result, setResult] = useState(null);
+  const judgedRef = useRef(false);
+  const phaseRef = useRef("memorize");
+  const sequenceRef = useRef([]);
+  const correctCountRef = useRef(0);
+  const timersRef = useRef([]);
+  const resultTimerRef = useRef(0);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const finish = (r) => {
+    if (judgedRef.current) return;
+    judgedRef.current = true;
+    timersRef.current.forEach(window.clearTimeout);
+    timersRef.current = [];
+    setHighlight(-1);
+    setResult(r);
+    phaseRef.current = "result";
+    setPhase("result");
+    if (r.rank === "PERFECT") playCutInSfx();
+    else if (r.rank === "GOOD") playUiSfx("confirm");
+    else playUiSfx("cancel");
+    resultTimerRef.current = window.setTimeout(() => {
+      onCompleteRef.current?.(r);
+    }, RESULT_SHOW_MS);
+  };
+  const handleCrystalTap = (idx) => {
+    if (phaseRef.current !== "input" || judgedRef.current) return;
+    const expected = sequenceRef.current[correctCountRef.current];
+    if (idx === expected) {
+      correctCountRef.current += 1;
+      playUiSfx("confirm");
+      if (correctCountRef.current >= SEQUENCE_LEN) {
+        finish(evaluateTeraPattern(true, correctCountRef.current, SEQUENCE_LEN));
+        return;
+      }
+      return;
+    }
+    finish(evaluateTeraPattern(false, correctCountRef.current, SEQUENCE_LEN));
+  };
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    judgedRef.current = false;
+    phaseRef.current = "memorize";
+    correctCountRef.current = 0;
+    setPhase("memorize");
+    setHighlight(-1);
+    setResult(null);
+    sequenceRef.current = Array.from(
+      { length: SEQUENCE_LEN },
+      () => Math.floor(Math.random() * CRYSTAL_COUNT),
+    );
+    const timers = [];
+    sequenceRef.current.forEach((idx, i) => {
+      timers.push(
+        window.setTimeout(() => setHighlight(idx), i * MEMORIZE_STEP_MS),
+      );
+      timers.push(
+        window.setTimeout(
+          () => setHighlight(-1),
+          i * MEMORIZE_STEP_MS + HIGHLIGHT_MS,
+        ),
+      );
+    });
+    const inputStart = SEQUENCE_LEN * MEMORIZE_STEP_MS + HIGHLIGHT_MS;
+    timers.push(
+      window.setTimeout(() => {
+        phaseRef.current = "input";
+        setPhase("input");
+      }, inputStart),
+    );
+    timers.push(
+      window.setTimeout(
+        () =>
+          finish(
+            evaluateTeraPattern(false, correctCountRef.current, SEQUENCE_LEN),
+          ),
+        inputStart + INPUT_LIMIT_MS,
+      ),
+    );
+    timersRef.current = timers;
+    return () => {
+      timers.forEach(window.clearTimeout);
+      window.clearTimeout(resultTimerRef.current);
+    };
+  }, [isOpen]);
+  if (!isOpen) return null;
+  const badgeText =
+    result?.rank === "PERFECT"
+      ? t("teraPattern.badgePerfect")
+      : result?.rank === "GOOD"
+        ? t("teraPattern.badgeGood")
+        : t("teraPattern.badgeMiss");
+  return (
+    <div className="tera-pattern-modal" role="dialog" aria-label={t("teraPattern.title")}>
+      <div className="tera-pattern-window">
+        <div className="tera-pattern-title">{t("teraPattern.title")}</div>
+        <p className="tera-pattern-hint">
+          {phase === "memorize"
+            ? t("teraPattern.hintMemorize")
+            : phase === "input"
+              ? t("teraPattern.hintInput")
+              : ""}
+        </p>
+        <div className="tera-pattern-grid">
+          {CRYSTALS.map((c, i) => (
+            <button
+              key={i}
+              type="button"
+              className={`tera-pattern-crystal tera-pattern-crystal-${i}${
+                highlight === i ? " is-lit" : ""
+              }`}
+              disabled={phase === "result"}
+              onClick={() => handleCrystalTap(i)}
+              aria-label={`クリスタル ${c.num}`}
+            >
+              <span className="tera-pattern-crystal-glyph" aria-hidden="true">
+                {c.glyph}
+              </span>
+              <span className="tera-pattern-crystal-num" aria-hidden="true">
+                {c.num}
+              </span>
+            </button>
+          ))}
+        </div>
+        {phase === "result" && (
+          <div className="tera-pattern-badge">
+            <span className="tera-pattern-badge-text">{badgeText}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 </file>
 
 <file path="src/components/AttackEffectOverlay.css">
@@ -5397,7 +6378,7 @@ import {
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
-import GimmickTimingModal from "./battle/GimmickTimingModal.jsx";
+import GimmickMiniGameModal from "./battle/GimmickMiniGameModal.jsx";
 import PhaseSplashOverlay from "./battle/PhaseSplashOverlay.jsx";
 import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
@@ -5466,9 +6447,11 @@ export default function OnlineBattleScreen({
       roomState?.players?.[oppPlayer],
     ]) {
       for (const p of [...(side?.field ?? []), ...(side?.bench ?? [])]) {
-        const front = p.megaForm?.sprites?.front;
-        const back = p.megaForm?.sprites?.back;
-        for (const url of [front, back]) {
+        const megaFront = p.megaForm?.sprites?.front;
+        const megaBack = p.megaForm?.sprites?.back;
+        const gimmickFront = p.gimmickSprites?.front;
+        const gimmickBack = p.gimmickSprites?.back;
+        for (const url of [megaFront, megaBack, gimmickFront, gimmickBack]) {
           if (url && !loadedMegaUrlsRef.current.has(url)) {
             loadedMegaUrlsRef.current.add(url);
             urls.push(url);
@@ -5529,6 +6512,7 @@ export default function OnlineBattleScreen({
           moveCategory: atk.moveCategory,
           isSpecial: !!atk.isSpecial,
           didMegaEvolve: !!atk.didMegaEvolve,
+          didGimmickTransform: !!atk.didGimmickTransform,
           gimmickType: atk.gimmickType || "",
           gimmickRank: atk.gimmickRank || "",
           attackerName: atk.attackerName,
@@ -5997,8 +6981,13 @@ export default function OnlineBattleScreen({
           </div>
         )}
       </div>
-      <GimmickTimingModal
+      <GimmickMiniGameModal
         isOpen={timingTarget !== null}
+        gimmickType={
+          timingTarget !== null
+            ? displayMyField[timingTarget]?.gimmickType
+            : ""
+        }
         onComplete={handleTimingComplete}
       />
       <BenchSelectModal
@@ -7246,6 +8235,7 @@ export const POKEMON_MASTER = [
       front: "/picks/3-2-004_front.png",
       back: "/picks/3-2-004_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -7268,6 +8258,7 @@ export const POKEMON_MASTER = [
       front: "/picks/3-2-017_front.png",
       back: "/picks/3-2-017_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -7290,6 +8281,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-1-009_front.png",
       back: "/picks/2-1-009_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -7312,6 +8304,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-3-001_front.png",
       back: "/picks/2-3-001_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -7334,6 +8327,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-3-002_front.png",
       back: "/picks/2-3-002_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -7356,6 +8350,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-002_front.png",
       back: "/picks/2-4-002_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -7378,6 +8373,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-003_front.png",
       back: "/picks/2-4-003_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   },
   {
@@ -7399,6 +8395,10 @@ export const POKEMON_MASTER = [
     sprites: {
       front: "/picks/2-4-005_front.png",
       back: "/picks/2-4-005_back.png",
+    },
+    gimmickSprites: {
+      front: "/picks/2-4-005_mega_front.png",
+      back: "/picks/2-4-005_mega_back.png",
     },
     megaForm: {
       name: "メガカイリュー",
@@ -7433,6 +8433,10 @@ export const POKEMON_MASTER = [
       front: "/picks/2-4-006_front.png",
       back: "/picks/2-4-006_back.png",
     },
+    gimmickSprites: {
+      front: "/picks/2-4-006_mega_front.png",
+      back: "/picks/2-4-006_mega_back.png",
+    },
     megaForm: {
       name: "メガバンギラス",
       type1: "いわ",
@@ -7465,6 +8469,10 @@ export const POKEMON_MASTER = [
     sprites: {
       front: "/picks/2-5-007_front.png",
       back: "/picks/2-5-007_back.png",
+    },
+    gimmickSprites: {
+      front: "/picks/2-5-007_mega_front.png",
+      back: "/picks/2-5-007_mega_back.png",
     },
     megaForm: {
       name: "メガエンブオー",
@@ -7499,6 +8507,7 @@ export const POKEMON_MASTER = [
       front: "/picks/2-5-019_front.png",
       back: "/picks/2-5-019_back.png",
     },
+    gimmickSprites: null,
     megaForm: null
   }
 ];
@@ -7684,6 +8693,29 @@ export function useBattleAudio() {
     "badgeGood": "GOOD! ×1.10",
     "badgeMiss": "MISS ×1.00"
   },
+  "megaShoot": {
+    "title": "Mega Energy Shoot!",
+    "hint": "Swipe up to hit the targets!",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
+  "dmaxGauge": {
+    "title": "Dynamax Gauge Stop!",
+    "hint": "Stop the gauge in the center zone!",
+    "stopBtn": "STOP!",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
+  "teraPattern": {
+    "title": "Tera Pattern Resonance!",
+    "hintMemorize": "Memorize the order of the lights!",
+    "hintInput": "Tap in the same order!",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
   "benchModal": {
     "title": "{player}'s replace",
     "sub": "Choose the next Pokemon!",
@@ -7850,6 +8882,29 @@ export function useBattleAudio() {
     "badgeGood": "GOOD! ×1.10",
     "badgeMiss": "MISS ×1.00"
   },
+  "megaShoot": {
+    "title": "メガエネルギー・シュート！",
+    "hint": "ひかる タまを うえに スワイプして マくを ねらってね！",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
+  "dmaxGauge": {
+    "title": "ダイマックス・ゲージストップ！",
+    "hint": "バーが ちゅうかんに きたら とめてね！",
+    "stopBtn": "ストップ！",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
+  "teraPattern": {
+    "title": "テラスタル・パターン共鳴！",
+    "hintMemorize": "ひかる じゅんばんを おぼえてね！",
+    "hintInput": "おなじ じゅんばんで タップしてね！",
+    "badgePerfect": "PERFECT!! ×1.25",
+    "badgeGood": "GOOD! ×1.10",
+    "badgeMiss": "MISS ×1.00"
+  },
   "benchModal": {
     "title": "{player} の こうたい",
     "sub": "つぎに だす ポケモンを えらんでね！",
@@ -7955,7 +9010,13 @@ export function useI18n() {
 export function withBase(path) {
   if (typeof path !== "string" || path === "") return path;
   if (/^(https?:|data:|blob:|\/\/)/.test(path)) return path;
-  return `${import.meta.env.BASE_URL}${path.replace(/^\/+/, "")}`;
+  const base = import.meta.env.BASE_URL;
+  // 既に BASE_URL 配下の絶対パスならそのまま返す。
+  // クライアント（EntryScreen）で一度前缀済み sprite をサーバーが
+  // roomState に返して normalizeState が再び withBase を掛けたとき、
+  // /poke-fr-pvp/poke-fr-pvp/... の二重パスになり画像が 404（「？」表示）する
+  if (base !== "/" && path.startsWith(base)) return path;
+  return `${base}${path.replace(/^\/+/, "")}`;
 }
 </file>
 
@@ -7985,7 +9046,7 @@ export async function playAttackSequence({
     playCutInSfx();
     if (!(await waitStep(750))) return false;
   }
-  if (baseAnim.didMegaEvolve) {
+  if (baseAnim.didMegaEvolve || baseAnim.didGimmickTransform) {
     setAnimState({ ...baseAnim, phase: "mega_evolve" });
     onTransform?.();
     if (!(await waitStep(450))) return false;
@@ -8236,6 +9297,7 @@ export const INITIAL_ANIM_STATE = {
   gimmickType: "",
   gimmickRank: "",
   didMegaEvolve: false,
+  didGimmickTransform: false,
   attackerName: "",
   fxColorType: "",
   fxLayers: [],
@@ -8271,6 +9333,26 @@ export function evaluateGimmickTiming(progress) {
   const diff = Math.abs(p - 0.75);
   if (diff <= 0.06) return GIMMICK_TIMING_RESULTS.PERFECT;
   if (diff <= 0.16) return GIMMICK_TIMING_RESULTS.GOOD;
+  return GIMMICK_TIMING_RESULTS.MISS;
+}
+export function evaluateMegaShoot(hits, totalTargets = 3) {
+  const h = Math.max(0, Math.floor(Number(hits) || 0));
+  if (h >= totalTargets) return GIMMICK_TIMING_RESULTS.PERFECT;
+  if (h >= Math.ceil(totalTargets / 2)) return GIMMICK_TIMING_RESULTS.GOOD;
+  return GIMMICK_TIMING_RESULTS.MISS;
+}
+export function evaluateDmaxGauge(position) {
+  const p =
+    typeof position === "number" && Number.isFinite(position) ? position : 0;
+  const diff = Math.abs(p - 0.5);
+  if (diff <= 0.08 + 1e-9) return GIMMICK_TIMING_RESULTS.PERFECT;
+  if (diff <= 0.20 + 1e-9) return GIMMICK_TIMING_RESULTS.GOOD;
+  return GIMMICK_TIMING_RESULTS.MISS;
+}
+export function evaluateTeraPattern(isAllMatched, correctCount, totalSteps = 3) {
+  const c = Math.max(0, Math.floor(Number(correctCount) || 0));
+  if (isAllMatched || c >= totalSteps) return GIMMICK_TIMING_RESULTS.PERFECT;
+  if (c >= Math.max(1, totalSteps - 1)) return GIMMICK_TIMING_RESULTS.GOOD;
   return GIMMICK_TIMING_RESULTS.MISS;
 }
 export function hasValidGimmick(pokemon) {
@@ -8322,6 +9404,29 @@ export function applyMegaEvolution(pokemon) {
 export function getEffectiveAttacker(pokemon, useGimmick) {
   if (useGimmick && hasMegaForm(pokemon) && !pokemon?.isMegaEvolved) {
     return applyMegaEvolution(pokemon);
+  }
+  return pokemon;
+}
+// ギミック発動時の変身（姿の変更）を適用する。
+// - メガシンカ：applyMegaEvolution と同一（ステータス・タイプ・スプライトを megaForm で上書き）
+// - ダイマックス/テラスタル：gimmickSprites が存在すればスプライトを差し替え、
+//   isGimmickTransformed: true を付与（maxHp 等の元オブジェクトは破壊しない）
+// - Zワザ / gimmickSprites 無し：元のポケモンをそのまま返す（姿は変えない）
+export function applyGimmickForm(pokemon) {
+  if (pokemon?.gimmickType === "メガシンカ") {
+    return applyMegaEvolution(pokemon);
+  }
+  if (pokemon?.isGimmickTransformed) return pokemon;
+  const g = pokemon?.gimmickType;
+  if ((g === "ダイマックス" || g === "テラスタル") && pokemon?.gimmickSprites) {
+    return {
+      ...pokemon,
+      sprites: {
+        front: pokemon.gimmickSprites.front || pokemon.sprites?.front || "",
+        back: pokemon.gimmickSprites.back || pokemon.sprites?.back || "",
+      },
+      isGimmickTransformed: true,
+    };
   }
   return pokemon;
 }
@@ -9127,27 +10232,50 @@ import { withBase } from "./basePath.js";
 const API_BASE = withBase(
   import.meta.env.VITE_ROOMS_API_URL || "/api/rooms"
 );
-function normalizeState(state) {
-  const players = state?.players;
-  if (!players) return state;
-  for (const side of Object.values(players)) {
-    for (const list of [side.field, side.bench]) {
-      for (const p of list ?? []) {
-        if (p?.sprites) {
-          p.sprites = {
-            front: withBase(p.sprites.front),
-            back: withBase(p.sprites.back),
-          };
-        }
-        if (p?.megaForm?.sprites) {
-          p.megaForm.sprites = {
-            front: withBase(p.megaForm.sprites.front),
-            back: withBase(p.megaForm.sprites.back),
-          };
+function normalizePokemonSprites(p) {
+  if (!p) return;
+  if (p.sprites) {
+    p.sprites = {
+      front: withBase(p.sprites.front),
+      back: withBase(p.sprites.back),
+    };
+  }
+  if (p.megaForm?.sprites) {
+    p.megaForm.sprites = {
+      front: withBase(p.megaForm.sprites.front),
+      back: withBase(p.megaForm.sprites.back),
+    };
+  }
+  if (p?.gimmickSprites) {
+    p.gimmickSprites = {
+      front: withBase(p.gimmickSprites.front),
+      back: withBase(p.gimmickSprites.back),
+    };
+  }
+}
+function normalizeRoomState(target) {
+  if (!target) return;
+  const players = target?.players;
+  if (players) {
+    for (const side of Object.values(players)) {
+      for (const list of [side.field, side.bench]) {
+        for (const p of list ?? []) {
+          normalizePokemonSprites(p);
         }
       }
     }
   }
+  for (const atk of target?.lastTurnResult?.attacks ?? []) {
+    for (const p of [
+      ...(atk.fieldAfterAttack ?? []),
+      ...(atk.attackerFieldAfterTransform ?? []),
+    ]) {
+      normalizePokemonSprites(p);
+    }
+  }
+}
+function normalizeState(state) {
+  normalizeRoomState(state?.state ?? state);
   return state;
 }
 async function request(path, options = {}) {
@@ -10056,7 +11184,11 @@ const {
   computeDamageResult,
   updateFatigue,
   evaluateGimmickTiming,
+  evaluateMegaShoot,
+  evaluateDmaxGauge,
+  evaluateTeraPattern,
   applyMegaEvolution,
+  applyGimmickForm,
   determineTurnOrder,
   getEffectiveAttacker,
   hasMegaForm,
@@ -10266,6 +11398,115 @@ const T6 = 6;
   );
 }
 {
+  check(
+    "evaluateMegaShoot: hits=3 = PERFECT（1.25）",
+    evaluateMegaShoot(3, 3).rank === "PERFECT" &&
+      evaluateMegaShoot(3, 3).multiplier === 1.25,
+  );
+  check(
+    "evaluateMegaShoot: hits=4（上限超過）= PERFECT",
+    evaluateMegaShoot(4, 3).rank === "PERFECT",
+  );
+  check(
+    "evaluateMegaShoot: hits=2 = GOOD（1.1）",
+    evaluateMegaShoot(2, 3).rank === "GOOD" &&
+      evaluateMegaShoot(2, 3).multiplier === 1.1,
+  );
+  check(
+    "evaluateMegaShoot: hits=1 = MISS（1.0）",
+    evaluateMegaShoot(1, 3).rank === "MISS" &&
+      evaluateMegaShoot(1, 3).multiplier === 1.0,
+  );
+  check(
+    "evaluateMegaShoot: hits=0 = MISS（1.0）",
+    evaluateMegaShoot(0, 3).rank === "MISS" &&
+      evaluateMegaShoot(0, 3).multiplier === 1.0,
+  );
+  check(
+    "evaluateMegaShoot: 負数・非数も MISS に丸められる",
+    evaluateMegaShoot(-1, 3).rank === "MISS" &&
+      evaluateMegaShoot("2", 3).rank === "GOOD",
+  );
+  check(
+    "evaluateMegaShoot: totalTargets 指定（5個中3個 = ceil(5/2)=3 で GOOD）",
+    evaluateMegaShoot(3, 5).rank === "GOOD" &&
+      evaluateMegaShoot(2, 5).rank === "MISS" &&
+      evaluateMegaShoot(5, 5).rank === "PERFECT",
+  );
+}
+{
+  check(
+    "evaluateDmaxGauge: 0.50（中央）= PERFECT（1.25）",
+    evaluateDmaxGauge(0.5).rank === "PERFECT" &&
+      evaluateDmaxGauge(0.5).multiplier === 1.25,
+  );
+  check(
+    "evaluateDmaxGauge: 0.58（PERFECT 境界）= PERFECT",
+    evaluateDmaxGauge(0.58).rank === "PERFECT" &&
+      evaluateDmaxGauge(0.42).rank === "PERFECT",
+  );
+  check(
+    "evaluateDmaxGauge: 0.60（GOOD 内）= GOOD（1.1）",
+    evaluateDmaxGauge(0.6).rank === "GOOD" &&
+      evaluateDmaxGauge(0.6).multiplier === 1.1,
+  );
+  check(
+    "evaluateDmaxGauge: 0.70（GOOD 境界）= GOOD",
+    evaluateDmaxGauge(0.7).rank === "GOOD" &&
+      evaluateDmaxGauge(0.3).rank === "GOOD",
+  );
+  check(
+    "evaluateDmaxGauge: 0.72（GOOD 外）= MISS（1.0）",
+    evaluateDmaxGauge(0.72).rank === "MISS" &&
+      evaluateDmaxGauge(0.72).multiplier === 1.0,
+  );
+  check(
+    "evaluateDmaxGauge: 端（0 / 1）= MISS",
+    evaluateDmaxGauge(0).rank === "MISS" && evaluateDmaxGauge(1).rank === "MISS",
+  );
+  check(
+    "evaluateDmaxGauge: 非数・null は MISS に丸められる",
+    evaluateDmaxGauge("0.5").rank === "MISS" &&
+      evaluateDmaxGauge(null).rank === "MISS",
+  );
+}
+{
+  check(
+    "evaluateTeraPattern: isAllMatched=true = PERFECT（1.25）",
+    evaluateTeraPattern(true, 3, 3).rank === "PERFECT" &&
+      evaluateTeraPattern(true, 3, 3).multiplier === 1.25,
+  );
+  check(
+    "evaluateTeraPattern: correctCount=3（満点）= PERFECT",
+    evaluateTeraPattern(false, 3, 3).rank === "PERFECT",
+  );
+  check(
+    "evaluateTeraPattern: correctCount=2 = GOOD（1.1）",
+    evaluateTeraPattern(false, 2, 3).rank === "GOOD" &&
+      evaluateTeraPattern(false, 2, 3).multiplier === 1.1,
+  );
+  check(
+    "evaluateTeraPattern: correctCount=1 = MISS（1.0）",
+    evaluateTeraPattern(false, 1, 3).rank === "MISS" &&
+      evaluateTeraPattern(false, 1, 3).multiplier === 1.0,
+  );
+  check(
+    "evaluateTeraPattern: correctCount=0 = MISS",
+    evaluateTeraPattern(false, 0, 3).rank === "MISS",
+  );
+  check(
+    "evaluateTeraPattern: 負数・非数は MISS / 丸められる",
+    evaluateTeraPattern(false, -1, 3).rank === "MISS" &&
+      evaluateTeraPattern(false, "2", 3).rank === "GOOD",
+  );
+  check(
+    "evaluateTeraPattern: totalSteps 指定（5段で4正解 = GOOD / 5正解 = PERFECT）",
+    evaluateTeraPattern(false, 4, 5).rank === "GOOD" &&
+      evaluateTeraPattern(false, 5, 5).rank === "PERFECT" &&
+      evaluateTeraPattern(false, 3, 5).rank === "MISS",
+  );
+}
+{
   const atk = { atk: 100, gimmickType: "MEGA" };
   const def = { def: 100, type1: "ノーマル" };
   const opts = { isCritical: false, variance: 1 };
@@ -10460,6 +11701,110 @@ const T6 = 6;
     evolved.sprites.front === "/picks/2-4-005_front.png" &&
       evolved.sprites.back === "/picks/2-4-005_mega_back.png",
   );
+}
+{
+  const dmax = {
+    name: "X",
+    maxHp: 150,
+    currentHp: 150,
+    atk: 100,
+    def: 100,
+    spd: 3,
+    isGimmickTransformed: false,
+    gimmickType: "ダイマックス",
+    sprites: { front: "/picks/3-2-017_front.png", back: "/picks/3-2-017_back.png" },
+    gimmickSprites: { front: "/picks/3-2-017_dmax_front.png", back: "/picks/3-2-017_dmax_back.png" },
+  };
+  const d = applyGimmickForm(dmax);
+  check(
+    "applyGimmickForm: ダイマックス+gimmickSprites はスプライト差し替え",
+    d.sprites.front === "/picks/3-2-017_dmax_front.png" &&
+      d.sprites.back === "/picks/3-2-017_dmax_back.png" &&
+      d.isGimmickTransformed === true,
+  );
+  check("applyGimmickForm: ダイマックスは maxHp/currentHp を不変（比率計算を壊さない）", d.maxHp === 150 && d.currentHp === 150);
+  check(
+    "applyGimmickForm: ダイマックスは元オブジェクトを破壊しない",
+    dmax.isGimmickTransformed === false && dmax.sprites.front === "/picks/3-2-017_front.png",
+  );
+  check("applyGimmickForm: ダイマックスは idempotent（同一オブジェクトを返す）", applyGimmickForm(d) === d);
+}
+{
+  const tera = {
+    name: "X",
+    maxHp: 139,
+    currentHp: 139,
+    isGimmickTransformed: false,
+    gimmickType: "テラスタル",
+    sprites: { front: "/picks/3-2-018_front.png", back: "/picks/3-2-018_back.png" },
+    gimmickSprites: { front: "/picks/3-2-018_tera_front.png", back: "/picks/3-2-018_tera_back.png" },
+  };
+  const t = applyGimmickForm(tera);
+  check(
+    "applyGimmickForm: テラスタル+gimmickSprites はスプライト差し替え",
+    t.sprites.front === "/picks/3-2-018_tera_front.png" &&
+      t.sprites.back === "/picks/3-2-018_tera_back.png" &&
+      t.isGimmickTransformed === true,
+  );
+}
+{
+  const mega = {
+    name: "カイリュー",
+    type1: "ドラゴン",
+    type2: "ひこう",
+    maxHp: 173,
+    currentHp: 173,
+    isMegaEvolved: false,
+    isGimmickTransformed: false,
+    gimmickType: "メガシンカ",
+    sprites: { front: "/picks/2-4-005_front.png", back: "/picks/2-4-005_back.png" },
+    megaForm: {
+      name: "メガカイリュー",
+      atk: 190,
+      sprites: { front: "/picks/2-4-005_mega_front.png", back: "/picks/2-4-005_mega_back.png" },
+    },
+  };
+  const m = applyGimmickForm(mega);
+  check(
+    "applyGimmickForm: メガシンカは applyMegaEvolution と同一（name/atk/sprites）",
+    m.name === "メガカイリュー" &&
+      m.atk === 190 &&
+      m.isMegaEvolved === true &&
+      m.sprites.front === "/picks/2-4-005_mega_front.png",
+  );
+}
+{
+  const z = {
+    name: "X",
+    maxHp: 179,
+    currentHp: 179,
+    gimmickType: "Zワザ",
+    sprites: { front: "/picks/2-5-019_front.png", back: "/picks/2-5-019_back.png" },
+  };
+  check("applyGimmickForm: Zワザは元オブジェクトをそのまま返す", applyGimmickForm(z) === z);
+}
+{
+  const noSprites = {
+    name: "X",
+    maxHp: 150,
+    currentHp: 150,
+    isGimmickTransformed: false,
+    gimmickType: "ダイマックス",
+    sprites: { front: "/picks/3-2-017_front.png", back: "/picks/3-2-017_back.png" },
+  };
+  check("applyGimmickForm: gimmickSprites 無しは元オブジェクトを返す（フォールバック）", applyGimmickForm(noSprites) === noSprites);
+  const noSpritesTera = {
+    name: "Y",
+    maxHp: 139,
+    currentHp: 139,
+    isGimmickTransformed: false,
+    gimmickType: "テラスタル",
+  };
+  check("applyGimmickForm: gimmickSprites 無し(テラスタル)は元オブジェクトを返す", applyGimmickForm(noSpritesTera) === noSpritesTera);
+}
+{
+  const none = { name: "X", maxHp: 100, currentHp: 100 };
+  check("applyGimmickForm: gimmickType なしは元オブジェクトを返す", applyGimmickForm(none) === none);
 }
 {
   const def = { def: 100, type1: "ノーマル" };
