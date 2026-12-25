@@ -179,6 +179,8 @@
 .battle-card {
   position: absolute;
   transform: translate(-50%, -100%);
+  /* 中央ポケモンの scale(0.92) で下端が上に持ち上がらないよう下端中央基準 */
+  transform-origin: 50% 100%;
   pointer-events: auto;
 }
 
@@ -256,11 +258,16 @@
 .battle-sprite-front {
   width: 100%;
   height: 100%;
+  /* 画像ごとの下部透明余白のバラつきを吸収し接地を安定させる */
+  object-fit: contain;
+  object-position: center bottom;
 }
 
 .battle-sprite-back {
   width: 100%;
   height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
 }
 
 .battle-sprite-fainted {
@@ -295,14 +302,14 @@
   pointer-events: none;
 }
 
-/* 遠近：奥は薄く、手前は濃く */
+/* 遠近：奥は薄く、手前は濃く。敵は足元に近づけて接地感を視認させる */
 .battle-card[data-side="enemy"] .battle-sprite-wrap::after {
-  width: 66%;
-  height: 9%;
-  bottom: -2%;
+  width: 68%;
+  height: 10%;
+  bottom: 0%;
   background: radial-gradient(
     ellipse at center,
-    rgba(15, 40, 18, 0.32) 0%,
+    rgba(15, 40, 18, 0.45) 0%,
     rgba(15, 40, 18, 0) 70%
   );
 }
@@ -316,6 +323,46 @@
     rgba(15, 40, 18, 0.52) 0%,
     rgba(15, 40, 18, 0) 72%
   );
+}
+
+/* 浮遊ポケモン：一律でわずかに浮かせて影を薄く・小さくし
+   「意図的に浮いている」見た目へ。個別オフセット値は持たせない */
+@keyframes battle-float-bob {
+  0%,
+  100% {
+    transform: translateY(-10%);
+  }
+  50% {
+    transform: translateY(-14%);
+  }
+}
+
+.battle-card-floating .battle-sprite {
+  transform: translateY(-10%);
+}
+
+.battle-card-floating .battle-sprite-wrap::after {
+  width: 50%;
+  opacity: 0.6;
+}
+
+.battle-card-floating:not([data-anim-phase="hit"]):not(
+    [data-anim-phase="windup"]
+  )
+  .battle-sprite {
+  animation: battle-float-bob 2.2s ease-in-out infinite;
+}
+
+.battle-card-floating .battle-sprite-fainted {
+  transform: none;
+  animation: none;
+}
+
+/* :not() 付きルールのセレクタ優先度が上回るため !important で確実に停止 */
+@media (prefers-reduced-motion: reduce) {
+  .battle-card-floating .battle-sprite {
+    animation: none !important;
+  }
 }
 
 .battle-types {

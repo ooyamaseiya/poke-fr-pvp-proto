@@ -56,6 +56,7 @@ const MIGRATION_COLUMNS = [
   ['mega_sprite_back', "TEXT DEFAULT ''"],
   ['gimmick_sprite_front', "TEXT DEFAULT ''"],
   ['gimmick_sprite_back', "TEXT DEFAULT ''"],
+  ['is_floating', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 // 技ごとの演出調整パラメータ（サイズ倍率・間隔・画面揺れ）のマイグレーション対象。
@@ -220,6 +221,7 @@ function toFrontend(row) {
     rankTier: row.rank_tier || '',
     specialTag: row.special_tag || '',
     category: row.category || '',
+    isFloating: row.is_floating === 1,
     sprites: {
       front: row.sprite_front || '',
       back: row.sprite_back || '',
@@ -295,6 +297,7 @@ export function upsertPokemon(data) {
     megaSpriteBack: toStringSafe(data.megaSpriteBack),
     gimmickSpriteFront: toStringSafe(data.gimmickSpriteFront),
     gimmickSpriteBack: toStringSafe(data.gimmickSpriteBack),
+    isFloating: data.isFloating ? 1 : 0,
   };
 
   db.prepare(`
@@ -304,7 +307,8 @@ export function upsertPokemon(data) {
       type1, type2, move_name_en, move_type, move_category, move_power,
       gimmick_type, special_move_name, special_move_name_en,
       grade, rank_tier, special_tag, category,
-      mega_sprite_front, mega_sprite_back, gimmick_sprite_front, gimmick_sprite_back
+      mega_sprite_front, mega_sprite_back, gimmick_sprite_front, gimmick_sprite_back,
+      is_floating
     )
     VALUES (
       @id, @name, @maxHp, @spd, @moveName, @spriteFront, @spriteBack,
@@ -312,7 +316,8 @@ export function upsertPokemon(data) {
       @type1, @type2, @moveNameEn, @moveType, @moveCategory, @movePower,
       @gimmickType, @specialMoveName, @specialMoveNameEn,
       @grade, @rankTier, @specialTag, @category,
-      @megaSpriteFront, @megaSpriteBack, @gimmickSpriteFront, @gimmickSpriteBack
+      @megaSpriteFront, @megaSpriteBack, @gimmickSpriteFront, @gimmickSpriteBack,
+      @isFloating
     )
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
@@ -343,7 +348,8 @@ export function upsertPokemon(data) {
       mega_sprite_front = excluded.mega_sprite_front,
       mega_sprite_back = excluded.mega_sprite_back,
       gimmick_sprite_front = excluded.gimmick_sprite_front,
-      gimmick_sprite_back = excluded.gimmick_sprite_back;
+      gimmick_sprite_back = excluded.gimmick_sprite_back,
+       is_floating = excluded.is_floating;
   `).run(params);
 
   const row = db.prepare('SELECT * FROM pokemons WHERE id = ?').get(id);

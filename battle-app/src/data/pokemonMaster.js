@@ -17,6 +17,7 @@ export const POKEMON_MASTER = [
     movePower: 90,
     isSpecial: true,
     gimmickType: "なし",
+    isFloating: false,
     sprites: {
       front: "/picks/3-2-004_front.png",
       back: "/picks/3-2-004_back.png",
@@ -40,6 +41,7 @@ export const POKEMON_MASTER = [
     movePower: 110,
     isSpecial: true,
     gimmickType: "テラスタル",
+    isFloating: false,
     sprites: {
       front: "/picks/3-2-017_front.png",
       back: "/picks/3-2-017_back.png",
@@ -63,6 +65,7 @@ export const POKEMON_MASTER = [
     movePower: null,
     isSpecial: true,
     gimmickType: "テラスタル",
+    isFloating: false,
     sprites: {
       front: "/picks/2-1-009_front.png",
       back: "/picks/2-1-009_back.png",
@@ -86,6 +89,7 @@ export const POKEMON_MASTER = [
     movePower: null,
     isSpecial: false,
     gimmickType: "なし",
+    isFloating: false,
     sprites: {
       front: "/picks/2-3-001_front.png",
       back: "/picks/2-3-001_back.png",
@@ -109,6 +113,7 @@ export const POKEMON_MASTER = [
     movePower: null,
     isSpecial: false,
     gimmickType: "なし",
+    isFloating: false,
     sprites: {
       front: "/picks/2-3-002_front.png",
       back: "/picks/2-3-002_back.png",
@@ -132,6 +137,7 @@ export const POKEMON_MASTER = [
     movePower: null,
     isSpecial: true,
     gimmickType: "なし",
+    isFloating: true,
     sprites: {
       front: "/picks/2-4-002_front.png",
       back: "/picks/2-4-002_back.png",
@@ -155,6 +161,7 @@ export const POKEMON_MASTER = [
     movePower: null,
     isSpecial: false,
     gimmickType: "なし",
+    isFloating: false,
     sprites: {
       front: "/picks/2-4-003_front.png",
       back: "/picks/2-4-003_back.png",
@@ -178,6 +185,7 @@ export const POKEMON_MASTER = [
     movePower: null,
     isSpecial: false,
     gimmickType: "メガシンカ",
+    isFloating: true,
     sprites: {
       front: "/picks/2-4-005_front.png",
       back: "/picks/2-4-005_back.png",
@@ -215,6 +223,7 @@ export const POKEMON_MASTER = [
     movePower: null,
     isSpecial: false,
     gimmickType: "メガシンカ",
+    isFloating: false,
     sprites: {
       front: "/picks/2-4-006_front.png",
       back: "/picks/2-4-006_back.png",
@@ -252,6 +261,7 @@ export const POKEMON_MASTER = [
     movePower: null,
     isSpecial: false,
     gimmickType: "メガシンカ",
+    isFloating: false,
     sprites: {
       front: "/picks/2-5-007_front.png",
       back: "/picks/2-5-007_back.png",
@@ -289,6 +299,7 @@ export const POKEMON_MASTER = [
     movePower: null,
     isSpecial: true,
     gimmickType: "Zワザ",
+    isFloating: false,
     sprites: {
       front: "/picks/2-5-019_front.png",
       back: "/picks/2-5-019_back.png",

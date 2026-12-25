@@ -45,7 +45,7 @@ function PokemonCard({
     <div
       className={`battle-card ${extraClassName || ""} ${
         selectable ? "battle-card-selectable" : ""
-      }`.trim()}
+      } ${pokemon.isFloating ? "battle-card-floating" : ""}`.trim()}
       onClick={selectable ? () => onSelect?.(index) : undefined}
       role={selectable ? "button" : undefined}
       tabIndex={selectable ? 0 : undefined}

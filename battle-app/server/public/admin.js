@@ -441,8 +441,16 @@
       if (el.tagName === 'SELECT') setSelectValue(el, v);
       else el.value = String(v);
     }
+    syncFloatingDefault();
     if (s.spriteFront) updateSidePreview('front', s.spriteFront);
     if (s.spriteBack) updateSidePreview('back', s.spriteBack);
+  }
+
+  // 省力化：タイプにひこうが含まれる場合のみ浮遊チェックを ON する（明示 OFF は上書きしない）
+  function syncFloatingDefault() {
+    const t1 = $('fieldType1').value;
+    const t2 = $('fieldType2').value;
+    if (t1 === 'ひこう' || t2 === 'ひこう') $('fieldIsFloating').checked = true;
   }
 
   async function withButtonBusy(btn, busyText, fn) {
@@ -512,6 +520,7 @@
           let applied = false;
           if (pm?.type1) { setSelectValue($('fieldType1'), pm.type1); applied = true; }
           if (pm?.type2) { setSelectValue($('fieldType2'), pm.type2); applied = true; }
+          syncFloatingDefault();
           if (mm?.moveType) { setSelectValue($('fieldMoveType'), mm.moveType); applied = true; }
           if (mm?.moveCategory) { setSelectValue($('fieldMoveCategory'), mm.moveCategory); applied = true; }
           if (mm?.movePower != null) {
@@ -663,6 +672,7 @@
       rankTier: str('fieldRankTier'),
       specialTag: str('fieldSpecialTag'),
       category: str('fieldCategory'),
+      isFloating: $('fieldIsFloating').checked,
       spriteFront: str('fieldSpriteFront') || null,
       spriteBack: str('fieldSpriteBack') || null,
     };
@@ -741,6 +751,7 @@
         el.value = String(v);
       }
     }
+    $('fieldIsFloating').checked = !!p.isFloating;
     updateSidePreview('front', p.sprites && p.sprites.front);
     updateSidePreview('back', p.sprites && p.sprites.back);
     $('panelForm').scrollIntoView({ behavior: 'smooth', block: 'start' });

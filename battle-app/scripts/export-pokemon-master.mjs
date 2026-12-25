@@ -71,6 +71,8 @@ const entries = rows.map((row) => {
     movePower: row.move_power ?? null,
     isSpecial: moveCategory === "特殊",
     gimmickType: row.gimmick_type || "",
+    // is_floating カラム未追加時は undefined → false になるよう Boolean 化
+    isFloating: Boolean(row.is_floating),
     sprites: {
       front: row.sprite_front || "",
       back: row.sprite_back || "",
@@ -124,6 +126,7 @@ const entriesSource = entries
       `movePower: ${val(p.movePower)}`,
       `isSpecial: ${p.isSpecial}`,
       `gimmickType: ${str(p.gimmickType)}`,
+      `isFloating: ${p.isFloating}`,
       `sprites: {
       front: ${str(p.sprites.front)},
       back: ${str(p.sprites.back)},
