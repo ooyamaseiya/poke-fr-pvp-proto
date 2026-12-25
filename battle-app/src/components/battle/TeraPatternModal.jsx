@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { evaluateTeraPattern } from "../../utils/battleLogic.js";
-import { playUiSfx, playCutInSfx } from "../../utils/battleSfx.js";
+import { playUiSfx } from "../../utils/battleSfx.js";
+import { useGimmickResult } from "../../hooks/useGimmickResult.js";
 import { useI18n } from "../../i18n/i18n.jsx";
 import "./TeraPatternModal.css";
 
@@ -9,7 +10,6 @@ const HIGHLIGHT_MS = 400;
 const INPUT_LIMIT_MS = 5000;
 const SEQUENCE_LEN = 3;
 const CRYSTAL_COUNT = 4;
-const RESULT_SHOW_MS = 550;
 
 // 色覚多様性への配慮：色だけでなく形・番号でも区別できるようにする
 const CRYSTALS = [
@@ -21,34 +21,22 @@ const CRYSTALS = [
 
 export default function TeraPatternModal({ isOpen, onComplete }) {
   const { t } = useI18n();
-  const [phase, setPhase] = useState("memorize");
+  const { phase, setPhase, result, judgedRef, complete, reset, clearResultTimer } =
+    useGimmickResult(onComplete, "memorize");
   const [highlight, setHighlight] = useState(-1);
-  const [result, setResult] = useState(null);
 
-  const judgedRef = useRef(false);
   const phaseRef = useRef("memorize");
   const sequenceRef = useRef([]);
   const correctCountRef = useRef(0);
   const timersRef = useRef([]);
-  const resultTimerRef = useRef(0);
-  const onCompleteRef = useRef(onComplete);
-  onCompleteRef.current = onComplete;
 
   const finish = (r) => {
     if (judgedRef.current) return;
-    judgedRef.current = true;
     timersRef.current.forEach(window.clearTimeout);
     timersRef.current = [];
     setHighlight(-1);
-    setResult(r);
     phaseRef.current = "result";
-    setPhase("result");
-    if (r.rank === "PERFECT") playCutInSfx();
-    else if (r.rank === "GOOD") playUiSfx("confirm");
-    else playUiSfx("cancel");
-    resultTimerRef.current = window.setTimeout(() => {
-      onCompleteRef.current?.(r);
-    }, RESULT_SHOW_MS);
+    complete(r);
   };
 
   const handleCrystalTap = (idx) => {
@@ -68,12 +56,10 @@ export default function TeraPatternModal({ isOpen, onComplete }) {
 
   useEffect(() => {
     if (!isOpen) return undefined;
-    judgedRef.current = false;
+    reset();
     phaseRef.current = "memorize";
     correctCountRef.current = 0;
-    setPhase("memorize");
     setHighlight(-1);
-    setResult(null);
 
     sequenceRef.current = Array.from(
       { length: SEQUENCE_LEN },
@@ -114,7 +100,7 @@ export default function TeraPatternModal({ isOpen, onComplete }) {
 
     return () => {
       timers.forEach(window.clearTimeout);
-      window.clearTimeout(resultTimerRef.current);
+      clearResultTimer();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);

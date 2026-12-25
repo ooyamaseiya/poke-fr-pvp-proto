@@ -6,6 +6,7 @@
 import { randomInt } from 'node:crypto';
 import {
   initSideState,
+  initFieldPokemon,
   countAlive,
   resolveTurn,
   MAX_TURNS,
@@ -375,17 +376,45 @@ function normalizeGimmickRank(rank) {
   return GIMMICK_RANKS.includes(rank) ? rank : '';
 }
 
-export function selectPokemon(code, player, index, useGimmick = false, gimmickChargeMult = 1, gimmickRank = '') {
-  const room = getRoom(code);
+/**
+ * 操作ハンドラー共通の前段バリデーション：
+ * 室存在 (404) → プレイヤー妥当性 (400) → CPUモード P2 ガード (400) →
+ * フェーズチェック (400、メッセージは呼び出し側で指定)。
+ */
+function assertOperableRoom(room, player, status, statusMessage) {
   if (!room) throw new RoomError(404, 'ルームが見つかりません');
   if (!isPlayer(player)) throw new RoomError(400, 'player は P1 または P2 である必要があります');
   // CPU モード：P2（CPU）はサーバーが自動操作するためクライアント操作不可
   if (room.mode === 'cpu' && player === 'P2') {
     throw new RoomError(400, 'CPUモードのルームでは P2（CPU）の操作はできません');
   }
-  if (room.status !== 'SELECT') {
-    throw new RoomError(400, '現在 SELECT フェーズでないため選択できません');
+  if (room.status !== status) {
+    throw new RoomError(400, statusMessage);
   }
+}
+
+/**
+ * CPU ギミック抽選：残り使用数あり + gimmickType 持有 で約30%の確率で発動。
+ * 発動時は MISS(40%) / GOOD(40%) / PERFECT(20%) を抽選して
+ * 追加倍率・判定ランクを決定する（乱数呼び出しは2回・元実装と同一順）。
+ */
+function rollCpuGimmick(cpuPoke, gimmickUses) {
+  const useGimmick =
+    Number(gimmickUses) > 0 &&
+    Boolean(cpuPoke?.gimmickType) &&
+    !cpuPoke?.hasUsedGimmick &&
+    Math.random() < 0.3;
+  if (!useGimmick) return { useGimmick: false };
+  const roll = Math.random();
+  const rank = roll < 0.2 ? 'PERFECT' : roll < 0.6 ? 'GOOD' : 'MISS';
+  const chargeMult =
+    rank === 'PERFECT' ? GIMMICK_CHARGE_MULTS[2] : rank === 'GOOD' ? GIMMICK_CHARGE_MULTS[1] : GIMMICK_CHARGE_MULTS[0];
+  return { useGimmick: true, gimmickRank: rank, gimmickChargeMult: chargeMult };
+}
+
+export function selectPokemon(code, player, index, useGimmick = false, gimmickChargeMult = 1, gimmickRank = '') {
+  const room = getRoom(code);
+  assertOperableRoom(room, player, 'SELECT', '現在 SELECT フェーズでないため選択できません');
   const side = room[player];
   const idx = Number(index);
   if (!Number.isInteger(idx) || idx < 0 || idx >= side.field.length) {
@@ -435,17 +464,7 @@ function performReplace(room, player, benchIndex) {
   const side = room[player];
   const faintedIndex = side.field.findIndex((p) => p.isFainted);
   const benchPokemon = side.bench[benchIndex];
-  const freshPokemon = {
-    ...benchPokemon,
-    atk: typeof benchPokemon.atk === 'number' ? benchPokemon.atk : 100,
-    def: typeof benchPokemon.def === 'number' ? benchPokemon.def : 100,
-    spd: typeof benchPokemon.spd === 'number' ? benchPokemon.spd : 3,
-    currentHp: benchPokemon.maxHp,
-    isFainted: false,
-    fatigueTurns: 0,
-    hasSwitchInGuard: true,
-    hasUsedGimmick: false,
-  };
+  const freshPokemon = initFieldPokemon(benchPokemon, { switchInGuard: true });
   side.field = side.field.map((p, i) => (i === faintedIndex ? freshPokemon : p));
   side.bench = side.bench.filter((_, i) => i !== benchIndex);
   room.pendingReplaces[player] =
@@ -482,23 +501,11 @@ export function runCpuAutoActions(room) {
     const cpuIdx = chooseAttackIndex(room, 'P2', room.aiLevel);
     if (cpuIdx !== null) {
       room.P2.selectedIndex = cpuIdx;
-      // CPU ギミック判定：残り使用数あり + gimmickType 持有 で約30%の確率で発動。
-      // 発動時は MISS(40%) / GOOD(40%) / PERFECT(20%) を抽選して
-      // 追加倍率・判定ランクを設定する
-      const cpuPoke = room.P2.field[cpuIdx];
-      const cpuUseGimmick =
-        Number(room.P2.gimmickUses) > 0 &&
-        Boolean(cpuPoke?.gimmickType) &&
-        !cpuPoke?.hasUsedGimmick &&
-        Math.random() < 0.3;
-      room.P2.useGimmick = cpuUseGimmick;
-      if (cpuUseGimmick) {
-        const roll = Math.random();
-        const rank =
-          roll < 0.2 ? 'PERFECT' : roll < 0.6 ? 'GOOD' : 'MISS';
-        room.P2.gimmickChargeMult =
-          rank === 'PERFECT' ? 1.25 : rank === 'GOOD' ? 1.1 : 1;
-        room.P2.gimmickRank = rank;
+      const cpuGimmick = rollCpuGimmick(room.P2.field[cpuIdx], room.P2.gimmickUses);
+      room.P2.useGimmick = cpuGimmick.useGimmick;
+      if (cpuGimmick.useGimmick) {
+        room.P2.gimmickChargeMult = cpuGimmick.gimmickChargeMult;
+        room.P2.gimmickRank = cpuGimmick.gimmickRank;
       }
       resolveCurrentTurn(room);
     }
@@ -539,15 +546,7 @@ export function runCpuAutoActions(room) {
  */
 export function replacePokemon(code, player, benchIndex) {
   const room = getRoom(code);
-  if (!room) throw new RoomError(404, 'ルームが見つかりません');
-  if (!isPlayer(player)) throw new RoomError(400, 'player は P1 または P2 である必要があります');
-  // CPU モード：P2（CPU）はサーバーが自動操作するためクライアント操作不可
-  if (room.mode === 'cpu' && player === 'P2') {
-    throw new RoomError(400, 'CPUモードのルームでは P2（CPU）の操作はできません');
-  }
-  if (room.status !== 'REPLACE') {
-    throw new RoomError(400, '現在 REPLACE フェーズでないため交代できません');
-  }
+  assertOperableRoom(room, player, 'REPLACE', '現在 REPLACE フェーズでないため交代できません');
   if (!room.pendingReplaces[player]) {
     throw new RoomError(400, 'このプレイヤーには交代の必要がありません');
   }
@@ -584,11 +583,7 @@ export function replacePokemon(code, player, benchIndex) {
  */
 export function rematch(code, player) {
   const room = getRoom(code);
-  if (!room) throw new RoomError(404, 'ルームが見つかりません');
-  if (!isPlayer(player)) throw new RoomError(400, 'player は P1 または P2 である必要があります');
-  if (room.status !== 'RESULT') {
-    throw new RoomError(400, '再戦は試合終了（RESULT）後のみ利用できます');
-  }
+  assertOperableRoom(room, player, 'RESULT', '再戦は試合終了（RESULT）後のみ利用できます');
   for (const key of ['P1', 'P2']) {
     const p = room[key];
     if (!p.team) throw new RoomError(400, '登録されたパーティがないため再戦できません');

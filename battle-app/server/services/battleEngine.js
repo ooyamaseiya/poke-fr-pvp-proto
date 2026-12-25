@@ -11,27 +11,39 @@ export const GIMMICK_ATK_BONUS = 20;
 // ---------------------------------------------------------------------------
 
 /**
+ * 場ポケモン1体分のバトル状態を初期化する共通ヘルパー。
+ * 出撃時（initSideState）と交代出し（roomManager の performReplace）の両方で
+ * 同一の既定値補完が必要になるため、ここに集約する。
+ * @param {object} pokemon
+ * @param {object} [opts]
+ * @param {boolean} [opts.switchInGuard] - 交代出しなら true（初回被弾軽減）
+ * @param {boolean} [opts.isMegaEvolved] - 出撃初期化のみ false を明示（後方互換の形状維持）
+ */
+export function initFieldPokemon(pokemon, { switchInGuard = false, isMegaEvolved = false } = {}) {
+  return {
+    ...pokemon,
+    atk: typeof pokemon.atk === 'number' ? pokemon.atk : 100,
+    def: typeof pokemon.def === 'number' ? pokemon.def : 100,
+    spd: typeof pokemon.spd === 'number' ? pokemon.spd : 3,
+    currentHp: pokemon.maxHp,
+    isFainted: false,
+    fatigueTurns: 0,
+    hasSwitchInGuard: switchInGuard,
+    hasUsedGimmick: false,
+    isMegaEvolved,
+  };
+}
+
+/**
  * 6体のポケモン配列（最小1体〜最大6体）を受け取り、
  * 先頭3体を field、残り（index 3〜5）を bench に分ける。
- * field の各ポケモンに atk / def / spd（既定値 100 / 100 / 3）、
- * currentHp / isFainted / fatigueTurns / hasSwitchInGuard を付与する。
+ * field の各ポケモンに initFieldPokemon でバトル状態を付与する。
  *
  * @param {Array<object>} team6 - ポケモン配列（1〜6体）
  * @returns {{field: Array, bench: Array, initialTotal: number}}
  */
 export function initSideState(team6) {
-  const field = team6.slice(0, 3).map((p) => ({
-    ...p,
-    atk: typeof p.atk === 'number' ? p.atk : 100,
-    def: typeof p.def === 'number' ? p.def : 100,
-    spd: typeof p.spd === 'number' ? p.spd : 3,
-    currentHp: p.maxHp,
-    isFainted: false,
-    fatigueTurns: 0,
-    hasSwitchInGuard: false,
-    hasUsedGimmick: false,
-    isMegaEvolved: false,
-  }));
+  const field = team6.slice(0, 3).map((p) => initFieldPokemon(p));
   const bench = team6.slice(3, 6);
   return { field, bench, initialTotal: field.length + bench.length };
 }
@@ -434,6 +446,80 @@ function makeAttackEvent(attackerPlayer, defenderPlayer, attackerIndex, defender
 }
 
 /**
+ * 単一の攻撃者のターン処理：ギミック変身（メガ/ダイマックス/テラスタル）を
+ * 攻撃側フィールドに即反映 → 全体攻撃 → 攻撃イベント生成 → ギミック消費。
+ * 先攻・後攻で共通のため抽出する。
+ * 変身・攻撃・消費の順序と乱数呼び出し箇所は元実装と同一に保つ。
+ *
+ * @param {object} args
+ * @param {{P1: Array, P2: Array}} args.fields - 両サイドのフィールド参照（攻撃側はミュータブル）
+ * @param {string} args.attackerPlayer - 'P1' / 'P2'
+ * @param {string} args.defenderPlayer - 'P1' / 'P2'
+ * @param {number} args.attackerSel
+ * @param {number} args.defenderSel
+ * @param {boolean} args.didUseGimmick - ギミック発動の有効性判定済みフラグ
+ * @param {number} args.gimmickChargeMult
+ * @param {string} args.gimmickRank
+ * @param {Set<number>} args.attackedSet - 攻撃した側の fatigue 更新用 Set
+ * @returns {{event: object, res: object}} - 攻撃イベントと applyAoeAttack の結果
+ */
+function resolveAttackerAction({
+  fields,
+  attackerPlayer,
+  defenderPlayer,
+  attackerSel,
+  defenderSel,
+  didUseGimmick,
+  gimmickChargeMult,
+  gimmickRank,
+  attackedSet,
+}) {
+  const atkField = fields[attackerPlayer];
+  let pokemon = atkField[attackerSel];
+  let didMegaEvolve = false;
+  let didGimmickTransform = false;
+  // ギミック変身（メガ/ダイマックス/テラスタル）はダメージ計算前に攻撃側フィールドへ
+  // 即反映し、後攻の攻撃が変身後の def/type を対した形で計算されるようにする。
+  // Zワザは姿が変わらないため applyGimmickForm は元オブジェクトを返す。
+  if (didUseGimmick) {
+    const transformed = { ...applyGimmickForm(atkField[attackerSel]), hasUsedGimmick: true };
+    const didTransform =
+      Boolean(transformed.isMegaEvolved) || Boolean(transformed.isGimmickTransformed);
+    if (didTransform) {
+      atkField[attackerSel] = transformed;
+      pokemon = transformed;
+      didMegaEvolve = Boolean(transformed.isMegaEvolved);
+      didGimmickTransform = true;
+    }
+  }
+  attackedSet.add(attackerSel);
+  const res = applyAoeAttack(pokemon, fields[defenderPlayer], {
+    useGimmick: didUseGimmick,
+    gimmickChargeMult: didUseGimmick ? gimmickChargeMult : 1,
+  });
+  // ギミック消費（実際に攻撃した場合は消費）
+  if (didUseGimmick) {
+    atkField[attackerSel] = { ...atkField[attackerSel], hasUsedGimmick: true };
+  }
+  return {
+    event: makeAttackEvent(
+      attackerPlayer,
+      defenderPlayer,
+      attackerSel,
+      defenderSel,
+      pokemon,
+      res,
+      didUseGimmick,
+      gimmickRank,
+      didMegaEvolve,
+      didGimmickTransform,
+      didGimmickTransform ? atkField : null,
+    ),
+    res,
+  };
+}
+
+/**
  * 1ターンの解決：
  * すばやさ判定 → 先攻攻撃 → 後攻ひんしチェック＆後攻攻撃 →
  * 疲労更新 → 勝敗・交代フェーズ判定。
@@ -478,6 +564,7 @@ export function resolveTurn(
   const firstSel = firstPlayer === 'P1' ? p1Sel : p2Sel;
   const secondSel = secondPlayer === 'P1' ? p1Sel : p2Sel;
 
+  const fields = { P1: p1Field, P2: p2Field };
   const attacks = [];
   const p1Attacked = new Set();
   const p2Attacked = new Set();
@@ -493,64 +580,25 @@ export function resolveTurn(
       : Boolean(p2UseGimmick && p2Field[p2Sel].gimmickType && !p2Field[p2Sel].hasUsedGimmick);
 
   // 2. 先攻の攻撃
-  let firstPokemon = firstPlayer === 'P1' ? p1Field[p1Sel] : p2Field[p2Sel];
-  let firstDidMegaEvolve = false;
-  let firstDidGimmickTransform = false;
-  // ギミック変身（メガ/ダイマックス/テラスタル）はダメージ計算前に攻撃側フィールドへ
-  // 即反映し、後攻の攻撃が変身後の def/type を対した形で計算されるようにする。
-  // Zワザは姿が変わらないため applyGimmickForm は元オブジェクトを返す。
-  if (firstDidUseGimmick) {
-    const atkField = firstPlayer === 'P1' ? p1Field : p2Field;
-    const idx = firstPlayer === 'P1' ? p1Sel : p2Sel;
-    const transformed = { ...applyGimmickForm(atkField[idx]), hasUsedGimmick: true };
-    const didTransform =
-      Boolean(transformed.isMegaEvolved) || Boolean(transformed.isGimmickTransformed);
-    if (didTransform) {
-      atkField[idx] = transformed;
-      firstPokemon = transformed;
-      firstDidMegaEvolve = Boolean(transformed.isMegaEvolved);
-      firstDidGimmickTransform = true;
-    }
-  }
-  if (firstPlayer === 'P1') p1Attacked.add(p1Sel);
-  else p2Attacked.add(p2Sel);
-  const firstDefenderField = secondPlayer === 'P1' ? p1Field : p2Field;
-  const firstGimmickMult = firstPlayer === 'P1' ? p1GimmickChargeMult : p2GimmickChargeMult;
-  const firstGimmickRank = firstPlayer === 'P1' ? p1GimmickRank : p2GimmickRank;
-  const firstAttackRes = applyAoeAttack(firstPokemon, firstDefenderField, {
-    useGimmick: firstDidUseGimmick,
-    gimmickChargeMult: firstDidUseGimmick ? firstGimmickMult : 1,
-  });
-  attacks.push(
-    makeAttackEvent(
-      firstPlayer,
-      secondPlayer,
-      firstSel,
-      secondSel,
-      firstPokemon,
-      firstAttackRes,
-      firstDidUseGimmick,
-      firstGimmickRank,
-      firstDidMegaEvolve,
-      firstDidGimmickTransform,
-      firstDidGimmickTransform ? (firstPlayer === 'P1' ? p1Field : p2Field) : null,
-    ),
-  );
-  if (secondPlayer === 'P1') p1Field = firstAttackRes.nextField;
-  else p2Field = firstAttackRes.nextField;
-
-  // ギミック消費（先攻が実際に攻撃した場合は消費）
-  if (firstDidUseGimmick) {
-    const firstField = firstPlayer === 'P1' ? p1Field : p2Field;
-    const idx = firstPlayer === 'P1' ? p1Sel : p2Sel;
-    firstField[idx] = { ...firstField[idx], hasUsedGimmick: true };
+  {
+    const { event, res } = resolveAttackerAction({
+      fields,
+      attackerPlayer: firstPlayer,
+      defenderPlayer: secondPlayer,
+      attackerSel: firstSel,
+      defenderSel: secondSel,
+      didUseGimmick: firstDidUseGimmick,
+      gimmickChargeMult: firstPlayer === 'P1' ? p1GimmickChargeMult : p2GimmickChargeMult,
+      gimmickRank: firstPlayer === 'P1' ? p1GimmickRank : p2GimmickRank,
+      attackedSet: firstPlayer === 'P1' ? p1Attacked : p2Attacked,
+    });
+    attacks.push(event);
+    fields[secondPlayer] = res.nextField;
   }
 
   // 3. 後攻のひんしチェック＆後攻の攻撃
-  let secondPokemon = secondPlayer === 'P1' ? p1Field[p1Sel] : p2Field[p2Sel];
-  let secondDidMegaEvolve = false;
-  let secondDidGimmickTransform = false;
   let skippedSecond = null;
+  const secondPokemon = fields[secondPlayer][secondSel];
   if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
     // たおれている：後攻の攻撃をスキップ（ギミックは消費されない）
     skippedSecond = {
@@ -559,58 +607,24 @@ export function resolveTurn(
       reason: 'FAINTED',
     };
   } else {
-    if (secondPlayer === 'P1') p1Attacked.add(p1Sel);
-    else p2Attacked.add(p2Sel);
-    // 後攻も同様にダメージ計算前に変身を即反映する
-    if (secondDidUseGimmick) {
-      const atkField = secondPlayer === 'P1' ? p1Field : p2Field;
-      const idx = secondPlayer === 'P1' ? p1Sel : p2Sel;
-      const transformed = { ...applyGimmickForm(atkField[idx]), hasUsedGimmick: true };
-      const didTransform =
-        Boolean(transformed.isMegaEvolved) || Boolean(transformed.isGimmickTransformed);
-      if (didTransform) {
-        atkField[idx] = transformed;
-        secondPokemon = transformed;
-        secondDidMegaEvolve = Boolean(transformed.isMegaEvolved);
-        secondDidGimmickTransform = true;
-      }
-    }
-    const secondDefenderField = firstPlayer === 'P1' ? p1Field : p2Field;
-    const secondGimmickMult = secondPlayer === 'P1' ? p1GimmickChargeMult : p2GimmickChargeMult;
-    const secondGimmickRank = secondPlayer === 'P1' ? p1GimmickRank : p2GimmickRank;
-    const secondAttackRes = applyAoeAttack(secondPokemon, secondDefenderField, {
-      useGimmick: secondDidUseGimmick,
-      gimmickChargeMult: secondDidUseGimmick ? secondGimmickMult : 1,
+    const { event, res } = resolveAttackerAction({
+      fields,
+      attackerPlayer: secondPlayer,
+      defenderPlayer: firstPlayer,
+      attackerSel: secondSel,
+      defenderSel: firstSel,
+      didUseGimmick: secondDidUseGimmick,
+      gimmickChargeMult: secondPlayer === 'P1' ? p1GimmickChargeMult : p2GimmickChargeMult,
+      gimmickRank: secondPlayer === 'P1' ? p1GimmickRank : p2GimmickRank,
+      attackedSet: secondPlayer === 'P1' ? p1Attacked : p2Attacked,
     });
-    attacks.push(
-      makeAttackEvent(
-        secondPlayer,
-        firstPlayer,
-        secondSel,
-        firstSel,
-        secondPokemon,
-        secondAttackRes,
-        secondDidUseGimmick,
-        secondGimmickRank,
-        secondDidMegaEvolve,
-        secondDidGimmickTransform,
-        secondDidGimmickTransform ? (secondPlayer === 'P1' ? p1Field : p2Field) : null,
-      ),
-    );
-    if (firstPlayer === 'P1') p1Field = secondAttackRes.nextField;
-    else p2Field = secondAttackRes.nextField;
-
-    // ギミック消費（後攻が実際に攻撃した場合は消費）
-    if (secondDidUseGimmick) {
-      const secondField = secondPlayer === 'P1' ? p1Field : p2Field;
-      const idx = secondPlayer === 'P1' ? p1Sel : p2Sel;
-      secondField[idx] = { ...secondField[idx], hasUsedGimmick: true };
-    }
+    attacks.push(event);
+    fields[firstPlayer] = res.nextField;
   }
 
   // 4. 疲労更新（実際に攻撃した側のみ attackedSet に追加）
-  p1Field = updateFatigue(p1Field, p1Attacked);
-  p2Field = updateFatigue(p2Field, p2Attacked);
+  p1Field = updateFatigue(fields.P1, p1Attacked);
+  p2Field = updateFatigue(fields.P2, p2Attacked);
 
   // 5. 勝敗・交代フェーズ判定
   const p1Alive = countAlive(p1Field, p1Bench);

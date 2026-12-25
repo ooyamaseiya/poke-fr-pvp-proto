@@ -85,11 +85,6 @@ export default function EntryScreen({
     setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
 
-  const randomSix = () => {
-    const shuffled = [...MASTER].sort(() => Math.random() - 0.5);
-    setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
-  };
-
   const handleOpenCamera = async () => {
     setScanStatusMessage(t("camera.statusPrep"));
     setIsCameraOpen(true);
@@ -275,7 +270,7 @@ export default function EntryScreen({
         <button
           className="btn"
           data-sfx="click"
-          onClick={randomSix}
+          onClick={randomSelect}
           disabled={isComplete}
         >
           {t("entry.randomSixBtn")}

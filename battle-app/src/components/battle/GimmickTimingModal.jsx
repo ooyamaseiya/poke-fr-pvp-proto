@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { evaluateGimmickTiming } from "../../utils/battleLogic.js";
-import { playUiSfx, playCutInSfx } from "../../utils/battleSfx.js";
+import { useGimmickResult } from "../../hooks/useGimmickResult.js";
 import { useI18n } from "../../i18n/i18n.jsx";
 import "./GimmickTimingModal.css";
 
@@ -9,7 +9,6 @@ import "./GimmickTimingModal.css";
 // 時間による自動判定（タイムアウト確定）はせず、収縮サイクルは
 // ボタン押下まで無限に繰り返す
 const SHRINK_TOTAL_MS = 1800;
-const RESULT_SHOW_MS = 550;
 const TARGET_PROGRESS = 0.75;
 
 // 収縮リングは 240px → 0px で線形収まり、ジャスト位置（0.75）で
@@ -24,16 +23,12 @@ function shrinkScaleAt(progress) {
 
 export default function GimmickTimingModal({ isOpen, onComplete }) {
   const { t } = useI18n();
-  const [phase, setPhase] = useState("playing");
-  const [result, setResult] = useState(null);
+  const { phase, result, judgedRef, complete, reset, clearResultTimer } =
+    useGimmickResult(onComplete);
   const [progress, setProgress] = useState(0);
 
-  const judgedRef = useRef(false);
   const rafRef = useRef(0);
-  const resultTimerRef = useRef(0);
   const startRef = useRef(0);
-  const onCompleteRef = useRef(onComplete);
-  onCompleteRef.current = onComplete;
 
   const reducedMotion =
     typeof window.matchMedia === "function" &&
@@ -41,28 +36,16 @@ export default function GimmickTimingModal({ isOpen, onComplete }) {
 
   const judge = () => {
     if (judgedRef.current) return;
-    judgedRef.current = true;
     cancelAnimationFrame(rafRef.current);
     // 押下瞬間のサイクル位置（0〜1 のループ位置）を確定値として採用する
     const p = (Math.max(0, performance.now() - startRef.current) / SHRINK_TOTAL_MS) % 1;
-    const r = evaluateGimmickTiming(p);
-    setResult(r);
     setProgress(p);
-    setPhase("result");
-    if (r.rank === "PERFECT") playCutInSfx();
-    else if (r.rank === "GOOD") playUiSfx("confirm");
-    else playUiSfx("cancel");
-    // 結果バッジを一定時間表示してから確定（onComplete 1回だけ）
-    resultTimerRef.current = window.setTimeout(() => {
-      onCompleteRef.current?.(r);
-    }, RESULT_SHOW_MS);
+    complete(evaluateGimmickTiming(p));
   };
 
   useEffect(() => {
     if (!isOpen) return undefined;
-    judgedRef.current = false;
-    setResult(null);
-    setPhase("playing");
+    reset();
     setProgress(0);
     startRef.current = performance.now();
 
@@ -84,7 +67,7 @@ export default function GimmickTimingModal({ isOpen, onComplete }) {
 
     return () => {
       cancelAnimationFrame(rafRef.current);
-      window.clearTimeout(resultTimerRef.current);
+      clearResultTimer();
       window.removeEventListener("keydown", onKeyDown);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

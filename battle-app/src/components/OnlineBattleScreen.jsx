@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBattleAudio } from "../hooks/useBattleAudio.js";
+import { useRoomActions } from "../hooks/useRoomActions.js";
 import { playAttackSequence } from "../utils/battleAnimation.js";
 import { playBgm, stopBgm } from "../utils/battleBgm.js";
-import { INITIAL_ANIM_STATE, canUseGimmick } from "../utils/battleLogic.js";
+import { INITIAL_ANIM_STATE } from "../utils/battleLogic.js";
+import { computePhaseVoice, computePhaseSplash } from "../utils/battlePhaseVoice.js";
 import { speakKey, stopSpeaking } from "../utils/battleTts.js";
 import { getMoveRecipe, loadMoveMaster } from "../utils/moveApi.js";
 import { useI18n } from "../i18n/i18n.jsx";
 import {
   fetchRoomState,
-  requestRematch,
-  submitReplace,
-  submitSelect,
 } from "../utils/roomApi.js";
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
@@ -22,7 +21,6 @@ import BenchSelectModal from "./BenchSelectModal.jsx";
 import ResultModal from "./ResultModal.jsx";
 
 const POLL_INTERVAL_MS = 1000;
-const unwrapState = (res) => res?.state ?? res;
 
 export default function OnlineBattleScreen({
   roomCode,
@@ -292,114 +290,35 @@ export default function OnlineBattleScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomCode, myPlayer]);
 
-  const handleConfirm = async (kind) => {
-    if (pendingIndex === null || isSubmitting) return;
-    const idx = pendingIndex;
-    const gim = kind === "gimmick";
-    // ギミック技：即座に送信せず、目押しミニゲームを先に判定する
-    if (gim) {
-      setPendingIndex(null);
-      setTimingTarget(idx);
-      return;
-    }
-    setSelectedMoveKind("normal");
-    setIsSubmitting(true);
-    setError("");
-    try {
-      const state = unwrapState(
-        await submitSelect(roomCode, myPlayer, idx, { useGimmick: gim }),
-      );
-      latestStateRef.current = state;
-      setRoomState(state);
-      setPendingIndex(null);
-      checkNewTurnResult(state);
-      if (!isAnimatingRef.current) {
-        syncFieldsFromState(state);
-      }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleTimingComplete = async (result) => {
-    const idx = timingTarget;
-    setTimingTarget(null);
-    if (idx === null) return;
-    setSelectedMoveKind("normal");
-    setIsSubmitting(true);
-    setError("");
-    try {
-      const state = unwrapState(
-        await submitSelect(roomCode, myPlayer, idx, {
-          useGimmick: true,
-          gimmickChargeMult: result.multiplier,
-          gimmickRank: result.rank,
-        }),
-      );
-      latestStateRef.current = state;
-      setRoomState(state);
-      checkNewTurnResult(state);
-      if (!isAnimatingRef.current) {
-        syncFieldsFromState(state);
-      }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleOnlineReplace = async (benchIndex) => {
-    if (isSubmitting) return;
-    const idx = Number(benchIndex);
-    if (!Number.isInteger(idx) || idx < 0) return;
-    setIsSubmitting(true);
-    setError("");
-    try {
-      const nextState = unwrapState(
-        await submitReplace(roomCode, myPlayer, idx),
-      );
-      latestStateRef.current = nextState;
-      setRoomState(nextState);
-      syncFieldsFromState(nextState);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleOnlineRematch = async () => {
-    if (isSubmitting) return;
-    setIsSubmitting(true);
-    setError("");
-    try {
-      const nextState = unwrapState(
-        await requestRematch(roomCode, myPlayer),
-      );
-      sequenceIdRef.current += 1;
-      lastPlayedTurnRef.current = 0;
-      // 再戦時にターン目スプラッシュが再発火するよう、キー履歴をリセット
-      lastSplashKeyRef.current = "";
-      setSplash(null);
-      setPendingIndex(null);
-      setTimingTarget(null);
-      setSelectedMoveKind("normal");
-      setAnimState(INITIAL_ANIM_STATE);
-      setIsAnimating(false);
-      isAnimatingRef.current = false;
-      setMessage("");
-      latestStateRef.current = nextState;
-      setRoomState(nextState);
-      syncFieldsFromState(nextState);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  const {
+    handleConfirm,
+    handleTimingComplete,
+    handleOnlineReplace,
+    handleOnlineRematch,
+  } = useRoomActions({
+    roomCode,
+    myPlayer,
+    isSubmitting,
+    pendingIndex,
+    timingTarget,
+    latestStateRef,
+    sequenceIdRef,
+    lastPlayedTurnRef,
+    lastSplashKeyRef,
+    isAnimatingRef,
+    setIsSubmitting,
+    setRoomState,
+    setPendingIndex,
+    setTimingTarget,
+    setSelectedMoveKind,
+    setAnimState,
+    setSplash,
+    setIsAnimating,
+    setMessage,
+    setError,
+    syncFieldsFromState,
+    checkNewTurnResult,
+  });
 
   const mySide = roomState?.players?.[myPlayer];
   const oppSide = roomState?.players?.[oppPlayer];
@@ -438,46 +357,20 @@ export default function OnlineBattleScreen({
   // 技が 1 つしかないポケモン選択時は空キーで、lastSpokenKeyRef を上書きしないことで
   // キャンセル時の再選択でターン開始ボイスが再発火しないよう抑止する。
   useEffect(() => {
-    let key = "";
-    let voiceKey = "";
-    if (!isAnimating) {
-      if (status === "SELECT" && !hasSelected) {
-        if (pendingIndex !== null) {
-          const targetPoke = displayMyField[pendingIndex];
-          const remUses = mySide?.gimmickUses ?? 2;
-          if (targetPoke && canUseGimmick(targetPoke, remUses)) {
-            key = `move-choice:my:${turn}:${pendingIndex}`;
-            voiceKey = "select_move_choice";
-          }
-        } else {
-          key = `select:my:${turn}`;
-          // ターン目番号のボイスは 1〜5 のみ生成済みのため、範囲外は汎用ボイスでフォールバック
-          voiceKey =
-            turn >= maxTurns
-              ? "turn_final"
-              : turn <= 5
-                ? `turn_my_${turn}`
-                : "turn_my";
-        }
-      } else if (status === "SELECT" && hasSelected) {
-        key = `select:opp-wait:${turn}`;
-        voiceKey = "wait_opp";
-      } else if (showMyReplaceModal) {
-        key = `replace:my:${turn}`;
-        voiceKey = "replace_my";
-      } else if (waitingOppReplace) {
-        key = `replace:opp-wait:${turn}`;
-        voiceKey = "replace_opp";
-      } else if (status === "RESULT" && battleResultData) {
-        key = `result:${battleResultData.winner}`;
-        voiceKey =
-          battleResultData.winner === myPlayer
-            ? "win_my"
-            : battleResultData.winner === "DRAW"
-              ? "draw"
-              : "lose_my";
-      }
-    }
+    const { key, voiceKey } = computePhaseVoice({
+      isAnimating,
+      status,
+      hasSelected,
+      showMyReplaceModal,
+      waitingOppReplace,
+      pendingIndex,
+      myField: displayMyField,
+      gimmickUses: mySide?.gimmickUses,
+      turn,
+      maxTurns,
+      myPlayer,
+      battleResult: battleResultData,
+    });
     if (key && key !== lastSpokenKeyRef.current) {
       lastSpokenKeyRef.current = key;
       speakKey(voiceKey);
@@ -498,47 +391,18 @@ export default function OnlineBattleScreen({
   // displayMyField のような 1 秒ポーリングで参照が変わる状態には依存させず、
   // キーが変化しただけで発火（ポーリング再描画・選択やり直しでの再発火を防止）。
   useEffect(() => {
-    if (isAnimating) return;
-    let next = null;
-    if (status === "SELECT" && !hasSelected) {
-      next = {
-        key: "select:my:" + turn,
-        title:
-          turn >= maxTurns
-            ? t("splash.finalTurn")
-            : t("splash.turnNumber", { turn }),
-        subtitle: t("splash.turnSub", { turn, maxTurns }),
-        variant: myVariant,
-      };
-    } else if (status === "SELECT" && hasSelected) {
-      next = {
-        key: "select:wait:" + turn,
-        title: t("splash.waitOpponent"),
-        subtitle: "",
-        variant: "neutral",
-      };
-    } else if (showMyReplaceModal) {
-      next = {
-        key: "replace:my:" + turn,
-        title: t("splash.replaceYour"),
-        subtitle: t("splash.replaceSub"),
-        variant: myVariant,
-      };
-    } else if (waitingOppReplace) {
-      next = {
-        key: "replace:wait:" + turn,
-        title: t("splash.waitOppReplace"),
-        subtitle: "",
-        variant: "neutral",
-      };
-    } else if (status === "RESULT" && battleResultData) {
-      next = {
-        key: "result:" + battleResultData.winner,
-        title: t("splash.battleFinish"),
-        subtitle: "",
-        variant: "gold",
-      };
-    }
+    const next = computePhaseSplash({
+      isAnimating,
+      status,
+      hasSelected,
+      showMyReplaceModal,
+      waitingOppReplace,
+      turn,
+      maxTurns,
+      variant: myVariant,
+      t,
+      battleResult: battleResultData,
+    });
     if (next && next.key !== lastSplashKeyRef.current) {
       lastSplashKeyRef.current = next.key;
       setSplash(next);

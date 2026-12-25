@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { evaluateMegaShoot } from "../../utils/battleLogic.js";
-import { playUiSfx, playCutInSfx } from "../../utils/battleSfx.js";
+import { playUiSfx } from "../../utils/battleSfx.js";
+import { useGimmickResult } from "../../hooks/useGimmickResult.js";
 import { useI18n } from "../../i18n/i18n.jsx";
 import "./MegaShootModal.css";
 
 const TIME_LIMIT_MS = 4000;
-const RESULT_SHOW_MS = 550;
 const TOTAL_TARGETS = 3;
 // 発射とみなす最小の上方向スワイプ量（px）。
 // 静止タップの震えで誤発射しないようにする。
@@ -14,25 +14,21 @@ const FLIGHT_MS = 200;
 
 export default function MegaShootModal({ isOpen, onComplete }) {
   const { t } = useI18n();
-  const [phase, setPhase] = useState("playing");
+  const { phase, result, judgedRef, complete, reset, clearResultTimer } =
+    useGimmickResult(onComplete);
   const [timeLeft, setTimeLeft] = useState(TIME_LIMIT_MS);
-  const [result, setResult] = useState(null);
   const [flight, setFlight] = useState(null);
   const [hitFlags, setHitFlags] = useState([false, false, false]);
 
-  const judgedRef = useRef(false);
   const hitsRef = useRef(0);
   const hitRef = useRef([false, false, false]);
   const flightActiveRef = useRef(false);
   const startRef = useRef(0);
   const rafRef = useRef(0);
   const flightTimerRef = useRef(0);
-  const resultTimerRef = useRef(0);
   const pointerStartRef = useRef(null);
   const orbRef = useRef(null);
   const targetRefs = useRef([]);
-  const onCompleteRef = useRef(onComplete);
-  onCompleteRef.current = onComplete;
 
   const reducedMotion =
     typeof window.matchMedia === "function" &&
@@ -40,20 +36,12 @@ export default function MegaShootModal({ isOpen, onComplete }) {
 
   const finish = (r) => {
     if (judgedRef.current) return;
-    judgedRef.current = true;
     flightActiveRef.current = false;
     cancelAnimationFrame(rafRef.current);
     window.clearTimeout(flightTimerRef.current);
-    window.clearTimeout(resultTimerRef.current);
-    setResult(r);
+    clearResultTimer();
     setFlight(null);
-    setPhase("result");
-    if (r.rank === "PERFECT") playCutInSfx();
-    else if (r.rank === "GOOD") playUiSfx("confirm");
-    else playUiSfx("cancel");
-    resultTimerRef.current = window.setTimeout(() => {
-      onCompleteRef.current?.(r);
-    }, RESULT_SHOW_MS);
+    complete(r);
   };
 
   // スワイプ方向のレイと各標的の円交差で命中判定。
@@ -143,15 +131,13 @@ export default function MegaShootModal({ isOpen, onComplete }) {
 
   useEffect(() => {
     if (!isOpen) return undefined;
-    judgedRef.current = false;
+    reset();
     hitsRef.current = 0;
     hitRef.current = [false, false, false];
     flightActiveRef.current = false;
     pointerStartRef.current = null;
     setHitFlags([false, false, false]);
     setTimeLeft(TIME_LIMIT_MS);
-    setPhase("playing");
-    setResult(null);
     setFlight(null);
     startRef.current = performance.now();
 
@@ -173,7 +159,7 @@ export default function MegaShootModal({ isOpen, onComplete }) {
     return () => {
       cancelAnimationFrame(rafRef.current);
       window.clearTimeout(flightTimerRef.current);
-      window.clearTimeout(resultTimerRef.current);
+      clearResultTimer();
       window.removeEventListener("pointerup", onPointerUp);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

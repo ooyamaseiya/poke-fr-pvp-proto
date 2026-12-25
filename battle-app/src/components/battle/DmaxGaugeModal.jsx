@@ -1,49 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import { evaluateDmaxGauge } from "../../utils/battleLogic.js";
-import { playUiSfx, playCutInSfx } from "../../utils/battleSfx.js";
+import { useGimmickResult } from "../../hooks/useGimmickResult.js";
 import { useI18n } from "../../i18n/i18n.jsx";
 import "./DmaxGaugeModal.css";
 
 // 片道 550ms の三角波で往復させる（reduced-motion でも操作の核なので動かす）
 const TRIP_MS = 550;
-const RESULT_SHOW_MS = 550;
 
 export default function DmaxGaugeModal({ isOpen, onComplete }) {
   const { t } = useI18n();
-  const [phase, setPhase] = useState("playing");
-  const [result, setResult] = useState(null);
+  const { phase, result, judgedRef, complete, reset, clearResultTimer } =
+    useGimmickResult(onComplete);
   const [position, setPosition] = useState(0);
 
-  const judgedRef = useRef(false);
   const positionRef = useRef(0);
   const rafRef = useRef(0);
-  const resultTimerRef = useRef(0);
   const startRef = useRef(0);
-  const onCompleteRef = useRef(onComplete);
-  onCompleteRef.current = onComplete;
 
   const judge = () => {
     if (judgedRef.current) return;
-    judgedRef.current = true;
     cancelAnimationFrame(rafRef.current);
-    const r = evaluateDmaxGauge(positionRef.current);
-    setResult(r);
     setPosition(positionRef.current);
-    setPhase("result");
-    if (r.rank === "PERFECT") playCutInSfx();
-    else if (r.rank === "GOOD") playUiSfx("confirm");
-    else playUiSfx("cancel");
-    resultTimerRef.current = window.setTimeout(() => {
-      onCompleteRef.current?.(r);
-    }, RESULT_SHOW_MS);
+    complete(evaluateDmaxGauge(positionRef.current));
   };
 
   useEffect(() => {
     if (!isOpen) return undefined;
-    judgedRef.current = false;
+    reset();
     positionRef.current = 0;
-    setPhase("playing");
-    setResult(null);
     setPosition(0);
     startRef.current = performance.now();
 
@@ -67,7 +51,7 @@ export default function DmaxGaugeModal({ isOpen, onComplete }) {
 
     return () => {
       cancelAnimationFrame(rafRef.current);
-      window.clearTimeout(resultTimerRef.current);
+      clearResultTimer();
       window.removeEventListener("keydown", onKeyDown);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
