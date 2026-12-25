@@ -46,6 +46,11 @@ const {
   getEffectiveAttacker,
   hasMegaForm,
   MAX_TURNS,
+  TIEBREAK_CHOICES,
+  TIEBREAK_MAX_ROUNDS,
+  TIEBREAK_TIMEOUT_MS,
+  judgeTiebreak,
+  pickRandomTiebreakChoice,
 } = mod;
 
 // ---- 補助：ポケモン生成 ----
@@ -796,6 +801,41 @@ const T6 = 6;
     "turnOrder: ギミック未発動は通常 spd（2 < 3）で後攻",
     determineTurnOrder(getEffectiveAttacker(p1, false), getEffectiveAttacker(p2, false)).first === "P2",
   );
+}
+
+// ===================== judgeTiebreak（タイプ3すくみ） =====================
+// 定数
+check("TIEBREAK_CHOICES は ほのお / みず / くさ の3手", Array.isArray(TIEBREAK_CHOICES) && TIEBREAK_CHOICES.length === 3 && TIEBREAK_CHOICES.includes("ほのお") && TIEBREAK_CHOICES.includes("みず") && TIEBREAK_CHOICES.includes("くさ"));
+check("TIEBREAK_MAX_ROUNDS === 5", TIEBREAK_MAX_ROUNDS === 5);
+check("TIEBREAK_TIMEOUT_MS === 10000", TIEBREAK_TIMEOUT_MS === 10_000);
+
+// あいこ（3パターン）
+check("judgeTiebreak: 同型ほのお×ほのお = DRAW", judgeTiebreak("ほのお", "ほのお") === "DRAW");
+check("judgeTiebreak: 同型みず×みず = DRAW", judgeTiebreak("みず", "みず") === "DRAW");
+check("judgeTiebreak: 同型くさ×くさ = DRAW", judgeTiebreak("くさ", "くさ") === "DRAW");
+
+// P1 勝ち（3パターン：ほのお > くさ / くさ > みず / みず > ほのお）
+check("judgeTiebreak: ほのお vs くさ = P1", judgeTiebreak("ほのお", "くさ") === "P1");
+check("judgeTiebreak: くさ vs みず = P1", judgeTiebreak("くさ", "みず") === "P1");
+check("judgeTiebreak: みず vs ほのお = P1", judgeTiebreak("みず", "ほのお") === "P1");
+
+// P2 勝ち（3パターン：逆方向）
+check("judgeTiebreak: くさ vs ほのお = P2", judgeTiebreak("くさ", "ほのお") === "P2");
+check("judgeTiebreak: みず vs くさ = P2", judgeTiebreak("みず", "くさ") === "P2");
+check("judgeTiebreak: ほのお vs みず = P2", judgeTiebreak("ほのお", "みず") === "P2");
+
+// pickRandomTiebreakChoice：TIEBREAK_CHOICES のいずれかを返す
+{
+  const set = new Set();
+  for (let i = 0; i < 100; i++) {
+    const c = pickRandomTiebreakChoice();
+    if (!TIEBREAK_CHOICES.includes(c)) {
+      check("pickRandomTiebreakChoice: 範囲外の値を返さない", false);
+      break;
+    }
+    set.add(c);
+  }
+  check("pickRandomTiebreakChoice: 乱数で3手のいずれかを返す（100回で3種揃う）", set.size === 3);
 }
 
 console.log(`\n=== UNIT RESULT: ${pass} passed, ${fail} failed ===`);

@@ -330,6 +330,30 @@ export function determineTurnOrder(p1Pokemon, p2Pokemon) {
   };
 }
 
+// タイプ3すくみ（同速先攻ミニゲーム）：すばやさが同じ場合の先攻を
+// 年齢差・通信ラグに頼らず決める。サーバー・モック・フロント・単体テスト
+// で共有する純粋関数・定数。
+export const TIEBREAK_CHOICES = ["ほのお", "みず", "くさ"];
+export const TIEBREAK_MAX_ROUNDS = 5;
+export const TIEBREAK_TIMEOUT_MS = 10_000;
+
+// 相性：ほのお > くさ > みず > ほのお。同型なら引き分け。
+export function judgeTiebreak(p1Choice, p2Choice) {
+  if (p1Choice === p2Choice) return "DRAW";
+  if (
+    (p1Choice === "ほのお" && p2Choice === "くさ") ||
+    (p1Choice === "くさ" && p2Choice === "みず") ||
+    (p1Choice === "みず" && p2Choice === "ほのお")
+  ) {
+    return "P1";
+  }
+  return "P2";
+}
+
+export function pickRandomTiebreakChoice() {
+  return TIEBREAK_CHOICES[Math.floor(Math.random() * TIEBREAK_CHOICES.length)];
+}
+
 export function countAlive(field, bench) {
   const fieldAlive = field.filter((p) => !p.isFainted).length;
   return fieldAlive + bench.length;

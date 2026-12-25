@@ -143,6 +143,14 @@ export function submitReplace(roomCode, player, benchIndex) {
   });
 }
 
+// タイプ3すくみ（同速先攻）の手送信
+export function submitTiebreak(roomCode, player, choice) {
+  return postJson(`/${encodeURIComponent(roomCode)}/tiebreak`, {
+    player,
+    choice,
+  });
+}
+
 export function requestRematch(roomCode, player) {
   return postJson(`/${encodeURIComponent(roomCode)}/rematch`, { player });
 }

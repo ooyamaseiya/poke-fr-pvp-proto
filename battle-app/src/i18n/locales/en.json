@@ -126,6 +126,14 @@
     "megaSpdChange": "Speed {from}→{to}",
     "megaTypeChange": "Type {from}→{to}"
   },
+  "tiebreak": {
+    "title": "Same Speed Showdown!",
+    "hint": "Pick a type to win the first strike!",
+    "round": "{round} / {max}",
+    "drawMsg": "It's a tie! Again!",
+    "waitOpp": "Waiting for the opponent...",
+    "timeLeft": "{sec}s"
+  },
   "gimmickTiming": {
     "title": "Z-Power Tuning!",
     "hint": "Tap when the rings line up!",

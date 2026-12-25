@@ -16,6 +16,7 @@ import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
 import GimmickMiniGameModal from "./battle/GimmickMiniGameModal.jsx";
 import PhaseSplashOverlay from "./battle/PhaseSplashOverlay.jsx";
+import TiebreakModal from "./battle/TiebreakModal.jsx";
 import "./BattleScreen.css";
 import BenchSelectModal from "./BenchSelectModal.jsx";
 import ResultModal from "./ResultModal.jsx";
@@ -293,6 +294,7 @@ export default function OnlineBattleScreen({
   const {
     handleConfirm,
     handleTimingComplete,
+    handleTiebreakSelect,
     handleOnlineReplace,
     handleOnlineRematch,
   } = useRoomActions({
@@ -344,6 +346,8 @@ export default function OnlineBattleScreen({
     !isAnimating &&
     status === "RESULT" &&
     roomState?.battleResult !== null;
+  const showTiebreakModal =
+    !isAnimating && status === "TIEBREAK" && Boolean(roomState?.tiebreak);
 
   const pendingPokemon =
     pendingIndex !== null ? displayMyField[pendingIndex] : null;
@@ -546,6 +550,13 @@ export default function OnlineBattleScreen({
             : ""
         }
         onComplete={handleTimingComplete}
+      />
+
+      <TiebreakModal
+        isOpen={showTiebreakModal}
+        tiebreak={roomState?.tiebreak}
+        onSelect={handleTiebreakSelect}
+        disabled={isSubmitting}
       />
 
       <BenchSelectModal

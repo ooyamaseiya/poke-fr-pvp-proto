@@ -19,6 +19,11 @@ import {
   hasMegaForm,
   applyGimmickForm,
   getEffectiveAttacker,
+  TIEBREAK_CHOICES,
+  TIEBREAK_MAX_ROUNDS,
+  TIEBREAK_TIMEOUT_MS,
+  judgeTiebreak,
+  pickRandomTiebreakChoice,
 } from "../../src/utils/battleLogic.js";
 
 // ---------------------------------------------------------------------------
@@ -40,6 +45,12 @@ let mockConfig = {
   movesResponse: null,
   forceErrors: {},
   delayMs: 0,
+  // 同速先攻ミニゲーム（タイプ3すくみ）のテスト制御。
+  // デフォルト false で従来通り「同速は P1 先攻」の決定論的挙動を維持し、
+  // 既存 E2E を壊さない。true のときだけ TIEBREAK フェーズへ遷移する。
+  enableTiebreak: false,
+  // CPU（P2）の手を固定したい場合に指定（null なら乱数）。
+  cpuTiebreakChoice: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -254,7 +265,7 @@ function resolveGimmickTransform(field, idx, didUseGimmick) {
 /**
  * 1ターンの解決（決定論的：同速は常に P1 先攻、固定ダメージ）。
  */
-function resolveTurn(room, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = false, p1GimmickRank = "", p2GimmickRank = "") {
+function resolveTurn(room, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = false, p1GimmickRank = "", p2GimmickRank = "", forcedFirstPlayer = null) {
   // 呼び出し元（resolveCurrentTurn）はフラットなオブジェクト
   // { p1Field, p2Field, p1Bench, p2Bench, p1InitialTotal, p2InitialTotal, turn } を渡す。
   let p1Field = room.p1Field;
@@ -276,8 +287,16 @@ function resolveTurn(room, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = fa
     !p2Field[p2Sel].hasUsedGimmick;
   const p1Pokemon = getEffectiveAttacker(p1Field[p1Sel], p1ValidGimmick);
   const p2Pokemon = getEffectiveAttacker(p2Field[p2Sel], p2ValidGimmick);
+  // forcedFirstPlayer：タイプ3すくみの勝者（または最終ランダム）を先攻に指定。
+  // 指定があればすばやさ比較を無視してそのプレイヤーを先攻（isTie: true）。
   let turnOrder;
-  if (p1Pokemon.spd > p2Pokemon.spd) {
+  if (forcedFirstPlayer) {
+    turnOrder = {
+      first: forcedFirstPlayer,
+      second: forcedFirstPlayer === "P1" ? "P2" : "P1",
+      isTie: true,
+    };
+  } else if (p1Pokemon.spd > p2Pokemon.spd) {
     turnOrder = { first: "P1", second: "P2", isTie: false };
   } else if (p2Pokemon.spd > p1Pokemon.spd) {
     turnOrder = { first: "P2", second: "P1", isTie: false };
@@ -438,7 +457,7 @@ function runCpuAutoActions(room) {
         const roll = Math.random();
         room.P2.gimmickRank = roll < 0.2 ? "PERFECT" : roll < 0.6 ? "GOOD" : "MISS";
       }
-      resolveCurrentTurn(room);
+      resolveBothSelections(room);
     }
   }
 
@@ -462,7 +481,7 @@ function runCpuAutoActions(room) {
   }
 }
 
-function resolveCurrentTurn(room) {
+function resolveCurrentTurn(room, forcedFirstPlayer = null) {
   const p1Sel = room.P1.selectedIndex;
   const p2Sel = room.P2.selectedIndex;
   const p1UseGimmick = Boolean(room.P1.useGimmick);
@@ -484,7 +503,8 @@ function resolveCurrentTurn(room) {
     p1UseGimmick,
     p2UseGimmick,
     p1GimmickRank,
-    p2GimmickRank
+    p2GimmickRank,
+    forcedFirstPlayer
   );
   room.P1.field = res.p1Field;
   room.P2.field = res.p2Field;
@@ -514,6 +534,111 @@ function resolveCurrentTurn(room) {
   room.updatedAt = Date.now();
 }
 
+// ---------------------------------------------------------------------------
+// タイプ3すくみ（同速先攻ミニゲーム）
+// ---------------------------------------------------------------------------
+
+// 両者の選択が揃ったときの「同速」判定：メガ後 spd を用いる（getEffectiveAttacker）。
+function isSpeedTie(room) {
+  const p1Sel = room.P1.selectedIndex;
+  const p2Sel = room.P2.selectedIndex;
+  const p1 = getEffectiveAttacker(room.P1.field[p1Sel], Boolean(room.P1.useGimmick));
+  const p2 = getEffectiveAttacker(room.P2.field[p2Sel], Boolean(room.P2.useGimmick));
+  return p1.spd === p2.spd;
+}
+
+function startTiebreak(room) {
+  room.status = "TIEBREAK";
+  room.tiebreak = {
+    round: 1,
+    deadlineAt: Date.now() + TIEBREAK_TIMEOUT_MS,
+    choices: { P1: null, P2: null },
+    lastResult: null,
+  };
+}
+
+// CPU（P2）の手：テストでは固定値を優先し、未指定なら乱数。
+function getCpuTiebreakChoice() {
+  return mockConfig.cpuTiebreakChoice ?? pickRandomTiebreakChoice();
+}
+
+function applyCpuTiebreak(room) {
+  if (room.mode === "cpu") {
+    room.tiebreak.choices.P2 = getCpuTiebreakChoice();
+  }
+}
+
+// 両者の手が揃った TIEBREAK を判定して進める。
+// 勝者 / 最終ランダム：勝者を先攻でターン解決。あいこ：round<5 なら次ラウンドへ、
+// round>=5（最大5回）ならランダムで先攻を決めてターン解決。
+function resolveTiebreak(room) {
+  const p1Choice = room.tiebreak.choices.P1;
+  const p2Choice = room.tiebreak.choices.P2;
+  const outcome = judgeTiebreak(p1Choice, p2Choice);
+  if (outcome === "P1" || outcome === "P2") {
+    room.tiebreak = null;
+    resolveCurrentTurn(room, outcome);
+    runCpuAutoActions(room);
+    return;
+  }
+  // 引き分け
+  if (room.tiebreak.round < TIEBREAK_MAX_ROUNDS) {
+    room.tiebreak.lastResult = { p1Choice, p2Choice, outcome: "DRAW" };
+    room.tiebreak.round += 1;
+    room.tiebreak.choices = { P1: null, P2: null };
+    room.tiebreak.deadlineAt = Date.now() + TIEBREAK_TIMEOUT_MS;
+    applyCpuTiebreak(room);
+    room.updatedAt = Date.now();
+  } else {
+    const winner = Math.random() < 0.5 ? "P1" : "P2";
+    room.tiebreak = null;
+    resolveCurrentTurn(room, winner);
+    runCpuAutoActions(room);
+  }
+}
+
+// 期限切れの TIEBREAK は未選択側にランダム補完して確定させる。
+// ポーリング（GET）と /tiebreak 送信の両方で呼ぶ。
+function autoAdvanceTiebreak(room) {
+  if (room.status === "TIEBREAK" && Date.now() > room.tiebreak.deadlineAt) {
+    const tb = room.tiebreak;
+    for (const key of ["P1", "P2"]) {
+      if (tb.choices[key] === null) tb.choices[key] = pickRandomTiebreakChoice();
+    }
+    room.updatedAt = Date.now();
+    resolveTiebreak(room);
+  }
+}
+
+// /tiebreak 送信：期限切れなら未選択側を乱数補完し、両者の手が揃ったら判定。
+function submitTiebreakChoice(room, player, choice) {
+  const tb = room.tiebreak;
+  if (Date.now() > tb.deadlineAt) {
+    for (const key of ["P1", "P2"]) {
+      if (tb.choices[key] === null) tb.choices[key] = pickRandomTiebreakChoice();
+    }
+  }
+  if (tb.choices[player] === null) {
+    tb.choices[player] = choice;
+  }
+  room.updatedAt = Date.now();
+  if (tb.choices.P1 !== null && tb.choices.P2 !== null) {
+    resolveTiebreak(room);
+  }
+}
+
+// 両者選択揃い：同速なら TIEBREAK、それ以外なら従来通りターン解決。
+// /select（pvp）と runCpuAutoActions（cpu）の両方から呼ぶ。
+function resolveBothSelections(room) {
+  if (mockConfig.enableTiebreak && isSpeedTie(room)) {
+    startTiebreak(room);
+    applyCpuTiebreak(room);
+    room.updatedAt = Date.now();
+  } else {
+    resolveCurrentTurn(room);
+  }
+}
+
 function performReplace(room, player, benchIndex) {
   const side = room[player];
   const faintedIndex = side.field.findIndex((p) => p.isFainted);
@@ -541,6 +666,7 @@ function resetToSelect(room) {
   room.pendingReplaces = { P1: false, P2: false };
   room.lastTurnResult = null;
   room.battleResult = null;
+  room.tiebreak = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -549,6 +675,7 @@ function resetToSelect(room) {
 function serializeRoomForPlayer(room, viewer) {
   const isBattlePhase =
     room.status === "SELECT" || room.status === "REPLACE" || room.status === "RESULT";
+  const opp = viewer === "P1" ? "P2" : "P1";
 
   const sideView = (key) => {
     const side = room[key];
@@ -584,6 +711,19 @@ function serializeRoomForPlayer(room, viewer) {
     },
     lastTurnResult: room.lastTurnResult,
     battleResult: room.battleResult,
+    // 相手の手自体は隠す（myChoice / oppHasSelected のみ）。TIEBREAK 中の状態。
+    tiebreak:
+      room.status === "TIEBREAK"
+        ? {
+            round: room.tiebreak.round,
+            maxRounds: TIEBREAK_MAX_ROUNDS,
+            deadlineAt: room.tiebreak.deadlineAt,
+            myChoice: room.tiebreak.choices[viewer] ?? null,
+            hasSelected: room.tiebreak.choices[viewer] !== null,
+            oppHasSelected: room.tiebreak.choices[opp] !== null,
+            lastResult: room.tiebreak.lastResult,
+          }
+        : null,
   };
 }
 
@@ -692,6 +832,7 @@ export function createMockBattleServer() {
         pendingReplaces: { P1: false, P2: false },
         lastTurnResult: null,
         battleResult: null,
+        tiebreak: null,
         mode,
         aiLevel,
         P1: makePlayerState(true),
@@ -776,6 +917,8 @@ export function createMockBattleServer() {
       res.status(404).json({ error: "ルームが見つかりません" });
       return;
     }
+    // 期限切れの TIEBREAK はポーリング時にサーバー側で確定させる
+    autoAdvanceTiebreak(room);
     const player = req.query.player;
     const viewer = isPlayer(player) ? player : "SPECTATOR";
     res.status(200).json(serializeRoomForPlayer(room, viewer));
@@ -865,8 +1008,37 @@ export function createMockBattleServer() {
         return;
       }
 
-      // 両者選択揃い：resolveTurn を実行
-      resolveCurrentTurn(room);
+      // 両者選択揃い：同速なら TIEBREAK、それ以外で resolveTurn を実行
+      resolveBothSelections(room);
+      res.status(200).json({
+        roomCode: room.code,
+        player: body.player,
+        state: serializeRoomForPlayer(room, body.player),
+      });
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message || "サーバー内部エラー" });
+    }
+  });
+
+  // POST /api/rooms/:code/tiebreak — タイプ3すくみ（同速先攻）の手送信
+  // リクエストボディ：{ player: 'P1'|'P2', choice: 'ほのお'|'みず'|'くさ' }
+  app.post("/api/rooms/:code/tiebreak", async (req, res) => {
+    await sleep(mockConfig.delayMs);
+    try {
+      const body = req.body || {};
+      if (!isPlayer(body.player)) throw { status: 400, message: "player は P1 または P2 である必要があります" };
+      const room = rooms.get(req.params.code);
+      if (!room) throw { status: 404, message: "ルームが見つかりません" };
+      if (room.mode === "cpu" && body.player === "P2") {
+        throw { status: 400, message: "CPUモードのルームでは P2（CPU）の操作はできません" };
+      }
+      if (room.status !== "TIEBREAK") {
+        throw { status: 400, message: "現在 TIEBREAK フェーズでないため選択できません" };
+      }
+      if (!TIEBREAK_CHOICES.includes(body.choice)) {
+        throw { status: 400, message: "choice が不正です" };
+      }
+      submitTiebreakChoice(room, body.player, body.choice);
       res.status(200).json({
         roomCode: room.code,
         player: body.player,
@@ -952,6 +1124,7 @@ export function createMockBattleServer() {
       room.pendingReplaces = { P1: false, P2: false };
       room.lastTurnResult = null;
       room.battleResult = null;
+      room.tiebreak = null;
       room.status = "SELECT";
       room.updatedAt = Date.now();
       res.status(200).json({
@@ -997,6 +1170,8 @@ export function createMockBattleServer() {
     if (body.movesResponse !== undefined) mockConfig.movesResponse = body.movesResponse;
     if (body.forceErrors !== undefined) mockConfig.forceErrors = body.forceErrors;
     if (body.delayMs !== undefined) mockConfig.delayMs = body.delayMs;
+    if (body.enableTiebreak !== undefined) mockConfig.enableTiebreak = body.enableTiebreak;
+    if (body.cpuTiebreakChoice !== undefined) mockConfig.cpuTiebreakChoice = body.cpuTiebreakChoice;
     res.status(200).json({ ok: true });
   });
 
@@ -1009,6 +1184,8 @@ export function createMockBattleServer() {
       movesResponse: null,
       forceErrors: {},
       delayMs: 0,
+      enableTiebreak: false,
+      cpuTiebreakChoice: null,
     };
     res.status(200).json({ ok: true });
   });

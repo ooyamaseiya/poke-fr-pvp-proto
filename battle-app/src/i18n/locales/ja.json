@@ -126,6 +126,14 @@
     "megaSpdChange": "すばやさ {from}→{to}",
     "megaTypeChange": "タイプ {from}→{to}"
   },
+  "tiebreak": {
+    "title": "どうそく しょうぶ！",
+    "hint": "3つの たいぷで せんこうを きめる！",
+    "round": "{round} / {max}",
+    "drawMsg": "あいこ！ もういちど！",
+    "waitOpp": "あいての せんたくまち…",
+    "timeLeft": "{sec}秒"
+  },
   "gimmickTiming": {
     "title": "Zパワー チューニング！",
     "hint": "リングが ちかいときに タップしてね！",

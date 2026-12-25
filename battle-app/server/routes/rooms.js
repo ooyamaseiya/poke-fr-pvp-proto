@@ -10,6 +10,7 @@ import {
   registerTeam,
   selectPokemon,
   replacePokemon,
+  submitTiebreak,
   rematch,
   serializeRoomForPlayer,
   RoomError,
@@ -147,6 +148,25 @@ router.post('/:code/select', (req, res) => {
       body.gimmickChargeMult,
       body.gimmickRank,
     );
+    res.status(200).json({
+      roomCode: room.code,
+      player: body.player,
+      state: serializeRoomForPlayer(room, body.player),
+    });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// POST /api/rooms/:code/tiebreak — タイプ3すくみ（同速先攻）の手送信
+// リクエストボディ：{ player: 'P1'|'P2', choice: 'ほのお'|'みず'|'くさ' }
+router.post('/:code/tiebreak', (req, res) => {
+  try {
+    const body = req.body || {};
+    if (!isPlayer(body.player)) {
+      throw new RoomError(400, 'player は P1 または P2 である必要があります');
+    }
+    const room = submitTiebreak(req.params.code, body.player, body.choice);
     res.status(200).json({
       roomCode: room.code,
       player: body.player,

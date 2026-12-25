@@ -1,0 +1,107 @@
+/* タイプ3すくみ（同速先攻ミニゲーム）：3タイプの選択ボタンと10秒カウントダウン */
+
+.tiebreak-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 24, 0.78);
+}
+
+.tiebreak-window {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 28px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1b2140, #10142c);
+  border: 2px solid rgba(125, 227, 240, 0.6);
+  box-shadow: 0 0 26px rgba(125, 227, 240, 0.28);
+  animation: tiebreak-pop 260ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+@keyframes tiebreak-pop {
+  0% {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.tiebreak-title {
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #7de3f0;
+  text-shadow: 0 0 8px rgba(125, 227, 240, 0.6);
+}
+
+.tiebreak-round {
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  color: #ffd700;
+}
+
+.tiebreak-time {
+  font-size: 22px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.tiebreak-draw {
+  font-size: 15px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  color: #ffd700;
+}
+
+.tiebreak-wait {
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  font-size: 15px;
+  color: #cfd6ff;
+}
+
+.tiebreak-buttons {
+  display: flex;
+  gap: 14px;
+}
+
+.tiebreak-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 18px;
+  min-width: 92px;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+}
+
+.tiebreak-btn:active {
+  transform: translateY(2px);
+}
+
+.tiebreak-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tiebreak-window {
+    animation: none;
+  }
+}

@@ -9,9 +9,17 @@ import {
   initFieldPokemon,
   countAlive,
   resolveTurn,
+  getEffectiveAttacker,
   MAX_TURNS,
 } from './battleEngine.js';
 import { chooseAttackIndex, chooseBenchIndex } from '../cpuAgent.js';
+import {
+  TIEBREAK_CHOICES,
+  TIEBREAK_MAX_ROUNDS,
+  TIEBREAK_TIMEOUT_MS,
+  judgeTiebreak,
+  pickRandomTiebreakChoice,
+} from '../../src/utils/battleLogic.js';
 
 // ルームのTTL：30分間操作がない古いルームは自動削除
 const ROOM_TTL_MS = 30 * 60 * 1000;
@@ -109,6 +117,7 @@ function resetToSelect(room) {
   room.pendingReplaces = { P1: false, P2: false };
   room.lastTurnResult = null;
   room.battleResult = null;
+  room.tiebreak = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -188,7 +197,10 @@ export function createRoom(arg) {
 export function getRoom(code) {
   cleanupStaleRooms();
   const room = rooms.get(code);
-  return room || null;
+  if (!room) return null;
+  // 期限切れの TIEBREAK はポーリング（GET）時にサーバー側で確定させる
+  autoAdvanceTiebreak(room);
+  return room;
 }
 
 /** P2 が合言葉で入室する */
@@ -255,6 +267,7 @@ export function serializeRoomForPlayer(room, viewer) {
     room.status === 'SELECT' ||
     room.status === 'REPLACE' ||
     room.status === 'RESULT';
+  const opp = viewer === 'P1' ? 'P2' : 'P1';
 
   const sideView = (key) => {
     const side = room[key];
@@ -290,6 +303,19 @@ export function serializeRoomForPlayer(room, viewer) {
     },
     lastTurnResult: room.lastTurnResult,
     battleResult: room.battleResult,
+    // 相手の手自体は隠す（myChoice / oppHasSelected のみ）。TIEBREAK 中の状態。
+    tiebreak:
+      room.status === 'TIEBREAK'
+        ? {
+            round: room.tiebreak.round,
+            maxRounds: TIEBREAK_MAX_ROUNDS,
+            deadlineAt: room.tiebreak.deadlineAt,
+            myChoice: room.tiebreak.choices[viewer] ?? null,
+            hasSelected: room.tiebreak.choices[viewer] !== null,
+            oppHasSelected: room.tiebreak.choices[opp] !== null,
+            lastResult: room.tiebreak.lastResult,
+          }
+        : null,
   };
 }
 
@@ -303,7 +329,7 @@ export function serializeRoomForPlayer(room, viewer) {
  * 'RESULT'）・turn を更新する。selectedIndex は null にリセットされる。
  * selectPokemon と runCpuAutoActions の両方から呼ぶ。
  */
-function resolveCurrentTurn(room) {
+function resolveCurrentTurn(room, forcedFirstPlayer = null) {
   const p1Sel = room.P1.selectedIndex;
   const p2Sel = room.P2.selectedIndex;
   const p1UseGimmick = Boolean(room.P1.useGimmick);
@@ -330,6 +356,7 @@ function resolveCurrentTurn(room) {
     p2GimmickChargeMult,
     p1GimmickRank,
     p2GimmickRank,
+    forcedFirstPlayer,
   );
   room.P1.field = res.p1Field;
   room.P2.field = res.p2Field;
@@ -360,6 +387,104 @@ function resolveCurrentTurn(room) {
     room.status = 'SELECT';
   }
   room.updatedAt = Date.now();
+}
+
+// ---------------------------------------------------------------------------
+// タイプ3すくみ（同速先攻ミニゲーム）
+// ---------------------------------------------------------------------------
+
+// 両者の選択が揃ったときの「同速」判定：メガ後 spd を用いる（getEffectiveAttacker）。
+function isSpeedTie(room) {
+  const p1Sel = room.P1.selectedIndex;
+  const p2Sel = room.P2.selectedIndex;
+  const p1 = getEffectiveAttacker(room.P1.field[p1Sel], Boolean(room.P1.useGimmick));
+  const p2 = getEffectiveAttacker(room.P2.field[p2Sel], Boolean(room.P2.useGimmick));
+  return p1.spd === p2.spd;
+}
+
+function startTiebreak(room) {
+  room.status = 'TIEBREAK';
+  room.tiebreak = {
+    round: 1,
+    deadlineAt: Date.now() + TIEBREAK_TIMEOUT_MS,
+    choices: { P1: null, P2: null },
+    lastResult: null,
+  };
+}
+
+// 両者の手が揃った TIEBREAK を判定して進める。
+// 勝者 / 最終ランダム：勝者を先攻でターン解決。あいこ：round<5 なら次ラウンドへ、
+// round>=5（最大5回）ならランダムで先攻を決めてターン解決。
+function resolveTiebreak(room) {
+  const p1Choice = room.tiebreak.choices.P1;
+  const p2Choice = room.tiebreak.choices.P2;
+  const outcome = judgeTiebreak(p1Choice, p2Choice);
+  if (outcome === 'P1' || outcome === 'P2') {
+    room.tiebreak = null;
+    resolveCurrentTurn(room, outcome);
+    runCpuAutoActions(room);
+    return;
+  }
+  // 引き分け
+  if (room.tiebreak.round < TIEBREAK_MAX_ROUNDS) {
+    room.tiebreak.lastResult = { p1Choice, p2Choice, outcome: 'DRAW' };
+    room.tiebreak.round += 1;
+    room.tiebreak.choices = { P1: null, P2: null };
+    room.tiebreak.deadlineAt = Date.now() + TIEBREAK_TIMEOUT_MS;
+    if (room.mode === 'cpu') {
+      room.tiebreak.choices.P2 = pickRandomTiebreakChoice();
+    }
+    room.updatedAt = Date.now();
+  } else {
+    const winner = Math.random() < 0.5 ? 'P1' : 'P2';
+    room.tiebreak = null;
+    resolveCurrentTurn(room, winner);
+    runCpuAutoActions(room);
+  }
+}
+
+// 期限切れの TIEBREAK は未選択側にランダム補完して確定させる。
+// ポーリング（getRoom）と /tiebreak 送信の両方で呼ぶ。
+function autoAdvanceTiebreak(room) {
+  if (room.status === 'TIEBREAK' && Date.now() > room.tiebreak.deadlineAt) {
+    const tb = room.tiebreak;
+    for (const key of ['P1', 'P2']) {
+      if (tb.choices[key] === null) tb.choices[key] = pickRandomTiebreakChoice();
+    }
+    room.updatedAt = Date.now();
+    resolveTiebreak(room);
+  }
+}
+
+// /tiebreak 送信：期限切れなら未選択側を乱数補完し、両者の手が揃ったら判定。
+function submitTiebreakChoice(room, player, choice) {
+  const tb = room.tiebreak;
+  if (Date.now() > tb.deadlineAt) {
+    for (const key of ['P1', 'P2']) {
+      if (tb.choices[key] === null) tb.choices[key] = pickRandomTiebreakChoice();
+    }
+  }
+  if (tb.choices[player] === null) {
+    tb.choices[player] = choice;
+  }
+  room.updatedAt = Date.now();
+  if (tb.choices.P1 !== null && tb.choices.P2 !== null) {
+    resolveTiebreak(room);
+  }
+}
+
+// 両者選択揃い：同速なら TIEBREAK、それ以外なら従来通りターン解決。
+// selectPokemon（pvp）と runCpuAutoActions（cpu）の両方から呼ぶ。
+function resolveBothSelections(room) {
+  if (isSpeedTie(room)) {
+    startTiebreak(room);
+    if (room.mode === 'cpu') {
+      room.tiebreak.choices.P2 = pickRandomTiebreakChoice();
+    }
+    room.updatedAt = Date.now();
+  } else {
+    resolveCurrentTurn(room);
+  }
 }
 
 // 目押し追加倍率は 1.0 / 1.1 / 1.25 のみ許可（不正値は 1.0 に丸める）
@@ -450,8 +575,8 @@ export function selectPokemon(code, player, index, useGimmick = false, gimmickCh
     return room;
   }
 
-  // 両者選択揃い：resolveTurn を実行
-  resolveCurrentTurn(room);
+  // 両者選択揃い：同速なら TIEBREAK、それ以外で resolveTurn を実行
+  resolveBothSelections(room);
   return room;
 }
 
@@ -507,7 +632,7 @@ export function runCpuAutoActions(room) {
         room.P2.gimmickChargeMult = cpuGimmick.gimmickChargeMult;
         room.P2.gimmickRank = cpuGimmick.gimmickRank;
       }
-      resolveCurrentTurn(room);
+      resolveBothSelections(room);
     }
   }
 
@@ -577,6 +702,29 @@ export function replacePokemon(code, player, benchIndex) {
 }
 
 /**
+ * タイプ3すくみ（同速先攻）の手送信。
+ * 期限切れなら未選択側を乱数補完し、両者の手が揃ったら判定して
+ * ターン解決（または次ラウンド）へ進める。
+ */
+export function submitTiebreak(code, player, choice) {
+  const room = getRoom(code);
+  if (!room) throw new RoomError(404, 'ルームが見つかりません');
+  if (!isPlayer(player)) throw new RoomError(400, 'player は P1 または P2 である必要があります');
+  // CPU モード：P2（CPU）はサーバーが自動操作するためクライアント操作不可
+  if (room.mode === 'cpu' && player === 'P2') {
+    throw new RoomError(400, 'CPUモードのルームでは P2（CPU）の操作はできません');
+  }
+  if (room.status !== 'TIEBREAK') {
+    throw new RoomError(400, '現在 TIEBREAK フェーズでないため選択できません');
+  }
+  if (!TIEBREAK_CHOICES.includes(choice)) {
+    throw new RoomError(400, 'choice が不正です');
+  }
+  submitTiebreakChoice(room, player, choice);
+  return room;
+}
+
+/**
  * 同じルームで再戦。
  * 登録済みパーティを使って initSideState で両者の HP・疲労・ターン数（1）・
  * lastTurnResult・battleResult を初期化し、status = 'SELECT' に戻す。
@@ -601,6 +749,7 @@ export function rematch(code, player) {
   room.pendingReplaces = { P1: false, P2: false };
   room.lastTurnResult = null;
   room.battleResult = null;
+  room.tiebreak = null;
   room.status = 'SELECT';
   room.updatedAt = Date.now();
   return room;

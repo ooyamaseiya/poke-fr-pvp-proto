@@ -3,6 +3,7 @@ import {
   requestRematch,
   submitReplace,
   submitSelect,
+  submitTiebreak,
 } from "../utils/roomApi.js";
 
 const unwrapState = (res) => res?.state ?? res;
@@ -119,6 +120,27 @@ export function useRoomActions({
     }
   };
 
+  const handleTiebreakSelect = async (choice) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setError("");
+    try {
+      const state = unwrapState(
+        await submitTiebreak(roomCode, myPlayer, choice),
+      );
+      latestStateRef.current = state;
+      setRoomState(state);
+      checkNewTurnResult(state);
+      if (!isAnimatingRef.current) {
+        syncFieldsFromState(state);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleOnlineRematch = async () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
@@ -152,6 +174,7 @@ export function useRoomActions({
   return {
     handleConfirm,
     handleTimingComplete,
+    handleTiebreakSelect,
     handleOnlineReplace,
     handleOnlineRematch,
   };

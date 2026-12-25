@@ -545,6 +545,7 @@ export function resolveTurn(
   p2GimmickChargeMult = 1,
   p1GimmickRank = '',
   p2GimmickRank = '',
+  forcedFirstPlayer = null,
 ) {
   let p1Field = roomState.p1Field;
   let p2Field = roomState.p2Field;
@@ -554,11 +555,19 @@ export function resolveTurn(
   const p2InitialTotal = roomState.p2InitialTotal;
   const turn = roomState.turn;
 
-   // 1. すばやさ比較で先攻・後攻を決定（発動ターンからメガ後 spd で判定）
-  const turnOrder = determineTurnOrder(
-    getEffectiveAttacker(p1Field[p1Sel], p1UseGimmick),
-    getEffectiveAttacker(p2Field[p2Sel], p2UseGimmick),
-  );
+   // 1. すばやさ比較で先攻・後攻を決定（発動ターンからメガ後 spd で判定）。
+// forcedFirstPlayer（タイプ3すくみの勝者 / 最終ランダム）が指定されていれば
+// すばやさ比較を無視してそのプレイヤーを先攻（isTie: true）にする。
+  const turnOrder = forcedFirstPlayer
+    ? {
+        first: forcedFirstPlayer,
+        second: forcedFirstPlayer === 'P1' ? 'P2' : 'P1',
+        isTie: true,
+      }
+    : determineTurnOrder(
+        getEffectiveAttacker(p1Field[p1Sel], p1UseGimmick),
+        getEffectiveAttacker(p2Field[p2Sel], p2UseGimmick),
+      );
   const firstPlayer = turnOrder.first;
   const secondPlayer = turnOrder.second;
   const firstSel = firstPlayer === 'P1' ? p1Sel : p2Sel;
