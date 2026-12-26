@@ -26,6 +26,13 @@ async function gotoLobby(page) {
   await expect(page.locator(".lobby-code-input")).toBeVisible();
 }
 
+// 共通ヘルパー：タイトル → CPUロビー（.lobby-cpu 表示）
+async function gotoCpuLobby(page) {
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "CPUと たいせん" }).click();
+  await expect(page.locator(".lobby-cpu")).toBeVisible();
+}
+
 test.beforeEach(async ({ request }) => {
   // 各テストケース開始前にモック状態を初期化（Battle / OCR 双方）
   await request.post(`${BATTLE_BASE}/__mock/reset`);
@@ -58,7 +65,7 @@ test("POST /api/rooms 500 注入 → エラー表示（クラッシュしない�
   });
   expect(cfgRes.status()).toBe(200);
 
-  await gotoLobby(page);
+  await gotoCpuLobby(page);
   await page.getByRole("button", { name: "CPUと たいせん" }).click();
   await expect(page.locator(".lobby-error")).toBeVisible();
   const errText = (await page.locator(".lobby-error").innerText()).trim();
@@ -80,7 +87,7 @@ test("CPU対戦 1試合完走 → リザルト → 再戦", async ({ page, reque
   });
   expect(cfgRes.status()).toBe(200);
 
-  await gotoLobby(page);
+  await gotoCpuLobby(page);
 
   // CPUルーム作成
   await page.getByRole("button", { name: "CPUと たいせん" }).click();

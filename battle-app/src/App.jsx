@@ -5,7 +5,7 @@ import { useI18n } from "./i18n/i18n.jsx";
 import { playBgm, stopBgm } from "./utils/battleBgm.js";
 import { playUiSfx } from "./utils/battleSfx.js";
 
-function ModeSelectScreen({ onSelectOnline }) {
+function ModeSelectScreen({ onSelectOnline, onSelectCpu }) {
   const { lang, setLang, t } = useI18n();
   return (
     <div className="window">
@@ -22,6 +22,13 @@ function ModeSelectScreen({ onSelectOnline }) {
           onClick={onSelectOnline}
         >
           {t("app.modeOnline")}
+        </button>
+        <button
+          className="btn btn-primary"
+          data-sfx="confirm"
+          onClick={onSelectCpu}
+        >
+          {t("app.modeCpu")}
         </button>
       </div>
       <div className="lang-switch">
@@ -56,6 +63,11 @@ export default function App() {
   const startOnline = useCallback(() => {
     setOnlineReady(null);
     setPhase("ONLINE_LOBBY");
+  }, []);
+
+  const startCpu = useCallback(() => {
+    setOnlineReady(null);
+    setPhase("CPU_LOBBY");
   }, []);
 
   const backToTitle = useCallback(() => {
@@ -101,7 +113,21 @@ export default function App() {
   let screen;
   switch (phase) {
     case "MODE":
-      screen = <ModeSelectScreen onSelectOnline={startOnline} />;
+      screen = (
+        <ModeSelectScreen
+          onSelectOnline={startOnline}
+          onSelectCpu={startCpu}
+        />
+      );
+      break;
+    case "CPU_LOBBY":
+      screen = (
+        <OnlineLobbyScreen
+          mode="cpu"
+          onBack={backToTitle}
+          onBattleReady={handleBattleReady}
+        />
+      );
       break;
     case "ONLINE_LOBBY":
       screen = (

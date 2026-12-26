@@ -7,6 +7,12 @@ import {
   fetchRoomState,
   submitRoomTeam,
 } from "../utils/roomApi.js";
+import {
+  saveOnlineSession,
+  loadOnlineSession,
+  loadLatestOnlineSession,
+  clearOnlineSession,
+} from "../utils/onlineSession.js";
 import { useI18n } from "../i18n/i18n.jsx";
 import { speakKey, stopSpeaking } from "../utils/battleTts.js";
 import "./OnlineLobbyScreen.css";
@@ -16,9 +22,15 @@ const POLL_INTERVAL_MS = 1000;
 /**
  * オンラインロビー画面：入室メニュー → ルーム待機＆パーティ登録 →
  * 両者準備完了（status === 'SELECT'）で onBattleReady
+ * mode: "pvp"（ルーム作成・参加）| "cpu"（CPU 対戦のみ）
  */
-export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
+export default function OnlineLobbyScreen({
+  onBack,
+  onBattleReady,
+  mode = "pvp",
+}) {
   const { t } = useI18n();
+  const isCpuModeMenu = mode === "cpu";
   const [roomCode, setRoomCode] = useState(null);
   const [player, setPlayer] = useState(null); // 'P1' | 'P2'
   const [roomState, setRoomState] = useState(null);
@@ -93,6 +105,13 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
         if (cancelled) return;
         // 404（ルームがTTLで消えた）／つうしんエラー：ポーリングを停止して案内
         stop();
+        if (
+          err.message === "ルームが見つかりません" ||
+          err.message === "HTTP 404"
+        ) {
+          // 存在しないルームのセッションを残すと次回誤って復帰先になる
+          clearOnlineSession(roomCode);
+        }
         setError(t("lobby.errDisconnected", { detail: err.message }));
       }
     };
@@ -115,6 +134,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       setRoomCode(result.roomCode);
       setPlayer("P1");
       setRoomState(result.state);
+      saveOnlineSession(result.roomCode, "P1");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -122,11 +142,58 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
     }
   }, [isWorking]);
 
+  // レジューム共通処理：joinRoom 呼び出し前に保存セッションがあればこちらを呼ぶ。
+  // 404 のときはセッションを削除し、存在しないルームを復帰先にしない
+  const resumeRoom = useCallback(
+    async (code, savedPlayer) => {
+      if (isWorking) return;
+      setIsWorking(true);
+      setError("");
+      try {
+        const state = await fetchRoomState(code, savedPlayer);
+        saveOnlineSession(code, savedPlayer);
+        if (
+          ["SELECT", "TIEBREAK", "REPLACE", "RESULT"].includes(state.status) &&
+          !battleReadyRef.current
+        ) {
+          battleReadyRef.current = true;
+          onBattleReady({
+            roomCode: code,
+            player: savedPlayer,
+            initialRoomState: state,
+          });
+          return;
+        }
+        setRoomCode(code);
+        setPlayer(savedPlayer);
+        setRoomState(state);
+      } catch (err) {
+        if (
+          err.message === "ルームが見つかりません" ||
+          err.message === "HTTP 404"
+        ) {
+          clearOnlineSession(code);
+          setError(t("lobby.errResumeNotFound"));
+        } else {
+          setError(err.message);
+        }
+      } finally {
+        setIsWorking(false);
+      }
+    },
+    [isWorking, onBattleReady, t]
+  );
+
   const handleJoin = useCallback(async () => {
     if (isWorking) return;
     const code = joinCode.trim();
     if (!/^\d{4}$/.test(code)) {
       setError(t("lobby.errInvalidCode"));
+      return;
+    }
+    const savedSession = loadOnlineSession(code);
+    if (savedSession) {
+      await resumeRoom(code, savedSession.player);
       return;
     }
     setIsWorking(true);
@@ -136,12 +203,19 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       setRoomCode(result.roomCode);
       setPlayer("P2");
       setRoomState(result.state);
+      saveOnlineSession(result.roomCode, "P2");
     } catch (err) {
+      if (
+        err.message === "ルームが見つかりません" ||
+        err.message === "HTTP 404"
+      ) {
+        clearOnlineSession(code);
+      }
       setError(err.message);
     } finally {
       setIsWorking(false);
     }
-  }, [isWorking, joinCode]);
+  }, [isWorking, joinCode, resumeRoom, t]);
 
   const handleCreateCpu = useCallback(async () => {
     if (isWorking) return;
@@ -152,6 +226,7 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
       setRoomCode(result.roomCode);
       setPlayer("P1");
       setRoomState(result.state);
+      saveOnlineSession(result.roomCode, "P1");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -201,83 +276,106 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   }
 
   if (roomCode === null) {
+    const latestSession = isCpuModeMenu ? null : loadLatestOnlineSession();
     return (
       <div className="window">
-        <div className="window-title">{t("lobby.title")}</div>
-        <p className="window-subtitle">
-          {t("lobby.subtitleLine1")}
-          <br />
-          {t("lobby.subtitleLine2")}
-        </p>
-
-        <div className="lobby-actions">
-          <button
-            className="btn btn-primary"
-            data-sfx="confirm"
-            onClick={handleCreate}
-            disabled={isWorking}
-          >
-            {t("lobby.createBtn")}
-          </button>
+        <div className="window-title">
+          {t(isCpuModeMenu ? "lobby.cpuLabel" : "lobby.title")}
         </div>
+        {!isCpuModeMenu && (
+          <p className="window-subtitle">
+            {t("lobby.subtitleLine1")}
+            <br />
+            {t("lobby.subtitleLine2")}
+          </p>
+        )}
 
-        <div className="lobby-join">
-          <p className="lobby-join-label">{t("lobby.joinLabel")}</p>
-          <input
-            className="lobby-code-input"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            maxLength={4}
-            value={joinCode}
-            onChange={(e) =>
-              setJoinCode(e.target.value.replace(/\D/g, "").slice(0, 4))
-            }
-            placeholder={t("lobby.codePlaceholder")}
-            aria-label={t("lobby.codeAria")}
-          />
-          <button
-            className="btn"
-            data-sfx="confirm"
-            onClick={handleJoin}
-            disabled={isWorking || joinCode.length !== 4}
-          >
-            {t("lobby.joinBtn")}
-          </button>
-        </div>
-
-        <div className="lobby-cpu">
-          <p className="lobby-cpu-label">{t("lobby.cpuLabel")}</p>
-          <div className="lobby-ai-toggle" role="radiogroup" aria-label={t("lobby.aiLevelAria")}>
-            <label>
-              <input
-                type="radio"
-                name="aiLevel"
-                value="random"
-                checked={aiLevel === "random"}
-                onChange={() => setAiLevel("random")}
-              />
-              {t("lobby.aiRandom")}
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="aiLevel"
-                value="normal"
-                checked={aiLevel === "normal"}
-                onChange={() => setAiLevel("normal")}
-              />
-              {t("lobby.aiNormal")}
-            </label>
+        {isCpuModeMenu ? (
+          <div className="lobby-cpu">
+            <div className="lobby-ai-toggle" role="radiogroup" aria-label={t("lobby.aiLevelAria")}>
+              <label>
+                <input
+                  type="radio"
+                  name="aiLevel"
+                  value="random"
+                  checked={aiLevel === "random"}
+                  onChange={() => setAiLevel("random")}
+                />
+                {t("lobby.aiRandom")}
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="aiLevel"
+                  value="normal"
+                  checked={aiLevel === "normal"}
+                  onChange={() => setAiLevel("normal")}
+                />
+                {t("lobby.aiNormal")}
+              </label>
+            </div>
+            <button
+              className="btn btn-primary"
+              data-sfx="confirm"
+              onClick={handleCreateCpu}
+              disabled={isWorking}
+            >
+              {t("lobby.cpuBtn")}
+            </button>
           </div>
-          <button
-            className="btn btn-primary"
-            data-sfx="confirm"
-            onClick={handleCreateCpu}
-            disabled={isWorking}
-          >
-            {t("lobby.cpuBtn")}
-          </button>
-        </div>
+        ) : (
+          <>
+            <div className="lobby-actions">
+              <button
+                className="btn btn-primary"
+                data-sfx="confirm"
+                onClick={handleCreate}
+                disabled={isWorking}
+              >
+                {t("lobby.createBtn")}
+              </button>
+            </div>
+
+            <div className="lobby-join">
+              <p className="lobby-join-label">{t("lobby.joinLabel")}</p>
+              <input
+                className="lobby-code-input"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4}
+                value={joinCode}
+                onChange={(e) =>
+                  setJoinCode(e.target.value.replace(/\D/g, "").slice(0, 4))
+                }
+                placeholder={t("lobby.codePlaceholder")}
+                aria-label={t("lobby.codeAria")}
+              />
+              <button
+                className="btn"
+                data-sfx="confirm"
+                onClick={handleJoin}
+                disabled={isWorking || joinCode.length !== 4}
+              >
+                {t("lobby.joinBtn")}
+              </button>
+            </div>
+
+            {latestSession && (
+              <div className="lobby-actions">
+                <button
+                  className="btn"
+                  data-sfx="confirm"
+                  onClick={() =>
+                    resumeRoom(latestSession.roomCode, latestSession.player)
+                  }
+                  disabled={isWorking}
+                >
+                  {t("lobby.resumeBtn", { code: latestSession.roomCode })}
+                </button>
+              </div>
+            )}
+          </>
+        )}
 
         {error && <p className="lobby-error">{error}</p>}
 
@@ -297,6 +395,10 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
   }
 
   const isCpuMode = roomState?.mode === "cpu";
+  // リロード後はローカルの myTeam が null になるため、サーバー側の
+  // hasTeam を正に「登録済み」とみなす（登録済みチームの再登録をさせない）
+  const hasMyTeam =
+    myTeam !== null || Boolean(roomState?.players?.[player]?.hasTeam);
   const aiLevelLabel =
     roomState?.aiLevel === "normal"
       ? t("lobby.aiLevelNormal")
@@ -354,58 +456,60 @@ export default function OnlineLobbyScreen({ onBack, onBattleReady }) {
 
       {error && <p className="lobby-error">{error}</p>}
 
-      {myTeam === null && !error ? (
-        <>
-          <p className="lobby-note">
-            {t("lobby.noteRegisterFirst")}
-            <br />
-            {t("lobby.noteNoWait")}
-          </p>
-          <div className="lobby-actions">
-            <button
-              className="btn btn-primary"
-              data-sfx="confirm"
-              onClick={() => {
-                setShowEntry(true);
-              }}
-            >
-              {t("lobby.registerTeamBtn")}
-            </button>
-          </div>
-        </>
-      ) : (
-        myTeam !== null && (
+      {!error &&
+        (hasMyTeam ? (
           <>
-            <div className="lobby-my-team">
-              <p className="lobby-my-team-title">
-                {t("lobby.myTeamTitle")}
-              </p>
-              {myTeam.map((p, i) => (
-                <div key={`${p.id ?? p.name}-${i}`} className="lobby-team-row">
-                  <span className="lobby-team-label">
-                    {i < LEAD_COUNT ? t("entry.slotLead") : t("entry.slotBench")}
-                  </span>
-                  {p.sprites?.front ? (
-                    <img
-                      className="pixel-img lobby-team-img"
-                      src={p.sprites.front}
-                      alt={p.name}
-                    />
-                  ) : null}
-                  <span>{p.name}</span>
-                </div>
-              ))}
-            </div>
+            {myTeam !== null && (
+              <div className="lobby-my-team">
+                <p className="lobby-my-team-title">
+                  {t("lobby.myTeamTitle")}
+                </p>
+                {myTeam.map((p, i) => (
+                  <div key={`${p.id ?? p.name}-${i}`} className="lobby-team-row">
+                    <span className="lobby-team-label">
+                      {i < LEAD_COUNT ? t("entry.slotLead") : t("entry.slotBench")}
+                    </span>
+                    {p.sprites?.front ? (
+                      <img
+                        className="pixel-img lobby-team-img"
+                        src={p.sprites.front}
+                        alt={p.name}
+                      />
+                    ) : null}
+                    <span>{p.name}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <p className="lobby-wait-msg">{waitMessage}</p>
           </>
-        )
-      )}
+        ) : (
+          <>
+            <p className="lobby-note">
+              {t("lobby.noteRegisterFirst")}
+              <br />
+              {t("lobby.noteNoWait")}
+            </p>
+            <div className="lobby-actions">
+              <button
+                className="btn btn-primary"
+                data-sfx="confirm"
+                onClick={() => {
+                  setShowEntry(true);
+                }}
+              >
+                {t("lobby.registerTeamBtn")}
+              </button>
+            </div>
+          </>
+        ))}
 
       <div className="lobby-actions">
         <button
           className="btn"
           data-sfx="cancel"
           onClick={() => {
+            if (roomCode) clearOnlineSession(roomCode);
             onBack();
           }}
         >

@@ -4,6 +4,7 @@
     "subtitleLine1": "2人で1つのスマホ、",
     "subtitleLine2": "1戦！",
     "modeOnline": "2だいで つうしんたいせん（オンライン）",
+    "modeCpu": "CPUと たいせん（1人テスト）",
     "credit": "VOICEVOX:ずんだもん"
   },
   "audio": {
@@ -60,6 +61,8 @@
     "codePlaceholder": "4桁",
     "codeAria": "ルームコード",
     "joinBtn": "さんか する",
+    "resumeBtn": "まえの ルーム（{code}）に もどる",
+    "errResumeNotFound": "ルームが みつかりませんでした（しゅうりょう した かのうせいが あります）",
     "cpuLabel": "CPUと たいせん（1人テスト）",
     "aiLevelAria": "AIレベル",
     "aiRandom": "ランダム（テスト用）",

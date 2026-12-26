@@ -20,16 +20,16 @@ function trackPageErrors(page) {
   return pageErrors;
 }
 
-// 共通ヘルパー：タイトル → オンラインロビー（.lobby-code-input 表示）
-async function gotoLobby(page) {
+// 共通ヘルパー：タイトル → CPUロビー（.lobby-cpu 表示）
+async function gotoCpuLobby(page) {
   await page.goto("/", { waitUntil: "networkidle" });
-  await page.getByText("2だいで つうしんたいせん（オンライン）").click();
-  await expect(page.locator(".lobby-code-input")).toBeVisible();
+  await page.getByRole("button", { name: "CPUと たいせん" }).click();
+  await expect(page.locator(".lobby-cpu")).toBeVisible();
 }
 
 // 共通ヘルパー：CPUルーム作成 → パーティ登録 → バトル開始（SELECT フェーズ）
 async function setupCpuBattle(page) {
-  await gotoLobby(page);
+  await gotoCpuLobby(page);
   await page.getByRole("button", { name: "CPUと たいせん" }).click();
   // ルーム作成後：待機画面で「パーティを とうろくする」ボタンが表示される
   await expect(page.getByText("パーティを とうろくする")).toBeVisible();
@@ -60,9 +60,9 @@ test("タイトル画面表示", async ({ page }) => {
   expect(pageErrors).toEqual([]);
 });
 
-test("オンラインロビー：AIレベル ふつう（AI）で CPUルーム作成（待機画面）", async ({ page }) => {
+test("CPUロビー：AIレベル ふつう（AI）で CPUルーム作成（待機画面）", async ({ page }) => {
   const pageErrors = trackPageErrors(page);
-  await gotoLobby(page);
+  await gotoCpuLobby(page);
 
   // AIレベルラジオ：デフォルトは「ランダム（テスト用）」
   await expect(page.getByRole("radio", { name: "ランダム（テスト用）" })).toBeChecked();
@@ -85,7 +85,7 @@ test("オンラインロビー：AIレベル ふつう（AI）で CPUルーム�
 
 test("エントリー：6スロット・手動追加・削除・おまかせ6たい", async ({ page }) => {
   const pageErrors = trackPageErrors(page);
-  await gotoLobby(page);
+  await gotoCpuLobby(page);
   await page.getByRole("button", { name: "CPUと たいせん" }).click();
   await expect(page.getByText("パーティを とうろくする")).toBeVisible();
   await page.getByText("パーティを とうろくする").click();

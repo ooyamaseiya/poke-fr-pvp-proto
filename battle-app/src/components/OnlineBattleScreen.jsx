@@ -11,6 +11,7 @@ import { useI18n } from "../i18n/i18n.jsx";
 import {
   fetchRoomState,
 } from "../utils/roomApi.js";
+import { clearOnlineSession } from "../utils/onlineSession.js";
 import BattleAudioControls from "./battle/BattleAudioControls.jsx";
 import BattleConfirmBox from "./battle/BattleConfirmBox.jsx";
 import BattleStage from "./battle/BattleStage.jsx";
@@ -65,7 +66,11 @@ export default function OnlineBattleScreen({
   } = useBattleAudio();
 
   const isAnimatingRef = useRef(false);
-  const lastPlayedTurnRef = useRef(0);
+  // リロード復帰時、initialRoomState.lastTurnResult は完了済みターンを含む。
+  // 0 のままだと復帰直後に過去の攻撃演出が再再生されるため turnNumber でスキップ
+  const lastPlayedTurnRef = useRef(
+    initialRoomState?.lastTurnResult?.turnNumber ?? 0
+  );
   const latestStateRef = useRef(initialRoomState);
   const sequenceIdRef = useRef(0);
   const lastSpokenKeyRef = useRef("");
@@ -275,6 +280,7 @@ export default function OnlineBattleScreen({
           err.message === "HTTP 404";
         if (roomMissing) {
           clearInterval(id);
+          clearOnlineSession(roomCode);
           setError(t("battle.errRoomNotFound"));
           return;
         }
@@ -321,6 +327,13 @@ export default function OnlineBattleScreen({
     syncFieldsFromState,
     checkNewTurnResult,
   });
+
+  // 明示的な離脱：レジュームセッションも削除し、次回訪問時に
+  // 終了済みルームを復帰先に提案しない
+  const handleBackToLobby = useCallback(() => {
+    clearOnlineSession(roomCode);
+    onBack();
+  }, [roomCode, onBack]);
 
   const mySide = roomState?.players?.[myPlayer];
   const oppSide = roomState?.players?.[oppPlayer];
@@ -490,7 +503,7 @@ export default function OnlineBattleScreen({
           <button
             className="battle-back"
             data-sfx="cancel"
-            onClick={onBack}
+            onClick={handleBackToLobby}
             disabled={isAnimating}
           >
             {t("battle.backBtn")}
@@ -575,7 +588,7 @@ export default function OnlineBattleScreen({
         p1RemainingHp={roomState?.battleResult?.p1RemainingHp ?? 0}
         p2RemainingHp={roomState?.battleResult?.p2RemainingHp ?? 0}
         onRematch={handleOnlineRematch}
-        onReturnTitle={onBack}
+        onReturnTitle={handleBackToLobby}
       />
     </div>
   );

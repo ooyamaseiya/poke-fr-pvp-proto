@@ -68,11 +68,13 @@ try {
     else { fail++; console.log(`FAIL: ${name}`); }
   };
 
-  // ---- 1. タイトル → オンライン ----
+  // ---- 1. タイトル ----
   await page.goto(VITE_BASE, { waitUntil: "networkidle" });
-  await page.getByText("2だいで つうしんたいせん（オンライン）").click();
 
-  // ---- 2. ロビー → CPUと たいせん ----
+  // ---- 2. タイトル → CPUと たいせん → CPUロビー ----
+  await page.getByRole("button", { name: "CPUと たいせん" }).click();
+
+  // ---- 2.5 CPUロビー → CPUルーム作成 ----
   await page.getByRole("button", { name: "CPUと たいせん" }).click();
 
   // ---- 3. ロビー待機（myTeam 未登録）→ パーティを とうろくする ----

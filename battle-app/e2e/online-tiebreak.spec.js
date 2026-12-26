@@ -17,10 +17,11 @@ function trackPageErrors(page) {
   return pageErrors;
 }
 
-async function gotoLobby(page) {
+// 共通ヘルパー：タイトル → CPUロビー（.lobby-cpu 表示）
+async function gotoCpuLobby(page) {
   await page.goto("/", { waitUntil: "networkidle" });
-  await page.getByText("2だいで つうしんたいせん（オンライン）").click();
-  await expect(page.locator(".lobby-code-input")).toBeVisible();
+  await page.getByRole("button", { name: "CPUと たいせん" }).click();
+  await expect(page.locator(".lobby-cpu")).toBeVisible();
 }
 
 test.beforeEach(async ({ request }) => {
@@ -44,7 +45,7 @@ test("同速ミニゲーム：TIEBREAK → 手送信 → ターン進行", async
   });
   expect(cfgRes.status()).toBe(200);
 
-  await gotoLobby(page);
+  await gotoCpuLobby(page);
 
   // CPUルーム作成
   await page.getByRole("button", { name: "CPUと たいせん" }).click();
@@ -166,7 +167,7 @@ test("同速ミニゲーム：引き分け → 次ラウンド", async ({ page, 
   });
   expect(cfgRes.status()).toBe(200);
 
-  await gotoLobby(page);
+  await gotoCpuLobby(page);
   await page.getByRole("button", { name: "CPUと たいせん" }).click();
   await expect(page.getByText("パーティを とうろくする")).toBeVisible();
 

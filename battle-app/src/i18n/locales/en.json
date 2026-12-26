@@ -4,6 +4,7 @@
     "subtitleLine1": "One smartphone,",
     "subtitleLine2": "one battle!",
     "modeOnline": "2-player online battle",
+    "modeCpu": "Battle vs CPU (1-player test)",
     "credit": "VOICEVOX:Zundamon"
   },
   "audio": {
@@ -60,6 +61,8 @@
     "codePlaceholder": "4 digits",
     "codeAria": "Room code",
     "joinBtn": "Join",
+    "resumeBtn": "Return to previous room ({code})",
+    "errResumeNotFound": "Room not found (the battle may have ended)",
     "cpuLabel": "Battle vs CPU (1-player test)",
     "aiLevelAria": "AI level",
     "aiRandom": "Random (for testing)",
