@@ -109,12 +109,74 @@ npm run dev
 
 ポケモン DB（SQLite）の登録・編集・削除をブラウザから GUI で行うことができます。
 
-### 起動方法
+### 起動方法（ローカル開発環境）
 
 1. **ターミナル 2（`npm run server`）** を起動します。
    - ※画像からのスペック自動取得機能を使う場合は、**ターミナル 1（Python 推論 API サーバー）** も起動しておきます。
 2. ブラウザで以下の URL にアクセスします。
    - **URL：** `http://localhost:3001/admin`
+
+### 本番環境（`battle-server` コンテナ）への接続方法（SSH ポートフォワーディング）
+
+本番環境（`docker-compose.yml`）では、`battle-server` を外部インターネットに直接公開せず、`127.0.0.1`（サーバー内部）にのみポートを公開し、**SSH ポートフォワーディング経由で安全にアクセス**する構成を推奨します。
+
+#### 1. `docker-compose.yml` の設定
+
+`battle-server` サービスに `127.0.0.1` バインドのポート設定を追加し、コンテナを再作成します。
+
+```yaml
+services:
+  battle-server:
+    # 既存のビルド・環境変数設定はそのまま
+    ports:
+      - "127.0.0.1:3001:3001"
+```
+
+```bash
+docker compose up -d battle-server
+```
+
+※ `3001` の部分は実際の `battle-server` が待ち受けているコンテナ内ポートに合わせてください。
+
+#### 2. 手元 PC から SSH トンネルを張る
+
+手元 PC のターミナルで以下のコマンドを実行します（SSH でログインできる一般ユーザーであれば、コンテナ実行ユーザーである必要はありません）。
+
+```bash
+ssh -N -L 3001:127.0.0.1:3001 ユーザー名@サーバーのIPまたはドメイン
+```
+
+- **鍵認証・カスタムポートを使う場合：**
+  ```bash
+  ssh -N -L 3001:127.0.0.1:3001 -i ~/.ssh/id_ed25519 -p 2222 ユーザー名@サーバーのIP
+  ```
+- **手元 PC の `3001` 番が既に使用中の場合**（ローカル開発サーバーと競合するときなど）は、左側のポート番号だけ変更します（この場合はブラウザで `http://localhost:13001/admin` を開きます）：
+  ```bash
+  ssh -N -L 13001:127.0.0.1:3001 ユーザー名@サーバーのIPまたはドメイン
+  ```
+
+#### 3. ブラウザで管理者コンソールを開く
+
+SSH コマンドを実行したままの状態で、手元 PC のブラウザから以下にアクセスします。
+
+- **URL：** `http://localhost:3001/admin`
+
+アドレスバーは `http://` のままですが、**インターネットを経由する区間は SSH で暗号化されている**ため安全に操作できます。作業終了後はターミナルで `Ctrl + C` を押してトンネルを閉じてください。
+
+#### 補足：`~/.ssh/config` に登録して簡単に接続する
+
+手元 PC の `~/.ssh/config` に以下を追記しておくと、`ssh -N poke-admin` だけで接続できます。
+
+```text
+Host poke-admin
+    HostName サーバーのIPまたはドメイン
+    User ユーザー名
+    Port 22
+    IdentityFile ~/.ssh/id_ed25519
+    LocalForward 3001 127.0.0.1:3001
+```
+
+※ 接続できない場合は、サーバー側の `/etc/ssh/sshd_config` で `AllowTcpForwarding no` が設定されていないか確認してください。
 
 ### 主な機能
 
@@ -356,7 +418,7 @@ await fetch("http://127.0.0.1:13001/__mock/config", {
 | **ポート競合（`EADDRINUSE`）**            | 環境変数でポートを変更：`MOCK_SERVER_PORT=13002 npm run mock:servers` / `MOCK_OCR_PORT=18002 npm run mock:servers`               |
 | **テスト途中で落ちた場合のプロセス残留**  | 必ず `try / finally` で `browser.close()`・`viteServer.kill()`・`mocks.close()` を実行すること。テンプレート（§9.3）に包含済み   |
 | **本番起動時の動作**                      | `API_PROXY_TARGET` を指定しなければ、従来どおり実サーバー（`http://localhost:3001`）に接続されます。モックサーバーは起動不要です |
-| **Playwright の Chromium が見つからない** | `PLAYWRIGHT_CHROMIUM_PATH` 環境変数でパスを指定：`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome npm run test:e2e`                |
+| **Playwright の Chromium が見つからない** | `PLAYWRIGHT_CHROMIUM_PATH` 環境変数でパスを指定：`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome npm run test:e2e`                     |
 
 ---
 
@@ -370,7 +432,7 @@ E2E テストは Playwright 公式テストランナー（`@playwright/test`）�
 | :----------------------------------------- | :---------------------------------------------------------------------------------------- |
 | `battle-app/playwright.config.js`          | Playwright 設定（`webServer` でモックサーバー＋Vite を自動起動、`workers: 1` の直列実行） |
 | `battle-app/e2e/mock-api.spec.js`          | モックサーバー API 疎通テスト（OCR / Battle / エラー注入）                                |
-| `battle-app/e2e/online-battle.spec.js`     | オンライン対戦 UI フロウテスト（ロビー・エントリー・HUD・仮選択・オーディオ・攻撃）      |
+| `battle-app/e2e/online-battle.spec.js`     | オンライン対戦 UI フロウテスト（ロビー・エントリー・HUD・仮選択・オーディオ・攻撃）       |
 | `battle-app/e2e/online-cpu-battle.spec.js` | CPU 対戦完走・再戦・ロビー異常系                                                          |
 
 ### 10.2 コマンドラインでの一括実行と HTML レポート
