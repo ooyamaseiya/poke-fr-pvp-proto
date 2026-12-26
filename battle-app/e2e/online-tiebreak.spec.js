@@ -80,12 +80,28 @@ test("同速ミニゲーム：TIEBREAK → 手送信 → ターン進行", async
   await expect(tiebreakModal).toBeVisible({ timeout: 5_000 });
   await expect(tiebreakModal.locator(".tiebreak-title")).toContainText("どうそく しょうぶ！");
 
+  // TIEBREAK 中もフィールドは空白になってはいけない（すくみ中にポケモンが消えるバグ）
+  await expect(page.locator(".battle-card")).toHaveCount(6);
+
   // 手送信：P1="みず"（みず > ほのお → P1 先攻）
   const tiebreakBtns = tiebreakModal.locator(".tiebreak-btn");
   await expect(tiebreakBtns).toHaveCount(3);
   // TypeBadge のラベルで識別：みず のボタン
   const mizuBtn = tiebreakBtns.filter({ hasText: "みず" });
   await mizuBtn.click();
+
+  // 先攻決定＋ターン演出完了後もカードが舞台に残っていること
+  await page
+    .waitForFunction(
+      () => {
+        const f = document.querySelector(".battle-field");
+        return f && f.dataset.battlePhase === "idle";
+      },
+      null,
+      { timeout: 30_000 },
+    )
+    .catch(() => {});
+  await expect(page.locator(".battle-card")).toHaveCount(6);
 
   // ターン進行：演出後 SELECT / REPLACE / RESULT へ
   const resultModal = page.locator(".result-modal");
@@ -174,6 +190,8 @@ test("同速ミニゲーム：引き分け → 次ラウンド", async ({ page, 
   // TIEBREAK モーダル → P1="ほのお"（CPU="ほのお" → DRAW）
   const tiebreakModal = page.locator(".tiebreak-modal");
   await expect(tiebreakModal).toBeVisible({ timeout: 5_000 });
+  // TIEBREAK 中もフィールドは空白になってはいけない
+  await expect(page.locator(".battle-card")).toHaveCount(6);
   const honoBtn = tiebreakModal.locator(".tiebreak-btn").filter({ hasText: "ほのお" });
   await honoBtn.click();
 
@@ -181,10 +199,25 @@ test("同速ミニゲーム：引き分け → 次ラウンド", async ({ page, 
   await expect(tiebreakModal).toBeVisible({ timeout: 5_000 });
   await expect(tiebreakModal.locator(".tiebreak-round")).toContainText("2 / 5");
   await expect(tiebreakModal.locator(".tiebreak-draw")).toContainText("あいこ");
+  // round 2 中もフィールドは空白になってはいけない
+  await expect(page.locator(".battle-card")).toHaveCount(6);
 
   // round 2：P1="みず"（みず > ほのお → P1 先攻）
   const mizuBtn = tiebreakModal.locator(".tiebreak-btn").filter({ hasText: "みず" });
   await mizuBtn.click();
+
+  // 先攻決定＋ターン演出完了後もカードが舞台に残っていること
+  await page
+    .waitForFunction(
+      () => {
+        const f = document.querySelector(".battle-field");
+        return f && f.dataset.battlePhase === "idle";
+      },
+      null,
+      { timeout: 30_000 },
+    )
+    .catch(() => {});
+  await expect(page.locator(".battle-card")).toHaveCount(6);
 
   // ターン進行
   await page

@@ -678,8 +678,10 @@ function resetToSelect(room) {
 // serializeRoomForPlayer（ブラインド仕様）
 // ---------------------------------------------------------------------------
 function serializeRoomForPlayer(room, viewer) {
+  // TIEBREAK は両者の選択確定後なので field は秘密ではなくなる（本番サーバーと同じ挙動）。
   const isBattlePhase =
-    room.status === "SELECT" || room.status === "REPLACE" || room.status === "RESULT";
+    room.status === "SELECT" || room.status === "REPLACE" || room.status === "RESULT" ||
+    room.status === "TIEBREAK";
   const opp = viewer === "P1" ? "P2" : "P1";
 
   const sideView = (key) => {

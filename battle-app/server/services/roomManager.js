@@ -262,12 +262,17 @@ function registerTeamInternal(room, player, team) {
  * - SELECT 中：相手の selectedIndex は隠す（hasSelected のみ返す）
  * - TEAM_SETUP 中：相手のパーティ詳細は伏せる（hasTeam のみ返す）
  * - 控えの詳細は本人視点のみ返す（相手は benchCount のみ）
+ * - TIEBREAK 中：field は公開（両者の選択が確定済みで秘密ではなくなったため。
+ *   隠すとクライアントの舞台が空白化し、演出中断時にポケモンが消えたままになる）
  */
 export function serializeRoomForPlayer(room, viewer) {
+  // TIEBREAK は両者が選択を確定した後のフェーズなので field はもはや秘密ではなく、
+  // 隠すとクライアントの舞台がすくみ中に空白化し、演出中断時にポケモンが消えたままになる。
   const isBattlePhase =
     room.status === 'SELECT' ||
     room.status === 'REPLACE' ||
-    room.status === 'RESULT';
+    room.status === 'RESULT' ||
+    room.status === 'TIEBREAK';
   const opp = viewer === 'P1' ? 'P2' : 'P1';
 
   const sideView = (key) => {

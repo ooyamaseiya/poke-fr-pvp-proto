@@ -298,6 +298,82 @@ try {
     });
   });
 
+  // ================= 9.5 タイプ3すくみ（同速先攻ミニゲーム） =================
+  // 全メンバー同速（spd 3）のチームで第二ルームを作成し、TIEBREAK 遷移・
+  // TIEBREAK 中の field 直列化（舞台が空白にならないこと）・確定後の無傷を検証する。
+  r = await api('POST', '/api/rooms', {});
+  const tbCode = r.data.roomCode;
+  r = await api('POST', `/api/rooms/${tbCode}/join`, {});
+  const TIE_TEAM = Array.from({ length: 6 }, (_, i) => ({
+    id: `TB-${i}`,
+    name: `TB-${i}`,
+    maxHp: 180,
+    atk: 40,
+    def: 100,
+    spd: 3,
+    moveName: '弱打撃',
+  }));
+  r = await api('POST', `/api/rooms/${tbCode}/team`, { player: 'P1', team: TIE_TEAM });
+  check('TB: P1 チーム登録は 200 を返す', () => assert.equal(r.status, 200));
+  r = await api('POST', `/api/rooms/${tbCode}/team`, { player: 'P2', team: TIE_TEAM });
+  check('TB: P2 チーム登録で SELECT へ遷移', () => assert.equal(r.data.state.status, 'SELECT'));
+
+  r = await api('POST', `/api/rooms/${tbCode}/select`, { player: 'P1', index: 0 });
+  check('TB: P1 選択のみでは SELECT のまま（TIEBREAK にならない）', () =>
+    assert.equal(r.data.state.status, 'SELECT'));
+  r = await api('POST', `/api/rooms/${tbCode}/select`, { player: 'P2', index: 0 });
+  check('TB: 同速の両者選択で TIEBREAK へ遷移', () =>
+    assert.equal(r.data.state.status, 'TIEBREAK'));
+  check('TB: TIEBREAK 状態に round / deadlineAt / 選択フラグが含まれる', () => {
+    const tb = r.data.state.tiebreak;
+    assert.equal(tb.round, 1);
+    assert.equal(tb.maxRounds, 5);
+    assert.ok(tb.deadlineAt > Date.now());
+    assert.equal(tb.hasSelected, false);
+    assert.equal(tb.oppHasSelected, false);
+  });
+  check('TB: TIEBREAK 中も field が直列化される（各3体、舞台が空白にならない）', () => {
+    assert.equal(r.data.state.players.P1.field.length, 3);
+    assert.equal(r.data.state.players.P2.field.length, 3);
+  });
+  check('TB: TIEBREAK 中の bench / benchCount / koCount は従来どおり（P2 視点）', () => {
+    assert.equal(r.data.state.players.P2.bench.length, 3);
+    assert.equal(r.data.state.players.P1.bench.length, 0);
+    assert.equal(r.data.state.players.P1.benchCount, 3);
+    assert.equal(r.data.state.players.P1.koCount, 0);
+    assert.equal(r.data.state.players.P2.koCount, 0);
+  });
+
+  r = await api('POST', `/api/rooms/${tbCode}/tiebreak`, { player: 'P1', choice: 'みず' });
+  check('TB: 片方の手送信のみでは TIEBREAK のまま', () =>
+    assert.equal(r.data.state.status, 'TIEBREAK'));
+  check('TB: 片方送信後でも field は直列化される', () => {
+    assert.equal(r.data.state.players.P1.field.length, 3);
+    assert.equal(r.data.state.players.P2.field.length, 3);
+  });
+  check('TB: 送信者の myChoice / hasSelected が反映される', () => {
+    const tb = r.data.state.tiebreak;
+    assert.equal(tb.myChoice, 'みず');
+    assert.equal(tb.hasSelected, true);
+    assert.equal(tb.oppHasSelected, false);
+  });
+
+  r = await api('POST', `/api/rooms/${tbCode}/tiebreak`, { player: 'P2', choice: 'ほのお' });
+  check('TB: 両者送信（みず > ほのお）で P1 先攻のターン解決 → SELECT', () => {
+    assert.equal(r.data.state.status, 'SELECT');
+    const tr = r.data.state.lastTurnResult;
+    assert.equal(tr.turnNumber, 1);
+    assert.equal(tr.turnOrder.first, 'P1');
+    assert.equal(tr.turnOrder.second, 'P2');
+    assert.equal(tr.turnOrder.isTie, true);
+  });
+  check('TB: 確定後も field が無傷（各3体・双方の全フィールドが 10 ダメージ）', () => {
+    assert.equal(r.data.state.players.P1.field.length, 3);
+    assert.equal(r.data.state.players.P2.field.length, 3);
+    r.data.state.players.P1.field.forEach((p) => assert.equal(p.currentHp, 170));
+    r.data.state.players.P2.field.forEach((p) => assert.equal(p.currentHp, 170));
+  });
+
   // ================= 10. 各種バリデーション =================
   r = await api('POST', `/api/rooms/${code}/team`, {
     player: 'P1',
