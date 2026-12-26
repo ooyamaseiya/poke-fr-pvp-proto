@@ -19,6 +19,7 @@ import {
   TIEBREAK_TIMEOUT_MS,
   judgeTiebreak,
   pickRandomTiebreakChoice,
+  cpuTiebreakChoiceForRound,
 } from '../../src/utils/battleLogic.js';
 
 // ルームのTTL：30分間操作がない古いルームは自動削除
@@ -304,6 +305,7 @@ export function serializeRoomForPlayer(room, viewer) {
     lastTurnResult: room.lastTurnResult,
     battleResult: room.battleResult,
     // 相手の手自体は隠す（myChoice / oppHasSelected のみ）。TIEBREAK 中の状態。
+    // lastResult は視点相対化（あなた/あいての手として表示するため）。
     tiebreak:
       room.status === 'TIEBREAK'
         ? {
@@ -313,7 +315,13 @@ export function serializeRoomForPlayer(room, viewer) {
             myChoice: room.tiebreak.choices[viewer] ?? null,
             hasSelected: room.tiebreak.choices[viewer] !== null,
             oppHasSelected: room.tiebreak.choices[opp] !== null,
-            lastResult: room.tiebreak.lastResult,
+            lastResult: room.tiebreak.lastResult
+              ? {
+                  myChoice: room.tiebreak.lastResult[viewer === 'P1' ? 'p1Choice' : 'p2Choice'],
+                  oppChoice: room.tiebreak.lastResult[viewer === 'P1' ? 'p2Choice' : 'p1Choice'],
+                  outcome: room.tiebreak.lastResult.outcome,
+                }
+              : null,
           }
         : null,
   };
@@ -432,7 +440,7 @@ function resolveTiebreak(room) {
     room.tiebreak.choices = { P1: null, P2: null };
     room.tiebreak.deadlineAt = Date.now() + TIEBREAK_TIMEOUT_MS;
     if (room.mode === 'cpu') {
-      room.tiebreak.choices.P2 = pickRandomTiebreakChoice();
+      room.tiebreak.choices.P2 = cpuTiebreakChoiceForRound(room.tiebreak.round);
     }
     room.updatedAt = Date.now();
   } else {
@@ -456,12 +464,15 @@ function autoAdvanceTiebreak(room) {
   }
 }
 
-// /tiebreak 送信：期限切れなら未選択側を乱数補完し、両者の手が揃ったら判定。
+// /tiebreak 送信：期限切れなら「未選択の相手側」のみを乱数補完して確定させる。
+// 送信者自身の手は常に尊重する（仕様：未選択だったプレイヤーのみ自動選択）。
 function submitTiebreakChoice(room, player, choice) {
   const tb = room.tiebreak;
   if (Date.now() > tb.deadlineAt) {
     for (const key of ['P1', 'P2']) {
-      if (tb.choices[key] === null) tb.choices[key] = pickRandomTiebreakChoice();
+      if (key !== player && tb.choices[key] === null) {
+        tb.choices[key] = pickRandomTiebreakChoice();
+      }
     }
   }
   if (tb.choices[player] === null) {
@@ -479,7 +490,7 @@ function resolveBothSelections(room) {
   if (isSpeedTie(room)) {
     startTiebreak(room);
     if (room.mode === 'cpu') {
-      room.tiebreak.choices.P2 = pickRandomTiebreakChoice();
+      room.tiebreak.choices.P2 = cpuTiebreakChoiceForRound(room.tiebreak.round);
     }
     room.updatedAt = Date.now();
   } else {

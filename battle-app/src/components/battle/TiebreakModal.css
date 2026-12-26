@@ -62,6 +62,15 @@
   font-weight: bold;
   letter-spacing: 1px;
   color: #ffd700;
+  text-align: center;
+}
+
+.tiebreak-last {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: normal;
+  letter-spacing: 0.5px;
+  color: #cfd6ff;
 }
 
 .tiebreak-wait {

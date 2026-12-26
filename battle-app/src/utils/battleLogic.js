@@ -354,6 +354,12 @@ export function pickRandomTiebreakChoice() {
   return TIEBREAK_CHOICES[Math.floor(Math.random() * TIEBREAK_CHOICES.length)];
 }
 
+// CPU（P2）のすくみの手：ほのの → みず → くさ の固定サイクルで、
+// 乱数に頼らず再現可能・予測可能にしたいため。
+export function cpuTiebreakChoiceForRound(round) {
+  return TIEBREAK_CHOICES[(round - 1) % TIEBREAK_CHOICES.length];
+}
+
 export function countAlive(field, bench) {
   const fieldAlive = field.filter((p) => !p.isFainted).length;
   return fieldAlive + bench.length;

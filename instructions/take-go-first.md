@@ -13,7 +13,7 @@
   - `みず`（`ほのお` に勝つ）
 - **あいこ時のルール**: 最大 **5回（ラウンド）** まで勝負する。5回目もあいこで決着がつかない場合はサーバー側でランダムに先攻を決定する。
 - **制限時間**: **10秒**。制限時間を超えて未選択だったプレイヤーは、サーバー側でランダムに自動選択する（クライアント側でもタイマー0で自動送信してよい）。
-- **CPU対戦**: P2（CPU）は `ほのお` / `みず` / `くさ` からランダムに選択する。
+- **CPU対戦**: P2（CPU）は `ほのお` → `みず` → `くさ` の**固定サイクル**で選択する（1ラウンド目=`ほのお`、2ラウンド目=`みず`、3ラウンド目=`くさ`、4ラウンド目以降は循環。乱数に頼らず再現可能・予測可能）。
 - **メガシンカとの兼ね合い**: メガシンカ発動時はメガ後の `spd` を用いて同速判定を行う（`getEffectiveAttacker`）。
 
 > **注記**: `.repomixignore` により `server/` 配下は解析対象外のため、実サーバー側（`server/`）の実装時は Step 2・Step 3 と同じ仕様で `e2e/mocks/mockBattleServer.js` と揃えること。
@@ -98,6 +98,12 @@ export function judgeTiebreak(p1Choice, p2Choice) {
 export function pickRandomTiebreakChoice() {
   return TIEBREAK_CHOICES[Math.floor(Math.random() * TIEBREAK_CHOICES.length)];
 }
+
+// CPU（P2）のすくみの手：ほのの → みず → くさ の固定サイクルで、
+// 乱数に頼らず再現可能・予測可能にしたいため。
+export function cpuTiebreakChoiceForRound(round) {
+  return TIEBREAK_CHOICES[(round - 1) % TIEBREAK_CHOICES.length];
+}
 ```
 
 ### Step 2: E2Eモックサーバーの対応（`e2e/mocks/mockBattleServer.js`）
@@ -112,10 +118,10 @@ export function pickRandomTiebreakChoice() {
 4. `resolveTurn` の引数に `forcedFirstPlayer = null` を追加し、指定されていればそのプレイヤーを `first` にする（`isTie: true`）。
 5. `POST /api/rooms/:code/select` で両者の選択が揃った際：
    - `mockConfig.enableTiebreak` が `true` かつ `p1Eff.spd === p2Eff.spd` であれば、`resolveCurrentTurn(room)` の代わりに `startTiebreak(room)` を呼んで `room.status = "TIEBREAK"` にする。
-   - CPUモード時は `startTiebreak(room)` 直後に P2（CPU）の選択を `mockConfig.cpuTiebreakChoice ?? pickRandomTiebreakChoice()` でセットしておく。
+   - CPUモード時は `startTiebreak(room)` 直後に P2（CPU）の選択を `mockConfig.cpuTiebreakChoice ?? cpuTiebreakChoiceForRound(room.tiebreak.round)`（固定サイクル）でセットしておく。
 6. `POST /api/rooms/:code/tiebreak` を実装する：
    - `room.status === "TIEBREAK"` かつ `TIEBREAK_CHOICES.includes(choice)` を検証する。
-   - 期限切れ（`Date.now() > room.tiebreak.deadlineAt`）の場合は未選択側をランダム補完して解決する。
+   - 期限切れ（`Date.now() > room.tiebreak.deadlineAt`）の場合は「未選択の相手側」のみをランダム補完して解決する（送信者自身の手は常に尊重）。
    - 両者の手が揃ったら `judgeTiebreak(p1Choice, p2Choice)` で判定：
      - `"P1"` / `"P2"`: 勝者を `forcedFirstPlayer` として `resolveCurrentTurn(room, winner)` を実行し、`room.tiebreak = null` にする。
      - `"DRAW"`: `round < TIEBREAK_MAX_ROUNDS` なら `lastResult = { p1Choice, p2Choice, outcome: "DRAW" }` を保存し、`round += 1`、選択リセット、`deadlineAt = Date.now() + TIEBREAK_TIMEOUT_MS`（CPUモードなら CPU の手を再セット）。

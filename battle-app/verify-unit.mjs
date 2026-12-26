@@ -51,6 +51,7 @@ const {
   TIEBREAK_TIMEOUT_MS,
   judgeTiebreak,
   pickRandomTiebreakChoice,
+  cpuTiebreakChoiceForRound,
 } = mod;
 
 // ---- 補助：ポケモン生成 ----
@@ -837,6 +838,13 @@ check("judgeTiebreak: ほのお vs みず = P2", judgeTiebreak("ほのお", "み
   }
   check("pickRandomTiebreakChoice: 乱数で3手のいずれかを返す（100回で3種揃う）", set.size === 3);
 }
+
+// cpuTiebreakChoiceForRound：CPU はラウンドごとに固定サイクル（ほのの → みず → くさ）
+check("cpuTiebreakChoiceForRound: 1ラウンド目 = TIEBREAK_CHOICES[0]", cpuTiebreakChoiceForRound(1) === TIEBREAK_CHOICES[0]);
+check("cpuTiebreakChoiceForRound: 2ラウンド目 = TIEBREAK_CHOICES[1]", cpuTiebreakChoiceForRound(2) === TIEBREAK_CHOICES[1]);
+check("cpuTiebreakChoiceForRound: 3ラウンド目 = TIEBREAK_CHOICES[2]", cpuTiebreakChoiceForRound(3) === TIEBREAK_CHOICES[2]);
+check("cpuTiebreakChoiceForRound: 4ラウンド目 = TIEBREAK_CHOICES[0]（サイクル循環）", cpuTiebreakChoiceForRound(4) === TIEBREAK_CHOICES[0]);
+check("cpuTiebreakChoiceForRound: 6ラウンド目 = TIEBREAK_CHOICES[2]（サイクル循環）", cpuTiebreakChoiceForRound(6) === TIEBREAK_CHOICES[2]);
 
 console.log(`\n=== UNIT RESULT: ${pass} passed, ${fail} failed ===`);
 

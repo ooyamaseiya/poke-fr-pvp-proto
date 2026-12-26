@@ -131,6 +131,7 @@
     "hint": "3つの たいぷで せんこうを きめる！",
     "round": "{round} / {max}",
     "drawMsg": "あいこ！ もういちど！",
+    "lastRound": "まえのラウンド：あなた {me} / あいて {opp}",
     "waitOpp": "あいての せんたくまち…",
     "timeLeft": "{sec}秒"
   },

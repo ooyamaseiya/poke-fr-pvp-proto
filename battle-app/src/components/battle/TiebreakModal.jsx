@@ -55,7 +55,15 @@ export default function TiebreakModal({ isOpen, tiebreak, onSelect, disabled }) 
         </div>
         <div className="tiebreak-time">{t("tiebreak.timeLeft", { sec: secondsLeft })}</div>
         {tiebreak.lastResult && (
-          <div className="tiebreak-draw">{t("tiebreak.drawMsg")}</div>
+          <div className="tiebreak-draw">
+            {t("tiebreak.drawMsg")}
+            <div className="tiebreak-last">
+              {t("tiebreak.lastRound", {
+                me: tiebreak.lastResult.myChoice,
+                opp: tiebreak.lastResult.oppChoice,
+              })}
+            </div>
+          </div>
         )}
         {waiting ? (
           <div className="tiebreak-wait">{t("tiebreak.waitOpp")}</div>

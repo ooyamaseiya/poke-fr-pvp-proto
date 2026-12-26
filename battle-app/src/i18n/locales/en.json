@@ -131,6 +131,7 @@
     "hint": "Pick a type to win the first strike!",
     "round": "{round} / {max}",
     "drawMsg": "It's a tie! Again!",
+    "lastRound": "Last round: You {me} / Opponent {opp}",
     "waitOpp": "Waiting for the opponent...",
     "timeLeft": "{sec}s"
   },
