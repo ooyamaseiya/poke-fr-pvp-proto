@@ -98,7 +98,7 @@
     "replacePrompt": "ひんしの ポケモンが います！ ひかえの ポケモンを えらんでね！",
     "waitOppReplace": "あいてが つぎに だす ポケモンを えらんでいます…",
     "battleEnd": "バトル しゅうりょう！",
-    "speedTieOnline": "すばやさが おなじ！ ランダムで せんこうは {first} の {name}！",
+    "speedTieOnline": "せんこうは {first}の {name}！",
     "speedDiffOnline": "{first} の {name} の すばやさが はやい！ せんこうは {first}！",
     "attackAnnounce": "{player} の {name} の {move}！",
     "damageDealt": "あいての ポケモンたちに ダメージ！",

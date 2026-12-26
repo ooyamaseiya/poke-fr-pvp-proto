@@ -98,7 +98,7 @@
     "replacePrompt": "A Pokemon has fainted! Choose a replacement from the bench!",
     "waitOppReplace": "The opponent is choosing their next Pokemon...",
     "battleEnd": "Battle over!",
-    "speedTieOnline": "Same speed! Random first strike goes to {first}'s {name}!",
+    "speedTieOnline": "{first}'s {name} is faster! First strike goes to {first}!",
     "speedDiffOnline": "{first}'s {name} is faster! First strike goes to {first}!",
     "attackAnnounce": "{player}'s {name} uses {move}!",
     "damageDealt": "Damage to the opponent's Pokemon!",

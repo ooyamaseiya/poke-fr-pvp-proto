@@ -158,7 +158,7 @@ UI表示用テキストと音声ガイダンス用テキストをキーで一元
     "battleEnd": "バトル しゅうりょう！",
     "speedTieOffline": "すばやさが おなじ(▲{spd})！ ランダムで せんこうは {first} の {name} に きまった！",
     "speedDiffOffline": "P1(▲{p1Spd}) vs P2(▲{p2Spd})！ せんこうは {first} の {name}！",
-    "speedTieOnline": "すばやさが おなじ！ ランダムで せんこうは {first} の {name}！",
+    "speedTieOnline": "すばやさが おなじ！ ランダムで せんこうは {first}の {name}！",
     "speedDiffOnline": "{first} の {name} の すばやさが はやい！ せんこうは {first}！",
     "attackAnnounce": "{player} の {name} の {move}！",
     "damageDealt": "あいての ポケモンたちに ダメージ！",
