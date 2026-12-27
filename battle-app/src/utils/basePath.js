@@ -11,3 +11,20 @@ export function withBase(path) {
   if (base !== "/" && path.startsWith(base)) return path;
   return `${base}${path.replace(/^\/+/, "")}`;
 }
+
+// /picks/ 配下のスプライトは外部 RustFS（HTTPS）へ移行済み。
+// VITE_PICKS_BASE_URL 未設定時はローカル /picks/ をフォールバックし、
+// E2E テスト・ローカル開発の参照先を壊さないため。
+// 絶対 URL（https:// 等）が渡された場合は二重変換しないため。
+export function resolvePickUrl(path) {
+  if (typeof path !== "string" || path === "") return path;
+  if (/^(https?:|data:|blob:|\/\/)/.test(path)) return path;
+  const picksBase = (import.meta.env.VITE_PICKS_BASE_URL || "").replace(
+    /\/+$/,
+    "",
+  );
+  if (picksBase && path.startsWith("/picks/")) {
+    return `${picksBase}/${path.slice("/picks/".length)}`;
+  }
+  return withBase(path);
+}

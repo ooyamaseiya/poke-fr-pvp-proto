@@ -1,29 +1,29 @@
-import { withBase } from "./basePath.js";
+import { withBase, resolvePickUrl } from "./basePath.js";
 
 const API_BASE = withBase(
   import.meta.env.VITE_ROOMS_API_URL || "/api/rooms"
 );
 
 // ルーム状態の sprites はサーバーが返すルート相対パス（/picks/... 等）なので、
-// 描画前に BASE_URL 配下へ解決しておく
+// 描画前に表示用 URL（外部 RustFS かローカル /picks/）へ解決しておく
 function normalizePokemonSprites(p) {
   if (!p) return;
   if (p.sprites) {
     p.sprites = {
-      front: withBase(p.sprites.front),
-      back: withBase(p.sprites.back),
+      front: resolvePickUrl(p.sprites.front),
+      back: resolvePickUrl(p.sprites.back),
     };
   }
   if (p.megaForm?.sprites) {
     p.megaForm.sprites = {
-      front: withBase(p.megaForm.sprites.front),
-      back: withBase(p.megaForm.sprites.back),
+      front: resolvePickUrl(p.megaForm.sprites.front),
+      back: resolvePickUrl(p.megaForm.sprites.back),
     };
   }
   if (p?.gimmickSprites) {
     p.gimmickSprites = {
-      front: withBase(p.gimmickSprites.front),
-      back: withBase(p.gimmickSprites.back),
+      front: resolvePickUrl(p.gimmickSprites.front),
+      back: resolvePickUrl(p.gimmickSprites.back),
     };
   }
 }

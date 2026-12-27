@@ -5,15 +5,15 @@ import { useI18n } from "../i18n/i18n.jsx";
 import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js";
 import { recognizePickImage } from "../utils/pickApi.js";
 import { speakKey, stopSpeaking } from "../utils/battleTts.js";
-import { withBase } from "../utils/basePath.js";
+import { resolvePickUrl } from "../utils/basePath.js";
 
 // マスタ・API 由来の sprites はルート相対パスなので、チームに採用する前に
-// BASE_URL 配下へ一括解決しておく（表示側はそのまま src として使う）
+// 表示用 URL（外部 RustFS かローカル /picks/）へ一括解決しておく
 const MASTER = POKEMON_MASTER.map((p) => ({
   ...p,
   sprites: {
-    front: withBase(p.sprites?.front ?? ""),
-    back: withBase(p.sprites?.back ?? ""),
+    front: resolvePickUrl(p.sprites?.front ?? ""),
+    back: resolvePickUrl(p.sprites?.back ?? ""),
   },
 }));
 
@@ -139,8 +139,8 @@ export default function EntryScreen({
           spd: Number(p.spd) || 3,
           moveName: p.moveName || "たいあたり",
           sprites: {
-            front: withBase(p.sprites?.front ?? ""),
-            back: withBase(p.sprites?.back ?? ""),
+            front: resolvePickUrl(p.sprites?.front ?? ""),
+            back: resolvePickUrl(p.sprites?.back ?? ""),
           },
         };
       }
