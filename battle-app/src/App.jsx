@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect } from "react";
 import OnlineLobbyScreen from "./components/OnlineLobbyScreen.jsx";
 import OnlineBattleScreen from "./components/OnlineBattleScreen.jsx";
 import { useI18n } from "./i18n/i18n.jsx";
-import { playBgm, stopBgm } from "./utils/battleBgm.js";
+import { playBgm } from "./utils/battleBgm.js";
 import { playUiSfx } from "./utils/battleSfx.js";
 
 function ModeSelectScreen({ onSelectOnline, onSelectCpu }) {
@@ -51,12 +51,11 @@ export default function App() {
   const [onlineReady, setOnlineReady] = useState(null);
 
   // BGM：タイトル・ロビー・エントリー画面の間は 'title' をループ再生。
-  // バトル画面へ遷移したときは stopBgm() で終了し、バトル画面側の制御に委ねる
+  // バトル画面は自身のマウント effect で playBgm("battle") して自前で引き継ぐ。
+  // ここでは stopBgm() しないこと：子 effect が親 effect より先に実行されるため、
+  // 呼び出すとバトル画面が立ち上げたばかりの battle BGM を teardown してしまう
   useEffect(() => {
-    if (phase === "ONLINE_BATTLE") {
-      stopBgm();
-      return;
-    }
+    if (phase === "ONLINE_BATTLE") return;
     playBgm("title", { loop: true });
   }, [phase]);
 
