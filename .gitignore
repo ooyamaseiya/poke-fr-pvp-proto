@@ -12,6 +12,7 @@ battle-app/dist/
 battle-app/test-results/
 battle-app/playwright-report/
 battle-app/output/
+battle-app/server/db/data/*.sqlite
 raw_images/
 
 __pycache__/

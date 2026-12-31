@@ -1,6 +1,6 @@
 // サーバー SQLite の pokemons テーブルを src/data/pokemonMaster.js として上書き生成する。
 // DB ファイル欠損・テーブル読取不能・登録0件時は既存ファイルを壊さないよう非ゼロ終了させる。
-// DB パスは第1引数または POKEMON_DB_PATH で上書き可能（既定: server/db/pokemon.sqlite）。
+// DB パスは第1引数または POKEMON_DB_PATH で上書き可能（既定: server/db/data/pokemon.sqlite）。
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,7 +9,7 @@ const root = path.resolve(import.meta.dirname, "..");
 const dbPath =
   process.argv[2] ||
   process.env.POKEMON_DB_PATH ||
-  path.join(root, "server", "db", "pokemon.sqlite");
+  path.join(root, "server", "db", "data", "pokemon.sqlite");
 const outPath = path.join(root, "src", "data", "pokemonMaster.js");
 
 if (!fs.existsSync(dbPath)) {

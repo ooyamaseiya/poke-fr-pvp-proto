@@ -3,6 +3,7 @@
 
 import Database from 'better-sqlite3';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { INITIAL_MOVES, INITIAL_POKEMONS } from './seedData.js';
 import {
@@ -24,7 +25,9 @@ export {
 };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_FILE = path.join(__dirname, 'pokemon.sqlite');
+// dev / テスト / コンテナ初回起動で data/ 不在時に new Database() が失敗しないよう先に確保
+const DB_FILE = path.join(__dirname, 'data', 'pokemon.sqlite');
+fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 
 const MIGRATION_COLUMNS = [
   ['pick_code', "TEXT DEFAULT ''"],

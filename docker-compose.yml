@@ -65,6 +65,9 @@ services:
     volumes:
       # :z で SELinux 共有ラベルを付与（書き込み必須）。
       - ./battle-app/server:/app/server:z
+      # 実行時 SQLite をリポジトリ外へ。db/ 直下はソース同居のためシャドウを
+      # 避け、サブディレクトリ単位でネストマウントする。
+      - ../data/db:/app/server/db/data:z
       - ./battle-app/public:/app/public:z
       # ホストの node_modules と better-sqlite3 バイナリが ABI 競合するためマスク。
       - battle_node_modules:/app/node_modules

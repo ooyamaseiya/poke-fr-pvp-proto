@@ -8,6 +8,7 @@
 battle-app/dist
 battle-app/test-results
 battle-app/playwright-report
+battle-app/server/db/data
 raw_images
 raw_screenshots
 output
