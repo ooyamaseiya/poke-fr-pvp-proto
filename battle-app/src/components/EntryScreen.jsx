@@ -1,21 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { POKEMON_MASTER, TEAM_SIZE, LEAD_COUNT } from "../data/pokemonMaster.js";
+import { TEAM_SIZE, LEAD_COUNT } from "../data/pokemonMaster.js";
 import CameraScanModal from "./CameraScanModal.jsx";
 import { useI18n } from "../i18n/i18n.jsx";
 import { loadPickDetectorModel, detectPickBack } from "../utils/pickDetector.js";
 import { recognizePickImage } from "../utils/pickApi.js";
 import { speakKey, stopSpeaking } from "../utils/battleTts.js";
 import { resolvePickUrl } from "../utils/basePath.js";
-
-// マスタ・API 由来の sprites はルート相対パスなので、チームに採用する前に
-// 表示用 URL（外部 RustFS かローカル /picks/）へ一括解決しておく
-const MASTER = POKEMON_MASTER.map((p) => ({
-  ...p,
-  sprites: {
-    front: resolvePickUrl(p.sprites?.front ?? ""),
-    back: resolvePickUrl(p.sprites?.back ?? ""),
-  },
-}));
+import { loadPokemonMaster } from "../utils/pokemonApi.js";
 
 // 6体エントリー画面（オンライン1人用チーム登録）
 export default function EntryScreen({
@@ -25,6 +16,8 @@ export default function EntryScreen({
 }) {
   const { t } = useI18n();
   const [team, setTeam] = useState([]);
+  const [master, setMaster] = useState([]);
+  const [isMasterLoading, setMasterLoading] = useState(true);
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -66,6 +59,27 @@ export default function EntryScreen({
     }
   }, [isComplete]);
 
+  // マスタ・API 由来の sprites はルート相対パスなので、表示用 URL へ一括解決する
+  useEffect(() => {
+    let cancelled = false;
+    loadPokemonMaster().then((rows) => {
+      if (cancelled) return;
+      setMaster(
+        rows.map((p) => ({
+          ...p,
+          sprites: {
+            front: resolvePickUrl(p.sprites?.front ?? ""),
+            back: resolvePickUrl(p.sprites?.back ?? ""),
+          },
+        })),
+      );
+      setMasterLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const addPokemon = (pokemon) => {
     setTeam((t) =>
       t.length < TEAM_SIZE && !isAlreadyInTeam(t, pokemon)
@@ -78,10 +92,8 @@ export default function EntryScreen({
     setTeam((t) => t.filter((_, i) => i !== index));
   };
 
-  // POKEMON_MASTER は固有ポケモンのみの配列のため、シャッフル先頭6体で重複なし。
-  // マスタ総数が6未満のときは重複なしで選べる最大数まで選出する。
   const randomSelect = () => {
-    const shuffled = [...MASTER].sort(() => Math.random() - 0.5);
+    const shuffled = [...master].sort(() => Math.random() - 0.5);
     setTeam(shuffled.slice(0, Math.min(TEAM_SIZE, shuffled.length)));
   };
 
@@ -120,8 +132,8 @@ export default function EntryScreen({
       console.debug("[EntryScreen] recognize-pick result:", result);
 
       const matchedPokemon =
-        MASTER.find((p) => String(result.pokemonId) === String(p.id)) ??
-        MASTER.find((p) => result.name === p.name);
+        master.find((p) => String(result.pokemonId) === String(p.id)) ??
+        master.find((p) => result.name === p.name);
 
       // マスタデータにないポケモン（管理者コンソールで DB に新規登録した場合等）は、
       // API レスポンスの result.pokemon / pokemonId / name をそのまま採用し、
@@ -237,28 +249,34 @@ export default function EntryScreen({
       </div>
 
       <div className="pokemon-grid">
-        {MASTER.map((p) => (
-          <button
-            key={p.id}
-            className="pokemon-card"
-            onClick={() => addPokemon(p)}
-            disabled={isComplete || isAlreadyInTeam(team, p)}
-            aria-label={t("entry.cardAddAria", { name: p.name })}
-          >
-            <img
-              className="pixel-img pokemon-img"
-              src={p.sprites.front}
-              alt={p.name}
-            />
-            <span className="pokemon-name">{p.name}</span>
-            <span className="pokemon-meta">
-              HP {p.maxHp}{" "}
-              <span className="speed-arrows" aria-label={t("entry.speedAria", { spd: p.spd })}>
-                {"▲".repeat(p.spd)}
+        {isMasterLoading ? (
+          <p className="pokemon-grid-loading">{t("entry.loading")}</p>
+        ) : master.length === 0 ? (
+          <p className="pokemon-grid-empty">{t("entry.empty")}</p>
+        ) : (
+          master.map((p) => (
+            <button
+              key={p.id}
+              className="pokemon-card"
+              onClick={() => addPokemon(p)}
+              disabled={isComplete || isAlreadyInTeam(team, p)}
+              aria-label={t("entry.cardAddAria", { name: p.name })}
+            >
+              <img
+                className="pixel-img pokemon-img"
+                src={p.sprites.front}
+                alt={p.name}
+              />
+              <span className="pokemon-name">{p.name}</span>
+              <span className="pokemon-meta">
+                HP {p.maxHp}{" "}
+                <span className="speed-arrows" aria-label={t("entry.speedAria", { spd: p.spd })}>
+                  {"▲".repeat(p.spd)}
+                </span>
               </span>
-            </span>
-          </button>
-        ))}
+            </button>
+          ))
+        )}
       </div>
 
       <div className="entry-footer">
@@ -271,7 +289,7 @@ export default function EntryScreen({
           className="btn"
           data-sfx="click"
           onClick={randomSelect}
-          disabled={isComplete}
+          disabled={isComplete || isMasterLoading}
         >
           {t("entry.randomSixBtn")}
         </button>
@@ -279,7 +297,7 @@ export default function EntryScreen({
           className="btn"
           data-sfx="click"
           onClick={randomSelect}
-          disabled={isComplete}
+          disabled={isComplete || isMasterLoading}
         >
           {t("entry.randomBtn")}
         </button>

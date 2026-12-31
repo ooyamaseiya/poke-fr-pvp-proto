@@ -34,7 +34,9 @@
     "cancelBtn": "Cancel (back to lobby)",
     "randomSixBtn": "🎲 Random 6-team set",
     "randomBtn": "Pick 6 randomly",
-    "confirmBtn": "That's settled!"
+    "confirmBtn": "That's settled!",
+    "loading": "Loading Pokemon...",
+    "empty": "No Pokemon available. Register them in the admin UI"
   },
   "camera": {
     "title": "Scan the back of a Pick",

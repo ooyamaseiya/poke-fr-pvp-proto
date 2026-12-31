@@ -34,7 +34,9 @@
     "cancelBtn": "やめる（ロビーへ もどる）",
     "randomSixBtn": "🎲 おまかせ6たい セット",
     "randomBtn": "ランダムで6たい えらぶ",
-    "confirmBtn": "これで けつい！"
+    "confirmBtn": "これで けつい！",
+    "loading": "ポケモンを ふくちゅう...",
+    "empty": "ポケモンが いません。管理 UI で とうろくしてね"
   },
   "camera": {
     "title": "ピックの うらめんを スキャン",

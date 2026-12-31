@@ -1,5 +1,6 @@
-// サーバー SQLite の pokemons テーブルを src/data/pokemonMaster.js として上書き生成する。
-// DB ファイル欠損・テーブル読取不能・登録0件時は既存ファイルを壊さないよう非ゼロ終了させる。
+// E2E・シミュレーション用の静的スナップショットを src/data/pokemonMaster.js として生成する。
+// フロントエンドは実行時に /api/pokemons（SQLite）を直接読むため、このファイルは
+// テスト固定データ・CLI シミュレーションのデータ源としてのみ使用される。
 // DB パスは第1引数または POKEMON_DB_PATH で上書き可能（既定: server/db/data/pokemon.sqlite）。
 import Database from "better-sqlite3";
 import fs from "node:fs";
