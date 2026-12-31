@@ -17,6 +17,11 @@ import {
 import { suggestFromTexts } from '../services/pickOcrParser.js';
 import { lookupMoveMeta, lookupPokemonMeta } from '../services/pokeMetaLookup.js';
 import { generateGimmickSprites } from '../services/gimmickSpriteGenerator.js';
+import {
+  isRustfsEnabled,
+  pickKeyFromRelativePath,
+  uploadObject,
+} from '../services/rustfsStore.js';
 
 const router = Router();
 const upload = multer({
@@ -73,7 +78,11 @@ router.post('/pokemons', async (req, res) => {
     gimmickSpriteBack: gen.back,
   });
 
-  res.status(200).json({ ...saved, gimmickWarning: gen.warning });
+  res.status(200).json({
+    ...saved,
+    gimmickWarning: gen.warning,
+    storageWarning: gen.storageWarning,
+  });
 });
 
 router.delete('/pokemons/:id', (req, res) => {
@@ -132,7 +141,7 @@ router.get('/pick-images/:pickCode', (req, res) => {
   res.status(200).json({ pickCode, front: images.front, back: images.back });
 });
 
-router.post('/pick-images/:pickCode/:side', upload.single('image'), (req, res) => {
+router.post('/pick-images/:pickCode/:side', upload.single('image'), async (req, res) => {
   const { pickCode, side } = req.params;
   if (!isValidPickCode(pickCode)) {
     res.status(400).json({ error: '不正なピック番号です' });
@@ -148,7 +157,23 @@ router.post('/pick-images/:pickCode/:side', upload.single('image'), (req, res) =
   }
 
   const url = savePickImage(pickCode, side, req.file.buffer, req.file.mimetype);
-  res.status(200).json({ pickCode, side, url });
+
+  // アップロード失敗は登録（保存）を中断せず警告のみ返す（ローカル /picks/ 配信がフォールバック）。
+  let storageWarning = null;
+  if (isRustfsEnabled()) {
+    try {
+      await uploadObject(
+        pickKeyFromRelativePath(url),
+        req.file.buffer,
+        req.file.mimetype || 'application/octet-stream',
+      );
+    } catch (err) {
+      console.error('[pick-images] RustFS アップロード失敗:', err.message);
+      storageWarning = `RustFS アップロード失敗: ${err.message}`;
+    }
+  }
+
+  res.status(200).json({ pickCode, side, url, storageWarning });
 });
 
 router.post('/lookup-meta', async (req, res) => {

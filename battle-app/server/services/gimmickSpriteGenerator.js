@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isValidPickCode } from './pickImageStore.js';
+import { isRustfsEnabled, uploadObject } from './rustfsStore.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // build_mega_sprites.py はリポジトリルートに、picks ディレクトリは battle-app/public 配下にある
@@ -46,6 +47,7 @@ export function gimmickSuffixFor(gimmickType) {
  * @returns {Promise<{front: string, back: string, warning: string|null}>}
  *   - gimmick_type が生成対象外（Zワザ/なし/空）→ front/back 空文字・warning null
  *   - pickCode 不正・スクリプト失敗 → front/back 空文字・warning あり（登録自体は続行）
+ *   - RustFS アップロード失敗 → storageWarning あり（front/back・登録自体は続行）
  */
 export function generateGimmickSprites(pickCode, gimmickType) {
   const suffix = gimmickSuffixFor(gimmickType);
@@ -120,11 +122,28 @@ export function generateGimmickSprites(pickCode, gimmickType) {
         }
         // 絶対パスを /picks 相対パスに変換して返す（フロントの withBase 解決用の契約）
         const toRel = (abs) => `/picks/${path.basename(abs)}`;
-        resolve({
+        const result = {
           front: toRel(parsed.front),
           back: toRel(parsed.back),
           warning: null,
-        });
+          storageWarning: null,
+        };
+        if (!isRustfsEnabled()) {
+          resolve(result);
+          return;
+        }
+        // 生成物をディスクから読み上げて RustFS へ。失敗は storageWarning のみ。
+        (async () => {
+          for (const abs of [parsed.front, parsed.back]) {
+            try {
+              await uploadObject(path.basename(abs), fs.readFileSync(abs), 'image/png');
+            } catch (err) {
+              console.error('[gimmickSprite] RustFS アップロード失敗:', err.message);
+              result.storageWarning = `RustFS アップロード失敗: ${err.message}`;
+            }
+          }
+          resolve(result);
+        })();
       },
     );
   });

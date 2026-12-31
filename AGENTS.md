@@ -68,6 +68,7 @@ node server/db/testOcrSearch.js
 node server/services/testCpuRoomBattle.js
 node server/services/testPickOcrParser.js
 node server/services/testRoomBattle.js
+node server/services/testRustfsStore.js
 
 # モックサーバーを使った E2E テスト（実サーバー起動不要）
 npm run test:e2e

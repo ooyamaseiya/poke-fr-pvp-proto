@@ -58,6 +58,12 @@ services:
       # コンテナ間通信は 127.0.0.1 ではなくサービス名を指すこと。
       OCR_SERVER_URL: http://ocr-server:8001
       MOCK_EXTRACT: ${MOCK_EXTRACT:-false}
+      # ポケモン登録時の RustFS 自動アップロード用（未設定時は無効化・ローカル /picks/ 配信のみ）。
+      RUSTFS_ENDPOINT: ${RUSTFS_ENDPOINT:-}
+      RUSTFS_BUCKET: ${RUSTFS_BUCKET:-}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-}
+      RUSTFS_REGION: ${RUSTFS_REGION:-us-east-1}
       HTTP_PROXY: http://egress-proxy:3128
       HTTPS_PROXY: http://egress-proxy:3128
       NO_PROXY: localhost,127.0.0.1,ocr-server,battle-server,battle-frontend,172.30.20.11,172.30.20.12,172.30.20.13
