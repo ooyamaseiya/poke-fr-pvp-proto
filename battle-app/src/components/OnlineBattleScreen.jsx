@@ -253,6 +253,10 @@ export default function OnlineBattleScreen({
         if (cancelled) return;
         latestStateRef.current = state;
         setRoomState(state);
+        // ポーリングでターン結果を初めて受けたとき、HP の先行反映が演出より先に
+        // 走り技エフェクトが逆転するため、演出開始（isAnimatingRef を同期的に true）を
+        // 同期より先に呼ぶ
+        checkNewTurnResult(state);
         if (!isAnimatingRef.current) {
           syncFieldsFromState(state);
         }
@@ -272,7 +276,6 @@ export default function OnlineBattleScreen({
           setMessage("");
           syncFieldsFromState(state);
         }
-        checkNewTurnResult(state);
       } catch (err) {
         if (cancelled) return;
         const roomMissing =
