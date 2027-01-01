@@ -606,7 +606,15 @@
           field.value = data.url;
           updateSidePreview(side, data.url, true);
           input.value = '';
-          setNotification('success', `${sideLabel}画像をアップロードしました（${data.url}）`);
+          // ストレージ・ギミック再生成の問題が通知に出ないと原因が追えない
+          const warnings = [data.storageWarning, data.gimmickWarning]
+            .filter(Boolean)
+            .map((w) => `（${w}）`)
+            .join('');
+          setNotification(
+            'success',
+            `${sideLabel}画像をアップロードしました（${data.url}）${warnings}`,
+          );
         } else {
           setNotification('error', data.error || `アップロードに失敗しました（HTTP ${res.status}）`);
         }

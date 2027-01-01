@@ -364,6 +364,39 @@ export function deletePokemon(id) {
   return result.changes > 0;
 }
 
+// pickCode でポケモンを検索（通常スプライト差し替え時のギミック再生成が対象行を引く用）
+export function findPokemonsByPickCode(pickCode) {
+  if (typeof pickCode !== 'string' || pickCode.trim() === '') return [];
+  return getDb()
+    .prepare('SELECT id, gimmick_type FROM pokemons WHERE pick_code = ?')
+    .all(pickCode)
+    .map((row) => ({ id: row.id, gimmick_type: row.gimmick_type || '' }));
+}
+
+// ギミック/メガスプライト列のみの targeted UPDATE:
+// 全フィールドの upsertPokemon は未送信フィールドを上書きするため、
+// pick-images 経路からは列限定で更新する
+export function updateGimmickSprites(
+  id,
+  { gimmickFront, gimmickBack, megaFront, megaBack },
+) {
+  getDb()
+    .prepare(`
+      UPDATE pokemons
+      SET gimmick_sprite_front = @gimmickFront,
+          gimmick_sprite_back = @gimmickBack,
+          mega_sprite_front = @megaFront,
+          mega_sprite_back = @megaBack
+      WHERE id = @id
+    `).run({
+      id,
+      gimmickFront: gimmickFront ?? '',
+      gimmickBack: gimmickBack ?? '',
+      megaFront: megaFront ?? '',
+      megaBack: megaBack ?? '',
+    });
+}
+
 // ---- 技登録コンソール（moves テーブル）CRUD ----
 
 function toMoveFrontend(row) {

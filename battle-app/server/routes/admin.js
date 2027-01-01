@@ -16,7 +16,7 @@ import {
 } from '../services/pickImageStore.js';
 import { suggestFromTexts } from '../services/pickOcrParser.js';
 import { lookupMoveMeta, lookupPokemonMeta } from '../services/pokeMetaLookup.js';
-import { generateGimmickSprites } from '../services/gimmickSpriteGenerator.js';
+import { generateGimmickSprites, regenerateGimmickForPick } from '../services/gimmickSpriteGenerator.js';
 import {
   isRustfsEnabled,
   pickKeyFromRelativePath,
@@ -181,7 +181,20 @@ router.post('/pick-images/:pickCode/:side', upload.single('image'), async (req, 
     }
   }
 
-  res.status(200).json({ pickCode, side, url, storageWarning });
+  // 通常スプライト差し替え後は、pickCode 一致ポケモンのギミックスプライトも
+  // 再生成する（再生成は Python 実行で数秒かかるため、失敗は警告のみで中断しない）。
+  let gimmickWarning = null;
+  let gimmickUpdated = 0;
+  try {
+    const regen = await regenerateGimmickForPick(pickCode);
+    gimmickUpdated = regen.updated;
+    if (regen.warnings.length > 0) gimmickWarning = regen.warnings.join(' / ');
+  } catch (err) {
+    console.error('[pick-images] ギミックスプライト再生成失敗:', err.message);
+    gimmickWarning = `ギミックスプライト再生成失敗: ${err.message}`;
+  }
+
+  res.status(200).json({ pickCode, side, url, storageWarning, gimmickWarning, gimmickUpdated });
 });
 
 router.post('/lookup-meta', async (req, res) => {

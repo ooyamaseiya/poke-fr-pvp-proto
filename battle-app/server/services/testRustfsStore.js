@@ -15,7 +15,13 @@ import {
   uploadObject,
 } from './rustfsStore.js';
 import { resolvePickImages } from './pickImageStore.js';
-import { generateGimmickSprites } from './gimmickSpriteGenerator.js';
+import { generateGimmickSprites, regenerateGimmickForPick } from './gimmickSpriteGenerator.js';
+import {
+  deletePokemon,
+  getAllPokemons,
+  initDb,
+  upsertPokemon,
+} from '../db/pokemonDb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PICKS_DIR = path.join(__dirname, '..', '..', 'public', 'picks');
@@ -360,6 +366,87 @@ await test('gimmickSpriteGenerator: ローカル未存在 + RustFS 命中 → �
   for (const f of ['9-9-999_mega_front.png', '9-9-999_mega_back.png']) {
     const p = path.join(PICKS_DIR, f);
     if (fs.existsSync(p)) fs.unlinkSync(p);
+  }
+});
+
+// --- gimmickSpriteGenerator: ローカル JPEG ベーススプライト（拡張子非依存） ---
+// savePickImage は JPEG アップロード時 .jpg で保存するため、
+// .png 固定探索だと RustFS 未設定時に生成不能になる回帰を検出する。
+await test('gimmickSpriteGenerator: ローカル .jpg ベーススプライトでも生成できる（RustFS 未設定）', async () => {
+  setEnv(null);
+  const jpgPath = (side) => path.join(PICKS_DIR, `8-8-888_${side}.jpg`);
+  for (const side of ['front', 'back']) {
+    // PNG バイトを .jpg 名で配置（PIL は magic bytes で形式判定するため読める）
+    fs.writeFileSync(jpgPath(side), spritePng);
+  }
+  try {
+    const gen = await generateGimmickSprites('8-8-888', 'メガシンカ');
+    assert.strictEqual(gen.warning, null);
+    assert.strictEqual(gen.storageWarning, null);
+    assert.strictEqual(gen.front, '/picks/8-8-888_mega_front.png');
+    assert.strictEqual(gen.back, '/picks/8-8-888_mega_back.png');
+  } finally {
+    for (const side of ['front', 'back']) {
+      const p = jpgPath(side);
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    }
+    for (const f of ['8-8-888_mega_front.png', '8-8-888_mega_back.png']) {
+      const p = path.join(PICKS_DIR, f);
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    }
+  }
+  setEnv(`http://127.0.0.1:${storeMock.port}`);
+});
+
+// --- regenerateGimmickForPick: 通常スプライト差し替え時の再生成 ---
+// pickCode 一致ポケモンのみ更新し、対象外（なし）行は触らない。
+// 行更新は targeted UPDATE のため、他フィールドは保存値のまま。
+await test('regenerateGimmickForPick: pickCode 一致行を更新（RustFS アップロード + mega 列セット）', async () => {
+  initDb();
+  const before = storeMock.requests.length;
+  upsertPokemon({
+    id: 'test_regen_mega',
+    name: '再生成テストA',
+    maxHp: 100,
+    pickCode: '9-9-999',
+    gimmickType: 'メガシンカ',
+  });
+  upsertPokemon({
+    id: 'test_regen_none',
+    name: '再生成テストB',
+    maxHp: 100,
+    pickCode: '9-9-999',
+    gimmickType: 'なし',
+  });
+  try {
+    const result = await regenerateGimmickForPick('9-9-999');
+    assert.strictEqual(result.updated, 1);
+    assert.deepStrictEqual(result.warnings, []);
+    const rows = getAllPokemons().filter((p) => p.id.startsWith('test_regen_'));
+    const mega = rows.find((p) => p.id === 'test_regen_mega');
+    assert.deepStrictEqual(mega.gimmickSprites, {
+      front: '/picks/9-9-999_mega_front.png',
+      back: '/picks/9-9-999_mega_back.png',
+    });
+    // メガシンカ互換: mega 列も同パス
+    assert.strictEqual(mega.megaForm.sprites.front, '/picks/9-9-999_mega_front.png');
+    assert.strictEqual(mega.megaForm.sprites.back, '/picks/9-9-999_mega_back.png');
+    // 生成対象外（なし）行はスプライト未更新
+    const none = rows.find((p) => p.id === 'test_regen_none');
+    assert.strictEqual(none.gimmickSprites, null);
+    // 生成物の RustFS アップロード（front / back 各 1 件）
+    const puts = storeMock.requests.slice(before).filter((r) => r.method === 'PUT');
+    assert.deepStrictEqual(
+      puts.map((r) => r.path).sort(),
+      ['/poke-picks/9-9-999_mega_back.png', '/poke-picks/9-9-999_mega_front.png'],
+    );
+  } finally {
+    deletePokemon('test_regen_mega');
+    deletePokemon('test_regen_none');
+    for (const f of ['9-9-999_mega_front.png', '9-9-999_mega_back.png']) {
+      const p = path.join(PICKS_DIR, f);
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    }
   }
 });
 

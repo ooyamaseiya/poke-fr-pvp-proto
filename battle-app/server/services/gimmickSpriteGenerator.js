@@ -8,7 +8,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isValidPickCode } from './pickImageStore.js';
+import {
+  findPickImages,
+  isValidPickCode,
+  PICKS_DIR,
+} from './pickImageStore.js';
+import {
+  findPokemonsByPickCode,
+  updateGimmickSprites,
+} from '../db/pokemonDb.js';
 import {
   downloadObject,
   isRustfsEnabled,
@@ -17,9 +25,8 @@ import {
 } from './rustfsStore.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// build_mega_sprites.py はリポジトリルートに、picks ディレクトリは battle-app/public 配下にある
+// build_mega_sprites.py はリポジトリルートにある
 const SCRIPT_PATH = path.resolve(__dirname, '..', '..', '..', 'build_mega_sprites.py');
-const PICKS_DIR = path.resolve(__dirname, '..', '..', 'public', 'picks');
 
 // gimmick_type（日本語）→ Python スクリプトのサフィックス引数
 const GIMMICK_TYPE_SUFFIX = {
@@ -53,9 +60,13 @@ export function gimmickSuffixFor(gimmickType) {
 // 無い場合 RustFS から取得して一時ファイル（os.tmpdir）に落として
 // build_mega_sprites.py の --input-front / --input-back 入力として使う。
 // 成功時は { path, temp }、失敗時は null（呼び出し側が警告で生成中止を判断する）。
+// savePickImage は MIME により .jpg / .webp でも保存するため、
+// 拡張子に依らない検索（findPickImages）でないとローカルファイルを漏らす。
 async function resolveSideInput(pickCode, side) {
-  const local = path.join(PICKS_DIR, `${pickCode}_${side}.png`);
-  if (fs.existsSync(local)) return { path: local, temp: false };
+  const localRel = findPickImages(pickCode)[side];
+  if (localRel) {
+    return { path: path.join(PICKS_DIR, path.basename(localRel)), temp: false };
+  }
   if (!isRustfsEnabled()) return null;
   const keys = await listObjects(`${pickCode}_${side}.`, 5);
   const key = keys.find((k) => IMAGE_EXT_RE.test(k));
@@ -190,8 +201,9 @@ export async function generateGimmickSprites(pickCode, gimmickType) {
       '--output-dir',
       PICKS_DIR,
     ];
-    if (front.temp) args.push('--input-front', front.path);
-    if (back.temp) args.push('--input-back', back.path);
+    // 入力パスは常に明示指定（ローカルは .jpg / .webp もあり、
+    // スクリプトの既定 .png 名に依存させないため）
+    args.push('--input-front', front.path, '--input-back', back.path);
     return await runScript(args, gimmickType);
   } catch (err) {
     console.error('[gimmickSprite] ベーススプライトの取得に失敗:', err.message);
@@ -210,4 +222,39 @@ export async function generateGimmickSprites(pickCode, gimmickType) {
       }
     }
   }
+}
+
+/**
+ * pickCode 一致ポケモンのギミックスプライトを全件再生成する
+ * （通常スプライト差し替えフック。register 経路とは別の入口）。
+ * gimmick_type が生成対象（メガシンカ/ダイマックス/テラスタル）の行のみ更新し、
+ * 行更新は列限定 targeted UPDATE（updateGimmickSprites）で行う。
+ * 失敗は非致命で warnings に集約する（呼び出し側が通知表示する）。
+ *
+ * @returns {Promise<{updated: number, warnings: string[]}>}
+ */
+export async function regenerateGimmickForPick(pickCode) {
+  const warnings = [];
+  if (!isValidPickCode(pickCode)) return { updated: 0, warnings };
+  const rows = findPokemonsByPickCode(pickCode);
+  let updated = 0;
+  for (const row of rows) {
+    if (!isGimmickSpriteTarget(row.gimmick_type)) continue;
+    const gen = await generateGimmickSprites(pickCode, row.gimmick_type);
+    if (gen.storageWarning) warnings.push(gen.storageWarning);
+    if (!gen.front || !gen.back) {
+      if (gen.warning) warnings.push(gen.warning);
+      continue;
+    }
+    // メガシンカ互換: mega_sprite_* にも同パスを保存（登録経路と同一ルール）
+    const isMega = row.gimmick_type === 'メガシンカ';
+    updateGimmickSprites(row.id, {
+      gimmickFront: gen.front,
+      gimmickBack: gen.back,
+      megaFront: isMega ? gen.front : '',
+      megaBack: isMega ? gen.back : '',
+    });
+    updated += 1;
+  }
+  return { updated, warnings };
 }
