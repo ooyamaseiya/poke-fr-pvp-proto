@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRustfsEnabled, listObjects } from './rustfsStore.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const PICKS_DIR = path.join(__dirname, '..', '..', 'public', 'picks');
@@ -28,6 +29,41 @@ export function findPickImages(pickCode) {
     return found ? `/picks/${found}` : null;
   };
   return { front: find('front'), back: find('back') };
+}
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp)$/i;
+
+/**
+ * 前後画像の自動解決: RustFS 優先 → ローカル findPickImages にフォールバック。
+ * 通信失敗時は警告を伴ってローカル解決を続行する（登録自体は中断しない）。
+ * @returns {Promise<{front: string|null, back: string|null, warning: string|null}>}
+ *   front / back は従来どおり /picks/<basename> 形式。
+ */
+export async function resolvePickImages(pickCode) {
+  if (!isValidPickCode(pickCode)) {
+    return { front: null, back: null, warning: null };
+  }
+  const local = findPickImages(pickCode);
+  if (!isRustfsEnabled()) {
+    return { front: local.front, back: local.back, warning: null };
+  }
+  let warning = null;
+  const resolveSide = async (side) => {
+    try {
+      const keys = await listObjects(`${pickCode}_${side}.`, 5);
+      const key = keys.find((k) => IMAGE_EXT_RE.test(k));
+      return key ? `/picks/${key}` : local[side];
+    } catch (err) {
+      console.error(`[resolvePickImages] RustFS 取得失敗 (${side}):`, err.message);
+      warning = `RustFS からの画像取得に失敗したためローカル検索にフォールバックしました: ${err.message}`;
+      return local[side];
+    }
+  };
+  const [front, back] = await Promise.all([
+    resolveSide('front'),
+    resolveSide('back'),
+  ]);
+  return { front, back, warning };
 }
 
 export function savePickImage(pickCode, side, buffer, mimeType) {

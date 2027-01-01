@@ -14,6 +14,7 @@ import {
 } from './db/pokemonDb.js';
 import { extractPickAttributes } from './services/onnxExtractor.js';
 import { PICKS_DIR } from './services/pickImageStore.js';
+import { downloadObject, isRustfsEnabled } from './services/rustfsStore.js';
 import adminRouter from './routes/admin.js';
 import roomsRouter from './routes/rooms.js';
 
@@ -27,6 +28,42 @@ const PORT = process.env.PORT || 3001;
 app.use(express.json());
 app.use('/picks', express.static(PICKS_DIR));
 app.use('/admin-assets', express.static(path.join(__dirname, 'public')));
+
+// ローカル /picks/ に無く RustFS 有効時のみ RustFS から配信するフォールバック。
+// 管理者UI のプレビュー・カードサムネイルは同一オリジンの /picks/ を直接参照するため、
+// RustFS のみ存在する画像が 404 になるギャップを解消する。
+// スプライトは 72x72 の小画像なのでメモリキャッシュで十分。
+const PICK_FILE_RE = /^[A-Za-z0-9_-]{1,40}(?:_[A-Za-z]+)+\.(png|jpe?g|webp)$/i;
+const pickFileCache = new Map();
+
+app.get('/picks/:file', async (req, res) => {
+  const file = req.params.file;
+  if (!PICK_FILE_RE.test(file) || !isRustfsEnabled()) {
+    res.status(404).end();
+    return;
+  }
+  const cached = pickFileCache.get(file);
+  if (cached) {
+    res.setHeader('Content-Type', cached.contentType);
+    res.end(cached.buffer);
+    return;
+  }
+  try {
+    const buffer = await downloadObject(file);
+    const lower = file.toLowerCase();
+    const contentType = lower.endsWith('.png')
+      ? 'image/png'
+      : lower.endsWith('.webp')
+        ? 'image/webp'
+        : 'image/jpeg';
+    pickFileCache.set(file, { buffer, contentType });
+    res.setHeader('Content-Type', contentType);
+    res.end(buffer);
+  } catch (err) {
+    console.error('[picks] RustFS 配信失敗:', err.message);
+    res.status(404).end();
+  }
+});
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -121,4 +158,9 @@ app.get('/admin/moves', (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Pick recognize server listening on http://localhost:${PORT}`);
+  // 環境変数漏れは起動ログで検知できるようにする（RustFS 無効だと
+  // ローカル /picks/ 依存になり、RustFS 移行済み画像が全部 404 になる）
+  if (!isRustfsEnabled()) {
+    console.log('[startup] RustFS 未設定（RUSTFS_* 環境変数が不完全）のため画像はローカル /picks/ 配信のみ');
+  }
 });

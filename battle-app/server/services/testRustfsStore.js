@@ -3,12 +3,22 @@
 import http from 'node:http';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
+  downloadObject,
   isRustfsEnabled,
+  listObjects,
   pickKeyFromRelativePath,
   uploadObject,
 } from './rustfsStore.js';
+import { resolvePickImages } from './pickImageStore.js';
 import { generateGimmickSprites } from './gimmickSpriteGenerator.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PICKS_DIR = path.join(__dirname, '..', '..', 'public', 'picks');
 
 const TEST_ENV_KEYS = [
   'RUSTFS_ENDPOINT',
@@ -169,6 +179,191 @@ await test('gimmickSpriteGenerator: 生成物の front/back をアップロー�
   await mock2.close();
 });
 
+// --- listObjects / downloadObject: オブジェクトストア付きモック S3 ---
+// テスト画像は 72x72 単色 PNG（PIL 生成）
+const spritePng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAArElEQVR4nO3QQRGAMADAsDFdE4Ec3DMFuz7hkSjo9Xru9Q6O5tcBf2dQMCgYFAwKBgWDgkHBoGBQMCgYFAwKBgWDgkHBoGBQMCgYFAwKBgWDgkHBoGBQMCgYFAwKBgWDgkHBoGBQMCgYFAwKBgWDgkHBoGBQMCgYFAwKBgWDgkHBoGBQMCgYFAwKBgWDgkHBoGBQMCgYFAwKBgWDgkHBoGBQMCgYFAwKBgWDwga2fgKTo9Ih6QAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+// ListObjectsV2（GET /bucket?list-type=2&...）とオブジェクト GET を対応するモック。
+function startMockS3WithStore(store) {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      requests.push({
+        method: req.method,
+        path: u.pathname,
+        query: Object.fromEntries(u.searchParams),
+        rawUrl: req.url,
+        headers: req.headers,
+        body: Buffer.concat(chunks),
+      });
+      if (req.method === 'PUT') {
+        const key = decodeURIComponent(u.pathname.slice('/poke-picks/'.length));
+        store.set(key, Buffer.concat(chunks));
+        res.writeHead(200);
+        res.end();
+        return;
+      }
+      if (req.method === 'GET' && u.pathname === '/poke-picks') {
+        const prefix = u.searchParams.get('prefix') || '';
+        const keys = [...store.keys()].filter((k) => k.startsWith(prefix));
+        const xml =
+          '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">' +
+          `<Name>poke-picks</Name><Prefix>${prefix}</Prefix>` +
+          `<KeyCount>${keys.length}</KeyCount><IsTruncated>false</IsTruncated>` +
+          keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join('') +
+          '</ListBucketResult>';
+        res.writeHead(200, { 'content-type': 'application/xml' });
+        res.end(xml);
+        return;
+      }
+      const key = decodeURIComponent(u.pathname.slice('/poke-picks/'.length));
+      const buf = store.get(key);
+      if (buf) {
+        res.writeHead(200, { 'content-type': 'application/octet-stream' });
+        res.end(buf);
+      } else {
+        res.writeHead(404, { 'content-type': 'application/xml' });
+        res.end(
+          '<Error><Code>NoSuchKey</Code><Message>The key does not exist</Message></Error>',
+        );
+      }
+    });
+  });
+  return new Promise((r) =>
+    server.listen(0, '127.0.0.1', () => {
+      r({
+        port: server.address().port,
+        requests,
+        close: () => new Promise((c) => server.close(c)),
+      });
+    }),
+  );
+}
+
+const store = new Map([
+  ['2-4-005_front.png', spritePng],
+  ['2-4-005_front.webp', spritePng],
+  ['9-9-999_front.png', spritePng],
+  ['9-9-999_back.png', spritePng],
+]);
+const storeMock = await startMockS3WithStore(store);
+setEnv(`http://127.0.0.1:${storeMock.port}`);
+
+await test('listObjects: GET /bucket?list-type=2&max-keys=5&prefix=... （ソート済みクエリ + SigV4）', async () => {
+  const before = storeMock.requests.length;
+  const keys = await listObjects('2-4-005_front.', 5);
+  assert.deepStrictEqual(keys.sort(), ['2-4-005_front.png', '2-4-005_front.webp']);
+  await waitForRequests(storeMock, before + 1);
+  const req = storeMock.requests[before];
+  assert.strictEqual(req.method, 'GET');
+  assert.strictEqual(req.path, '/poke-picks');
+  assert.strictEqual(req.query['list-type'], '2');
+  assert.strictEqual(req.query['max-keys'], '5');
+  assert.strictEqual(req.query['prefix'], '2-4-005_front.');
+  // SigV4 canonical 形式: クエリはキー順ソート（list-type < max-keys < prefix）で送信されること
+  assert.ok(
+    req.rawUrl.startsWith('/poke-picks?list-type=2&max-keys=5&prefix=2-4-005_front.'),
+    req.rawUrl,
+  );
+  assert.strictEqual(req.headers['x-amz-content-sha256'], sha256(''));
+  assert.ok(SIGNATURE_RE.test(req.headers.authorization), req.headers.authorization);
+});
+
+await test('listObjects: 未知 prefix は空配列を返す', async () => {
+  const before = storeMock.requests.length;
+  const keys = await listObjects('8-8-888_front.');
+  assert.deepStrictEqual(keys, []);
+  await waitForRequests(storeMock, before + 1);
+});
+
+await test('downloadObject: 200 はボディを返し、404 は Error を送出', async () => {
+  const before = storeMock.requests.length;
+  const buf = await downloadObject('9-9-999_front.png');
+  assert.ok(buf.equals(spritePng));
+  await waitForRequests(storeMock, before + 1);
+  const req = storeMock.requests[before];
+  assert.strictEqual(req.method, 'GET');
+  assert.strictEqual(req.path, '/poke-picks/9-9-999_front.png');
+  assert.ok(SIGNATURE_RE.test(req.headers.authorization), req.headers.authorization);
+
+  const before2 = storeMock.requests.length;
+  await assert.rejects(downloadObject('not-exists.png'), /HTTP 404/);
+  await waitForRequests(storeMock, before2 + 1);
+});
+
+// --- resolvePickImages: RustFS 優先 + ローカルフォールバック ---
+await test('resolvePickImages: RustFS 命中 → /picks/<basename>', async () => {
+  const res = await resolvePickImages('9-9-999');
+  assert.strictEqual(res.front, '/picks/9-9-999_front.png');
+  assert.strictEqual(res.back, '/picks/9-9-999_back.png');
+  assert.strictEqual(res.warning, null);
+});
+
+await test('resolvePickImages: RustFS 未命中 → ローカル findPickImages にフォールバック', async () => {
+  const res = await resolvePickImages('2-4-003');
+  assert.strictEqual(res.front, '/picks/2-4-003_front.png');
+  assert.strictEqual(res.back, '/picks/2-4-003_back.png');
+  assert.strictEqual(res.warning, null);
+});
+
+await test('resolvePickImages: RustFS 未設定 → ローカルのみ（リクエスト送出なし）', async () => {
+  setEnv(null);
+  const before = storeMock.requests.length;
+  const res = await resolvePickImages('2-4-005');
+  assert.strictEqual(res.front, '/picks/2-4-005_front.png');
+  assert.strictEqual(res.back, '/picks/2-4-005_back.png');
+  assert.strictEqual(res.warning, null);
+  setEnv(`http://127.0.0.1:${storeMock.port}`);
+  assert.strictEqual(storeMock.requests.length, before);
+});
+
+await test('resolvePickImages: 通信失敗 → 警告を伴ってローカルにフォールバック', async () => {
+  setEnv('http://127.0.0.1:1');
+  const res = await resolvePickImages('2-4-005');
+  assert.strictEqual(res.front, '/picks/2-4-005_front.png');
+  assert.strictEqual(res.back, '/picks/2-4-005_back.png');
+  assert.ok(res.warning, 'warning が付与されること');
+  setEnv(`http://127.0.0.1:${storeMock.port}`);
+});
+
+// --- gimmickSpriteGenerator 統合: ローカル未存在 + RustFS 命中 ---
+await test('gimmickSpriteGenerator: ローカル未存在 + RustFS 命中 → 一時ファイル経由で生成・アップロード成功', async () => {
+  const before = storeMock.requests.length;
+  const gen = await generateGimmickSprites('9-9-999', 'メガシンカ');
+  assert.strictEqual(gen.warning, null);
+  assert.strictEqual(gen.storageWarning, null);
+  assert.strictEqual(gen.front, '/picks/9-9-999_mega_front.png');
+  assert.strictEqual(gen.back, '/picks/9-9-999_mega_back.png');
+  // list x2 + download x2 + upload x2
+  await waitForRequests(storeMock, before + 6);
+  const puts = storeMock.requests.slice(before).filter((r) => r.method === 'PUT');
+  assert.deepStrictEqual(
+    puts.map((r) => r.path).sort(),
+    ['/poke-picks/9-9-999_mega_back.png', '/poke-picks/9-9-999_mega_front.png'],
+  );
+  for (const req of puts) {
+    assert.ok(SIGNATURE_RE.test(req.headers.authorization), req.headers.authorization);
+  }
+  // 一時ファイルは処理後に削除されること
+  const leftovers = fs.readdirSync(os.tmpdir()).filter((f) =>
+    f.startsWith(`gimmick-${process.pid}-9-9-999`),
+  );
+  assert.deepStrictEqual(leftovers, []);
+  // テスト生成物を public/picks に残さない
+  for (const f of ['9-9-999_mega_front.png', '9-9-999_mega_back.png']) {
+    const p = path.join(PICKS_DIR, f);
+    if (fs.existsSync(p)) fs.unlinkSync(p);
+  }
+});
+
 await mock.close();
+await storeMock.close();
 restoreEnv();
 console.log(`\n全部OK（${passed} 件）`);

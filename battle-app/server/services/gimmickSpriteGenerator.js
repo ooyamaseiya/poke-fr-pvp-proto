@@ -5,10 +5,16 @@
 // シェルインジェクション防止のため exec（シェル経由）ではなく execFile を使う。
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isValidPickCode } from './pickImageStore.js';
-import { isRustfsEnabled, uploadObject } from './rustfsStore.js';
+import {
+  downloadObject,
+  isRustfsEnabled,
+  listObjects,
+  uploadObject,
+} from './rustfsStore.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // build_mega_sprites.py はリポジトリルートに、picks ディレクトリは battle-app/public 配下にある
@@ -24,6 +30,8 @@ const GIMMICK_TYPE_SUFFIX = {
 
 // スクリプト実行のタイムアウト（画像生成は数秒程度）
 const SCRIPT_TIMEOUT_MS = 15000;
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp)$/i;
 
 /**
  * gimmick_type がスプライト生成対象か判定する。
@@ -41,49 +49,29 @@ export function gimmickSuffixFor(gimmickType) {
   return isGimmickSpriteTarget(gimmickType) ? GIMMICK_TYPE_SUFFIX[gimmickType] : null;
 }
 
-/**
- * ギミックスプライトを生成し、/picks 相対パス（front / back）を返す。
- *
- * @returns {Promise<{front: string, back: string, warning: string|null}>}
- *   - gimmick_type が生成対象外（Zワザ/なし/空）→ front/back 空文字・warning null
- *   - pickCode 不正・スクリプト失敗 → front/back 空文字・warning あり（登録自体は続行）
- *   - RustFS アップロード失敗 → storageWarning あり（front/back・登録自体は続行）
- */
-export function generateGimmickSprites(pickCode, gimmickType) {
-  const suffix = gimmickSuffixFor(gimmickType);
-  if (!suffix) {
-    // Zワザ / なし / 空：スクリプトを起動せず空文字を返す
-    return Promise.resolve({ front: '', back: '', warning: null });
-  }
+// ベーススプライト（front / back）の解決: ローカルディスク優先、
+// 無い場合 RustFS から取得して一時ファイル（os.tmpdir）に落として
+// build_mega_sprites.py の --input-front / --input-back 入力として使う。
+// 成功時は { path, temp }、失敗時は null（呼び出し側が警告で生成中止を判断する）。
+async function resolveSideInput(pickCode, side) {
+  const local = path.join(PICKS_DIR, `${pickCode}_${side}.png`);
+  if (fs.existsSync(local)) return { path: local, temp: false };
+  if (!isRustfsEnabled()) return null;
+  const keys = await listObjects(`${pickCode}_${side}.`, 5);
+  const key = keys.find((k) => IMAGE_EXT_RE.test(k));
+  if (!key) return null;
+  const buffer = await downloadObject(key);
+  const tmpPath = path.join(
+    os.tmpdir(),
+    `gimmick-${process.pid}-${pickCode}_${side}${path.extname(key)}`,
+  );
+  fs.writeFileSync(tmpPath, buffer);
+  return { path: tmpPath, temp: true };
+}
 
-  if (!isValidPickCode(pickCode)) {
-    return Promise.resolve({
-      front: '',
-      back: '',
-      warning: `pickCode が不正のためスプライトを生成できませんでした: ${pickCode}`,
-    });
-  }
-
-  // 入力元の通常スプライトが無い場合（front 画像未登録）は生成不能
-  const inputFront = path.join(PICKS_DIR, `${pickCode}_front.png`);
-  if (!fs.existsSync(inputFront)) {
-    return Promise.resolve({
-      front: '',
-      back: '',
-      warning: `通常スプライトが見つからないため生成できませんでした: ${pickCode}_front.png`,
-    });
-  }
-
+// build_mega_sprites.py を実行し、/picks 相対パス（front / back）を resolve する。
+function runScript(args, gimmickType) {
   return new Promise((resolve) => {
-    const args = [
-      SCRIPT_PATH,
-      '--pick-id',
-      pickCode,
-      '--gimmick-type',
-      suffix,
-      '--output-dir',
-      PICKS_DIR,
-    ];
     execFile(
       'python3',
       args,
@@ -147,4 +135,79 @@ export function generateGimmickSprites(pickCode, gimmickType) {
       },
     );
   });
+}
+
+/**
+ * ギミックスプライトを生成し、/picks 相対パス（front / back）を返す。
+ *
+ * @returns {Promise<{front: string, back: string, warning: string|null, storageWarning?: string|null}>}
+ *   - gimmick_type が生成対象外（Zワザ/なし/空）→ front/back 空文字・warning null
+ *   - pickCode 不正・スクリプト失敗・ベーススプライト未検出 → front/back 空文字・warning あり（登録自体は続行）
+ *   - RustFS アップロード失敗 → storageWarning あり（front/back・登録自体は続行）
+ */
+export async function generateGimmickSprites(pickCode, gimmickType) {
+  const suffix = gimmickSuffixFor(gimmickType);
+  if (!suffix) {
+    // Zワザ / なし / 空：スクリプトを起動せず空文字を返す
+    return { front: '', back: '', warning: null };
+  }
+
+  if (!isValidPickCode(pickCode)) {
+    return {
+      front: '',
+      back: '',
+      warning: `pickCode が不正のためスプライトを生成できませんでした: ${pickCode}`,
+    };
+  }
+
+  const tempPaths = [];
+  try {
+    // 入力元の通常スプライト（front / back）を解決。
+    // ローカル未存在は RustFS 取得で補完し、両方未検出で生成不能。
+    const [front, back] = await Promise.all([
+      resolveSideInput(pickCode, 'front'),
+      resolveSideInput(pickCode, 'back'),
+    ]);
+    const missing = [];
+    if (!front) missing.push(`${pickCode}_front`);
+    if (!back) missing.push(`${pickCode}_back`);
+    if (missing.length > 0) {
+      return {
+        front: '',
+        back: '',
+        warning: `通常スプライトが見つからないため生成できませんでした: ${missing
+          .map((s) => `${s}.png`)
+          .join(' / ')}`,
+      };
+    }
+    tempPaths.push(...[front, back].filter((s) => s.temp).map((s) => s.path));
+    const args = [
+      SCRIPT_PATH,
+      '--pick-id',
+      pickCode,
+      '--gimmick-type',
+      suffix,
+      '--output-dir',
+      PICKS_DIR,
+    ];
+    if (front.temp) args.push('--input-front', front.path);
+    if (back.temp) args.push('--input-back', back.path);
+    return await runScript(args, gimmickType);
+  } catch (err) {
+    console.error('[gimmickSprite] ベーススプライトの取得に失敗:', err.message);
+    return {
+      front: '',
+      back: '',
+      warning: `通常スプライトの取得に失敗したため生成できませんでした: ${err.message}`,
+    };
+  } finally {
+    // 一時ファイルは処理後に削除
+    for (const p of tempPaths) {
+      try {
+        fs.unlinkSync(p);
+      } catch {
+        // 既に存在しない場合は無視
+      }
+    }
+  }
 }

@@ -483,9 +483,10 @@
         if (res.ok) {
           applySuggested(data.suggested || {});
           renderOcrRaw(data.rawTexts || []);
+          const note = data.imageWarning ? `（${data.imageWarning}）` : '';
           setNotification(
             'success',
-            '自動取得が完了しました。値を目視で確認して「DBに登録」を押してください。',
+            `自動取得が完了しました${note}。値を目視で確認して「DBに登録」を押してください。`,
           );
         } else {
           setNotification(
@@ -560,11 +561,13 @@
             $('fieldSpriteBack').value = data.back;
             updateSidePreview('back', data.back);
           }
+          // 原因が UI に見えないと RustFS 未設定・通信失敗の切り分けが効かないため併記する
+          const note = data.warning ? `（${data.warning}）` : '';
           setNotification(
             found ? 'success' : 'error',
             found
-              ? `ピック番号 ${code} の画像を検出しました`
-              : `ピック番号 ${code} の画像が見つかりませんでした`,
+              ? `ピック番号 ${code} の画像を検出しました${note}`
+              : `ピック番号 ${code} の画像が見つかりませんでした${note}`,
           );
         } else {
           setNotification('error', data.error || `検出に失敗しました（HTTP ${res.status}）`);
@@ -690,7 +693,13 @@
       )
       .then(({ ok, data, status }) => {
         if (ok) {
-          setNotification('success', `「${data.name}」をDBに登録しました。`);
+          // 登録は成功しつつ画像解決・ストレージに問題がある場合でも
+          // 理由を通知に出さないと、スプライト欠落の原因が追えない
+          const warnings = [data.pickImageWarning, data.gimmickWarning, data.storageWarning]
+            .filter(Boolean)
+            .map((w) => `（${w}）`)
+            .join('');
+          setNotification('success', `「${data.name}」をDBに登録しました${warnings}`);
           clearForm(true);
           loadPokemons();
         } else {

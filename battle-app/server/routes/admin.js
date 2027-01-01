@@ -10,8 +10,8 @@ import {
   upsertPokemon,
 } from '../db/pokemonDb.js';
 import {
-  findPickImages,
   isValidPickCode,
+  resolvePickImages,
   savePickImage,
 } from '../services/pickImageStore.js';
 import { suggestFromTexts } from '../services/pickOcrParser.js';
@@ -51,8 +51,10 @@ router.post('/pokemons', async (req, res) => {
 
   let resolvedFront = spriteFront != null ? spriteFront : null;
   let resolvedBack = spriteBack != null ? spriteBack : null;
+  let pickImageWarning = null;
   if (isValidPickCode(pickCode)) {
-    const images = findPickImages(pickCode);
+    const images = await resolvePickImages(pickCode);
+    pickImageWarning = images.warning;
     if (resolvedFront == null && images.front) resolvedFront = images.front;
     if (resolvedBack == null && images.back) resolvedBack = images.back;
   }
@@ -82,6 +84,7 @@ router.post('/pokemons', async (req, res) => {
     ...saved,
     gimmickWarning: gen.warning,
     storageWarning: gen.storageWarning,
+    pickImageWarning,
   });
 });
 
@@ -131,14 +134,19 @@ router.delete('/moves/:id', (req, res) => {
   res.status(200).json({ deleted: true, id: req.params.id });
 });
 
-router.get('/pick-images/:pickCode', (req, res) => {
+router.get('/pick-images/:pickCode', async (req, res) => {
   const pickCode = req.params.pickCode;
   if (!isValidPickCode(pickCode)) {
     res.status(400).json({ error: '不正なピック番号です' });
     return;
   }
-  const images = findPickImages(pickCode);
-  res.status(200).json({ pickCode, front: images.front, back: images.back });
+  const images = await resolvePickImages(pickCode);
+  res.status(200).json({
+    pickCode,
+    front: images.front,
+    back: images.back,
+    warning: images.warning,
+  });
 });
 
 router.post('/pick-images/:pickCode/:side', upload.single('image'), async (req, res) => {
@@ -221,8 +229,8 @@ router.post('/analyze-pick', upload.single('image'), async (req, res) => {
       lookupMoveMeta(suggested.moveNameEn),
     ]);
     const images = isValidPickCode(suggested.pickCode)
-      ? findPickImages(suggested.pickCode)
-      : { front: null, back: null };
+      ? await resolvePickImages(suggested.pickCode)
+      : { front: null, back: null, warning: null };
 
     res.status(200).json({
       suggested: {
@@ -252,6 +260,7 @@ router.post('/analyze-pick', upload.single('image'), async (req, res) => {
         spriteBack: images.back,
       },
       rawTexts: texts,
+      imageWarning: images.warning,
     });
   } catch (err) {
     console.error(err);
