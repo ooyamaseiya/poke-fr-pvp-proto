@@ -2,8 +2,6 @@
 // Single Source of Truth として実装する純粋関数群。
 // ESM（package.json の "type": "module" に合わせる）。
 
-// 最大ターン数（クライアント battleLogic.js の MAX_TURNS と同一）
-export const MAX_TURNS = 6;
 export const GIMMICK_ATK_BONUS = 20;
 
 // ---------------------------------------------------------------------------
@@ -605,30 +603,48 @@ export function resolveTurn(
     fields[secondPlayer] = res.nextField;
   }
 
-  // 3. 後攻のひんしチェック＆後攻の攻撃
+  // 勝敗判定用：攻撃側の KO 数（相手 initialTotal - 相手生存数）と相手生存数を算出。
+  // 終了条件は「3 体先に倒した側が勝利」。3 体未満の編成では KO=3 が到達不可なため、
+  // 全滅（生存数 0）をフォールバック終了条件として併記する。
+  const koInfo = (attackerPlayer) => {
+    const defenderPlayer = attackerPlayer === 'P1' ? 'P2' : 'P1';
+    const defenderBench = defenderPlayer === 'P1' ? p1Bench : p2Bench;
+    const defenderInitial = defenderPlayer === 'P1' ? p1InitialTotal : p2InitialTotal;
+    const alive = countAlive(fields[defenderPlayer], defenderBench);
+    return { ko: Math.max(0, defenderInitial - alive), alive };
+  };
+
+  // 先攻攻撃の直後に勝敗を判定：先攻が 3 KO（または相手全滅）に達したら
+  // 後攻の攻撃を実行せず即 RESULT（skippedSecond は null）。
+  const firstKoInfo = koInfo(firstPlayer);
+  const finishedAfterFirst = firstKoInfo.ko >= 3 || firstKoInfo.alive === 0;
+
+  // 3. 後攻のひんしチェック＆後攻の攻撃（先攻攻撃で決着済みならスキップ）
   let skippedSecond = null;
-  const secondPokemon = fields[secondPlayer][secondSel];
-  if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
-    // たおれている：後攻の攻撃をスキップ（ギミックは消費されない）
-    skippedSecond = {
-      player: secondPlayer,
-      pokemonName: secondPokemon.name,
-      reason: 'FAINTED',
-    };
-  } else {
-    const { event, res } = resolveAttackerAction({
-      fields,
-      attackerPlayer: secondPlayer,
-      defenderPlayer: firstPlayer,
-      attackerSel: secondSel,
-      defenderSel: firstSel,
-      didUseGimmick: secondDidUseGimmick,
-      gimmickChargeMult: secondPlayer === 'P1' ? p1GimmickChargeMult : p2GimmickChargeMult,
-      gimmickRank: secondPlayer === 'P1' ? p1GimmickRank : p2GimmickRank,
-      attackedSet: secondPlayer === 'P1' ? p1Attacked : p2Attacked,
-    });
-    attacks.push(event);
-    fields[firstPlayer] = res.nextField;
+  if (!finishedAfterFirst) {
+    const secondPokemon = fields[secondPlayer][secondSel];
+    if (secondPokemon.isFainted || secondPokemon.currentHp <= 0) {
+      // たおれている：後攻の攻撃をスキップ（ギミックは消費されない）
+      skippedSecond = {
+        player: secondPlayer,
+        pokemonName: secondPokemon.name,
+        reason: 'FAINTED',
+      };
+    } else {
+      const { event, res } = resolveAttackerAction({
+        fields,
+        attackerPlayer: secondPlayer,
+        defenderPlayer: firstPlayer,
+        attackerSel: secondSel,
+        defenderSel: firstSel,
+        didUseGimmick: secondDidUseGimmick,
+        gimmickChargeMult: secondPlayer === 'P1' ? p1GimmickChargeMult : p2GimmickChargeMult,
+        gimmickRank: secondPlayer === 'P1' ? p1GimmickRank : p2GimmickRank,
+        attackedSet: secondPlayer === 'P1' ? p1Attacked : p2Attacked,
+      });
+      attacks.push(event);
+      fields[firstPlayer] = res.nextField;
+    }
   }
 
   // 4. 疲労更新（実際に攻撃した側のみ attackedSet に追加）
@@ -636,12 +652,14 @@ export function resolveTurn(
   p2Field = updateFatigue(fields.P2, p2Attacked);
 
   // 5. 勝敗・交代フェーズ判定
-  const p1Alive = countAlive(p1Field, p1Bench);
-  const p2Alive = countAlive(p2Field, p2Bench);
   let nextStatus;
   let pendingReplaces;
   let battleResult = null;
-  if (p1Alive === 0 || p2Alive === 0 || turn >= MAX_TURNS) {
+  const secondKoInfo = finishedAfterFirst ? null : koInfo(secondPlayer);
+  const finishedAfterSecond =
+    finishedAfterFirst ||
+    (secondKoInfo.ko >= 3 || secondKoInfo.alive === 0);
+  if (finishedAfterSecond) {
     // 勝敗判定
     nextStatus = 'RESULT';
     pendingReplaces = { P1: false, P2: false };

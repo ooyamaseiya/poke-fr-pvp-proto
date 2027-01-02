@@ -206,7 +206,7 @@ test("オーディオトグル：SE / こえ / BGM の aria-pressed 切り替え
 // バトル画面：攻撃実行・演出・疲労
 // ---------------------------------------------------------------------------
 
-test("攻撃実行：演出完了で TURN 2/6、疲労バッジ（💦1）と選択不可", async ({ page }) => {
+test("攻撃実行：演出完了で TURN 2、疲労バッジ（💦1）と選択不可", async ({ page }) => {
   const pageErrors = trackPageErrors(page);
   await setupCpuBattle(page);
 
@@ -215,8 +215,8 @@ test("攻撃実行：演出完了で TURN 2/6、疲労バッジ（💦1）と選
   await expect(page.locator(".battle-confirm-ok")).toBeVisible();
   await page.locator(".battle-confirm-ok").click();
 
-  // 演出が完了し次ターン（TURN 2/6）へ進む
-  await expect(page.locator(".battle-turn")).toContainText("TURN 2/6", {
+  // 演出が完了し次ターン（TURN 2）へ進む
+  await expect(page.locator(".battle-turn")).toContainText("TURN 2", {
     timeout: 30_000,
   });
 

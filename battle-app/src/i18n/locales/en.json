@@ -188,9 +188,8 @@
     "returnTitleBtn": "Back to title"
   },
   "splash": {
-    "turnSub": "TURN {turn}/{maxTurns}",
+    "turnSub": "TURN {turn}",
     "turnNumber": "TURN {turn}!",
-    "finalTurn": "FINAL TURN!",
     "waitOpponent": "WAITING FOR OPPONENT...",
     "replaceYour": "CHOOSE REPLACEMENT!",
     "replaceSub": "Pick your next Pokemon!",

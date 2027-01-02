@@ -1,8 +1,8 @@
 // CPU モード自動検証スクリプト（Step Bot-2）
 // 使い方: node server/services/testCpuRoomBattle.js
 // プロセス内で一時サーバー（既定ポート 3458、TEST_PORT 環境変数で変更可）を起動し、
-// mode=cpu のルーム作成 → P1 チーム登録 → P1 の select/replace のみで 1 試合完走
-// （CPU 自動応答：ターン計算・ひんし交代込み）→ 勝敗判定 → 再戦 の
+// mode=cpu のルーム作成 → P1 チーム登録 → P1 の select のみで 1 試合完走
+// （CPU 自動応答：3 KO で即 RESULT）→ 勝敗判定 → 再戦 の
 // 通しを HTTP API 経由で自動検証する。
 
 import { strict as assert } from 'node:assert';
@@ -53,7 +53,7 @@ await import('../index.js');
 await waitForServer();
 console.log(`テストサーバー起動: ${base}`);
 
-// --- 固定パーティ（統計を固定して決定的なシミュレーションにする） ---
+// --- 固定パーティ（3 KO 勝利条件の即決着シナリオ） ---
 // P1: 全6体「弱攻撃（10ダメージ）」。すばやさ5 で常に先攻。
 const P1_TEAM = Array.from({ length: 6 }, (_, i) => ({
   id: `CPU-P1-${i}`,
@@ -64,8 +64,7 @@ const P1_TEAM = Array.from({ length: 6 }, (_, i) => ({
   spd: 5,
   moveName: '弱打撃',
 }));
-// CPU (P2): フィールド3体は maxHp 10（P1 の 10 ダメージで必ずKO）、
-//            控え3体は maxHp 180（弱攻撃に耐えて生存し続ける）。
+// CPU (P2): フィールド3体は maxHp 10（P1 の 10 ダメージで全滅 → 3 KO → 即 RESULT）。
 const CPU_TEAM = [
   { id: 'CPU-0', name: 'CPU-0', maxHp: 10, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
   { id: 'CPU-1', name: 'CPU-1', maxHp: 10, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
@@ -112,7 +111,7 @@ try {
     assert.equal(r.data.state.players.P2.field.length, 3);
   });
 
-  // ================= 2. P1 のみの操作でターン進行 =================
+  // ================= 2. P1 の select 1 回で即 RESULT =================
   r = await api('POST', `/api/rooms/${code}/select`, { player: 'P1', index: 0 });
   check('P1 の select 1 回で 200 を返す', () => assert.equal(r.status, 200));
   check('lastTurnResult が生成される（turnNumber=1）', () => {
@@ -125,55 +124,13 @@ try {
     assert.equal(a.defenderPlayer, 'P2');
     assert.ok(a.totalDamage >= 10);
   });
-  check('後攻（CPU）は先攻でひんしたためスキップログが記録される', () => {
-    const s = r.data.state.lastTurnResult.skippedSecond;
-    assert.ok(s);
-    assert.equal(s.player, 'P2');
-    assert.equal(s.reason, 'FAINTED');
+  check('後攻（CPU）は先攻で 3 KO 到達のためスキップ（skippedSecond=null）', () => {
+    assert.equal(r.data.state.lastTurnResult.attacks.length, 1);
+    assert.equal(r.data.state.lastTurnResult.skippedSecond, null);
   });
-  check('CPU 自動交代が完走し SELECT へ戻り turn=2', () => {
-    assert.equal(r.data.state.status, 'SELECT');
-    assert.equal(r.data.state.turn, 2);
+  check('3 KO で即 RESULT へ遷移（turn=1）', () => {
+    assert.equal(r.data.state.status, 'RESULT');
   });
-  check('CPU の控えは空になり、投入ポケモンは満タンの状態で入場', () => {
-    assert.equal(r.data.state.players.P2.benchCount, 0);
-    r.data.state.players.P2.field.forEach((p) => {
-      assert.equal(p.currentHp, p.maxHp);
-      assert.equal(p.isFainted, false);
-      assert.equal(p.fatigueTurns, 0);
-    });
-  });
-  check('P1 のフィールドは無傷（CPU は後攻スキップで攻撃していない）', () => {
-    r.data.state.players.P1.field.forEach((p) => assert.equal(p.currentHp, 180));
-  });
-
-  // ================= 3. 1 試合完走（P1 の操作のみ、ひんし交代含む） =================
-  // SELECT なら元気な先頭（疲労・ひんしなし）の先頭ポケモンを、
-  // REPLACE なら控えの先頭を P1 が選択するだけ。
-  // CPU（P2）のひんし交代はサーバーの自動応答フックが処理する。
-  let ops = 0;
-  while (r.data.state.status !== 'RESULT' && ops < 40) {
-    const st = r.data.state;
-    if (st.status === 'SELECT') {
-      const idx = st.players.P1.field.findIndex(
-        (p) => !p.isFainted && p.fatigueTurns === 0,
-      );
-      check(`操作 #${ops + 1}: P1 に選択可能なポケモンがいる（idx=${idx}）`, () =>
-        assert.ok(idx >= 0));
-      r = await api('POST', `/api/rooms/${code}/select`, { player: 'P1', index: idx });
-    } else if (st.status === 'REPLACE') {
-      r = await api('POST', `/api/rooms/${code}/replace`, {
-        player: 'P1',
-        benchIndex: 0,
-      });
-    } else {
-      break;
-    }
-    check(`操作 #${ops + 1} は 200 を返す`, () => assert.equal(r.status, 200));
-    ops += 1;
-  }
-  check('P1 の操作のみで RESULT（勝敗確定）に到達（詰まらず）', () =>
-    assert.equal(r.data.state.status, 'RESULT'));
   check('勝敗: P1 が KO数（3-0）で勝利', () => {
     const b = r.data.state.battleResult;
     assert.ok(b);
@@ -181,8 +138,11 @@ try {
     assert.equal(b.p1Ko, 3);
     assert.equal(b.p2Ko, 0);
   });
+  check('P1 のフィールドは無傷（CPU は後攻スキップで攻撃していない）', () => {
+    r.data.state.players.P1.field.forEach((p) => assert.equal(p.currentHp, 180));
+  });
 
-  // ================= 4. 再戦（rematch） =================
+  // ================= 3. 再戦（rematch） =================
   r = await api('POST', `/api/rooms/${code}/rematch`, { player: 'P1' });
   check('rematch は 200 を返す', () => assert.equal(r.status, 200));
   check('rematch で SELECT / turn=1 / lastTurnResult=null / battleResult=null', () => {
@@ -204,14 +164,14 @@ try {
     });
   });
 
-  // 再戦後、再び P1 の select だけで 1 ターン目が解決できる
+  // 再戦後、再び P1 の select 1 回で即 RESULT
   r = await api('POST', `/api/rooms/${code}/select`, { player: 'P1', index: 0 });
-  check('再戦後、P1 の select だけで 1 ターン目が解決される', () => {
+  check('再戦後、P1 の select 1 回で即 RESULT', () => {
     assert.equal(r.status, 200);
     assert.ok(r.data.state.lastTurnResult);
     assert.equal(r.data.state.lastTurnResult.turnNumber, 1);
-    assert.equal(r.data.state.status, 'SELECT');
-    assert.equal(r.data.state.turn, 2);
+    assert.equal(r.data.state.status, 'RESULT');
+    assert.equal(r.data.state.battleResult.winner, 'P1');
   });
 
   console.log(`\n全 ${passCount} 件のチェックに PASS`);

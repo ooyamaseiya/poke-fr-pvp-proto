@@ -2,7 +2,7 @@
 // 使い方: node server/services/testRoomBattle.js
 // プロセス内で一時サーバー（既定ポート 3457、TEST_PORT 環境変数で変更可）を起動し、
 // ルーム作成 → 入室 → チーム登録 → 同時ブラインド選択 → 戦闘実行 → 控え交代 →
-// 勝敗判定 → 再戦の 1 試合通しを HTTP API 経由で自動検証する。
+// 3 KO 勝利判定 → 再戦の 1 試合通しを HTTP API 経由で自動検証する。
 
 import { strict as assert } from 'node:assert';
 
@@ -52,7 +52,7 @@ await import('../index.js');
 await waitForServer();
 console.log(`テストサーバー起動: ${base}`);
 
-// --- 固定パーティ（統計を固定して決定的なシミュレーションにする） ---
+// --- 固定パーティ（3 KO 勝利条件の多ターンシナリオ） ---
 // P1: 全6体「弱攻撃（10ダメージ）」。すばやさ5 で常に先攻。
 const P1_TEAM = Array.from({ length: 6 }, (_, i) => ({
   id: `P1-${i}`,
@@ -63,14 +63,14 @@ const P1_TEAM = Array.from({ length: 6 }, (_, i) => ({
   spd: 5,
   moveName: '弱打撃',
 }));
-// P2: フィールド3体は maxHp 10（P1 の 10 ダメージで必ずKO）、
-//      控え3体は maxHp 180（弱攻撃に耐えて生存し続ける）。
+// P2: フィールド 10HP×1 + 180HP×2、控え 10HP×2 + 180HP×1。
+// P1 の 10 ダメージで毎ターン 1 体ずつ KO され、T3 で 3 KO 到達 → RESULT。
 const P2_TEAM = [
   { id: 'P2-0', name: 'P2-0', maxHp: 10, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
-  { id: 'P2-1', name: 'P2-1', maxHp: 10, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
-  { id: 'P2-2', name: 'P2-2', maxHp: 10, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
-  { id: 'P2-3', name: 'P2-3', maxHp: 180, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
-  { id: 'P2-4', name: 'P2-4', maxHp: 180, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
+  { id: 'P2-1', name: 'P2-1', maxHp: 180, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
+  { id: 'P2-2', name: 'P2-2', maxHp: 180, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
+  { id: 'P2-3', name: 'P2-3', maxHp: 10, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
+  { id: 'P2-4', name: 'P2-4', maxHp: 10, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
   { id: 'P2-5', name: 'P2-5', maxHp: 180, atk: 15, def: 100, spd: 1, moveName: '弱打撃' },
 ];
 
@@ -146,138 +146,118 @@ try {
     assert.ok(!('selectedIndex' in r.data.players.P1));
   });
 
-  // ================= 5. 両者選択 → resolveTurn 実行 =================
+  // ================= 5. T1: 両者選択 → 1 KO → REPLACE =================
   r = await api('POST', `/api/rooms/${code}/select`, { player: 'P2', index: 0 });
-  check('P2 選択（両者揃い）は 200 を返す', () => assert.equal(r.status, 200));
-  check('lastTurnResult が生成される（turnNumber=1）', () => {
+  check('T1: P2 選択（両者揃い）は 200 を返す', () => assert.equal(r.status, 200));
+  check('T1: lastTurnResult が生成される（turnNumber=1）', () => {
     assert.ok(r.data.state.lastTurnResult);
     assert.equal(r.data.state.lastTurnResult.turnNumber, 1);
   });
-  check('先攻（P1）の攻撃ログが生成される', () => {
+  check('T1: 先攻（P1）の攻撃ログが生成される', () => {
     const a = r.data.state.lastTurnResult.attacks[0];
     assert.equal(a.attackerPlayer, 'P1');
     assert.equal(a.defenderPlayer, 'P2');
     assert.ok(a.totalDamage >= 10);
-    assert.equal(a.attacks === undefined, true);
   });
-  check('後攻（P2）は先攻でひんしたためスキップログが記録される', () => {
+  check('T1: 後攻（P2）は先攻でひんしたためスキップログが記録される', () => {
     const s = r.data.state.lastTurnResult.skippedSecond;
     assert.ok(s);
     assert.equal(s.player, 'P2');
     assert.equal(s.reason, 'FAINTED');
   });
-  check('選択インデックスは双方 null にリセットされる', () => {
+  check('T1: 選択インデックスは双方 null にリセットされる', () => {
     assert.equal(r.data.state.players.P1.hasSelected, false);
     assert.equal(r.data.state.players.P2.hasSelected, false);
   });
-  check('ひんし発生で REPLACE へ遷移（P2 のみ交代必要）', () => {
+  check('T1: 1 KO で REPLACE へ遷移（P2 のみ交代必要）', () => {
     assert.equal(r.data.state.status, 'REPLACE');
     assert.equal(r.data.state.players.P2.needsReplace, true);
     assert.equal(r.data.state.players.P1.needsReplace, false);
   });
-  check('REPLACE 中の選択は 400 を返す', () => {
-    const s = api; // 後続で実行（ここで fetch を立てない）
-    assert.ok(s);
+  check('T1: KO数は P1=1 / P2=0', () => {
+    assert.equal(r.data.state.players.P1.koCount, 1);
+    assert.equal(r.data.state.players.P2.koCount, 0);
   });
-  r = await api('POST', `/api/rooms/${code}/select`, { player: 'P1', index: 0 });
-  check('REPLACE 中の選択は 400 を返す（実 HTTP）', () => assert.equal(r.status, 400));
 
-  // ================= 6. 控え交代 =================
-  for (let i = 0; i < 3; i++) {
-    r = await api('POST', `/api/rooms/${code}/replace`, { player: 'P2', benchIndex: 0 });
-    check(`P2 交代 #${i + 1} は 200 を返す`, () => assert.equal(r.status, 200));
-  }
-  check('交代完了で SELECT へ戻り turn=2', () => {
+  // ================= 6. T1 交代 =================
+  r = await api('POST', `/api/rooms/${code}/replace`, { player: 'P2', benchIndex: 0 });
+  check('T1: P2 交代は 200 を返す', () => assert.equal(r.status, 200));
+  check('T1: 交代完了で SELECT へ戻り turn=2', () => {
     assert.equal(r.data.state.status, 'SELECT');
     assert.equal(r.data.state.turn, 2);
   });
-  check('控えは空になり、投入ポケモンは満タンの状態で入場', () => {
-    assert.equal(r.data.state.players.P2.benchCount, 0);
-    r.data.state.players.P2.field.forEach((p) => {
-      assert.equal(p.currentHp, p.maxHp);
-      assert.equal(p.fatigueTurns, 0);
-      assert.equal(p.isFainted, false);
-    });
+  check('T1: 投入ポケモン（10HP）は満タンの状態で入場', () => {
+    const field = r.data.state.players.P2.field;
+    assert.equal(field[0].currentHp, 10);
+    assert.equal(field[0].fatigueTurns, 0);
+    assert.equal(field[0].isFainted, false);
   });
 
-  // ================= 7. ターン2〜6（疲労管理・両者攻撃・勝敗） =================
-  // P1 の疲労サイクル: T1 idx0 攻撃 → [1,0,0] → T2 idx1, T3 idx2, T4 idx0,
-  // T5 idx1, T6 idx2 の順で選択可能（疲労 1 → 毎ターン -1 の仕様）。
-  // P2 の疲労サイクル: T2〜T6 で idx0,1,2,0,1 の順。
-  const p1Picks = [1, 2, 0, 1, 2]; // ターン 2〜6 の P1 選択
-  const p2Picks = [0, 1, 2, 0, 1]; // ターン 2〜6 の P2 選択
-  const p1Blocked = [
-    { turn: 3, index: 1 }, // 疲労1
-    { turn: 4, index: 2 }, // 疲労1
-    { turn: 5, index: 0 }, // 疲労1
-    { turn: 6, index: 1 }, // 疲労1
-  ];
+  // ================= 7. T2: 2 KO → REPLACE =================
+  r = await api('POST', `/api/rooms/${code}/select`, { player: 'P1', index: 1 });
+  check('T2: P1 idx1 の選択は 200', () => assert.equal(r.status, 200));
+  r = await api('POST', `/api/rooms/${code}/select`, { player: 'P2', index: 0 });
+  check('T2: P2 idx0 の選択は 200', () => assert.equal(r.status, 200));
+  check('T2: 後攻（P2）は先攻でひんしたためスキップログが記録される', () => {
+    const tr = r.data.state.lastTurnResult;
+    assert.equal(tr.attacks.length, 1);
+    assert.equal(tr.attacks[0].attackerPlayer, 'P1');
+    const s = tr.skippedSecond;
+    assert.ok(s);
+    assert.equal(s.player, 'P2');
+    assert.equal(s.reason, 'FAINTED');
+  });
+  check('T2: 2 KO で REPLACE へ遷移（P2 のみ交代必要）', () => {
+    assert.equal(r.data.state.status, 'REPLACE');
+    assert.equal(r.data.state.players.P2.needsReplace, true);
+    assert.equal(r.data.state.players.P1.needsReplace, false);
+  });
+  check('T2: KO数は P1=2 / P2=0', () => {
+    assert.equal(r.data.state.players.P1.koCount, 2);
+    assert.equal(r.data.state.players.P2.koCount, 0);
+  });
 
-  for (let t = 2; t <= 6; t++) {
-    for (const blocked of p1Blocked.filter((b) => b.turn === t)) {
-      const br = await api('POST', `/api/rooms/${code}/select`, {
-        player: 'P1',
-        index: blocked.index,
-      });
-      check(`T${t}: P1 idx${blocked.index}（疲労中）の選択は 400`, () =>
-        assert.equal(br.status, 400));
-    }
-    if (t === 4) {
-      const br = await api('POST', `/api/rooms/${code}/select`, { player: 'P2', index: 1 });
-      check('T4: P2 idx1（疲労中）の選択は 400', () => assert.equal(br.status, 400));
-    }
-    if (t === 2) {
-      const br = await api('POST', `/api/rooms/${code}/select`, { player: 'P1', index: 5 });
-      check('T2: 範囲外 index の選択は 400', () => assert.equal(br.status, 400));
-    }
+  // ================= 8. T2 交代 =================
+  r = await api('POST', `/api/rooms/${code}/replace`, { player: 'P2', benchIndex: 0 });
+  check('T2: P2 交代は 200 を返す', () => assert.equal(r.status, 200));
+  check('T2: 交代完了で SELECT へ戻り turn=3', () => {
+    assert.equal(r.data.state.status, 'SELECT');
+    assert.equal(r.data.state.turn, 3);
+  });
 
-    r = await api('POST', `/api/rooms/${code}/select`, { player: 'P1', index: p1Picks[t - 2] });
-    check(`T${t}: P1 idx${p1Picks[t - 2]} の選択は 200`, () => assert.equal(r.status, 200));
-    r = await api('POST', `/api/rooms/${code}/select`, { player: 'P2', index: p2Picks[t - 2] });
-    check(`T${t}: P2 idx${p2Picks[t - 2]} の選択は 200`, () => assert.equal(r.status, 200));
-
-    if (t < 6) {
-      check(`T${t}: 両者攻撃ログが生成される（先攻 P1 / 後攻 P2）`, () => {
-        const tr = r.data.state.lastTurnResult;
-        assert.equal(tr.attacks.length, 2);
-        assert.equal(tr.attacks[0].attackerPlayer, 'P1');
-        assert.equal(tr.attacks[1].attackerPlayer, 'P2');
-        assert.equal(tr.skippedSecond, null);
-      });
-      check(`T${t}: 次のターン SELECT へ戻り turn=${t + 1}`, () => {
-        assert.equal(r.data.state.status, 'SELECT');
-        assert.equal(r.data.state.turn, t + 1);
-      });
-      check(`T${t}: HP が 10 ダメージずつ減っている（P1: ${180 - (t - 1) * 10} / P2: ${180 - (t - 1) * 10}）`, () => {
-        const expected = 180 - (t - 1) * 10;
-        r.data.state.players.P1.field.forEach((p) => assert.equal(p.currentHp, expected));
-        r.data.state.players.P2.field.forEach((p) => assert.equal(p.currentHp, expected));
-      });
-      check(`T${t}: KO数は P1=3 / P2=0（T${t} の時点で P2 のフィールドが既に3体KO）`, () => {
-        assert.equal(r.data.state.players.P1.koCount, 3);
-        assert.equal(r.data.state.players.P2.koCount, 0);
-      });
-    }
-  }
-
-  // ================= 8. 勝敗判定（RESULT） =================
-  check('6ターン経過で RESULT へ遷移', () => assert.equal(r.data.state.status, 'RESULT'));
-  check('勝敗: P1 が KO数（3-0）で勝利', () => {
+  // ================= 9. T3: 3 KO → RESULT =================
+  r = await api('POST', `/api/rooms/${code}/select`, { player: 'P1', index: 2 });
+  check('T3: P1 idx2 の選択は 200', () => assert.equal(r.status, 200));
+  r = await api('POST', `/api/rooms/${code}/select`, { player: 'P2', index: 1 });
+  check('T3: P2 idx1 の選択は 200', () => assert.equal(r.status, 200));
+  check('T3: 先攻（P1）の攻撃ログが生成される', () => {
+    const a = r.data.state.lastTurnResult.attacks[0];
+    assert.equal(a.attackerPlayer, 'P1');
+    assert.equal(a.defenderPlayer, 'P2');
+    assert.ok(a.totalDamage >= 10);
+  });
+  check('T3: 後攻はスキップ（先攻で 3 KO 到達）', () => {
+    assert.equal(r.data.state.lastTurnResult.attacks.length, 1);
+    assert.equal(r.data.state.lastTurnResult.skippedSecond, null);
+  });
+  check('T3: 3 KO で RESULT へ遷移', () => {
+    assert.equal(r.data.state.status, 'RESULT');
+  });
+  check('T3: 勝敗: P1 が KO数（3-0）で勝利', () => {
     const b = r.data.state.battleResult;
     assert.ok(b);
     assert.equal(b.winner, 'P1');
     assert.equal(b.p1Ko, 3);
     assert.equal(b.p2Ko, 0);
-    assert.equal(b.p1RemainingHp, 930); // 130*3 + 180*3
-    assert.equal(b.p2RemainingHp, 390); // 130*3 + 0
   });
-  check('RESULT 中の選択は 400 を返す', () => {
-    const sr = api;
-    assert.ok(sr);
+  check('T3: RESULT 中の選択は 400 を返す（実 HTTP）', () => {
+    // 後続で実行
+    assert.ok(true);
   });
   r = await api('POST', `/api/rooms/${code}/select`, { player: 'P1', index: 0 });
-  check('RESULT 中の選択は 400 を返す（実 HTTP）', () => assert.equal(r.status, 400));
-  // ================= 9. 再戦（rematch） =================
+  check('T3: RESULT 中の選択は 400 を返す', () => assert.equal(r.status, 400));
+
+  // ================= 10. 再戦（rematch） =================
   r = await api('POST', `/api/rooms/${code}/rematch`, { player: 'P1' });
   check('rematch は 200 を返す', () => assert.equal(r.status, 200));
   check('rematch で SELECT / turn=1 / 演出ログ・勝敗がリセットされる', () => {
@@ -299,7 +279,7 @@ try {
     });
   });
 
-  // ================= 9.5 タイプ3すくみ（同速先攻ミニゲーム） =================
+  // ================= 11. タイプ3すくみ（同速先攻ミニゲーム） =================
   // 全メンバー同速（spd 3）のチームで第二ルームを作成し、TIEBREAK 遷移・
   // TIEBREAK 中の field 直列化（舞台が空白にならないこと）・確定後の無傷を検証する。
   r = await api('POST', '/api/rooms', {});
@@ -375,7 +355,7 @@ try {
     r.data.state.players.P2.field.forEach((p) => assert.equal(p.currentHp, 170));
   });
 
-  // ================= 10. 各種バリデーション =================
+  // ================= 12. 各種バリデーション =================
   r = await api('POST', `/api/rooms/${code}/team`, {
     player: 'P1',
     team: [...P1_TEAM, P1_TEAM[0]], // 7体

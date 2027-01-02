@@ -67,7 +67,7 @@ test("同速ミニゲーム：TIEBREAK → 手送信 → ターン進行", async
 
   // SELECT フェーズ到達
   await expect(page.locator(".battle-message")).toBeVisible();
-  await expect(page.locator(".battle-turn")).toContainText("TURN 1/6");
+  await expect(page.locator(".battle-turn")).toContainText("TURN 1");
 
   // P1 選択：spd: 3 のラプラス（idx0）
   const selectable = page.locator(".battle-card-selectable");
@@ -157,7 +157,7 @@ test("同速ミニゲーム：TIEBREAK → 手送信 → ターン進行", async
   await expect(resultModal).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "おなじ チームで もういちど" }).click();
   await expect(resultModal).toBeHidden();
-  await expect(page.locator(".battle-turn")).toContainText("TURN 1/6");
+  await expect(page.locator(".battle-turn")).toContainText("TURN 1");
 
   expect(pageErrors).toEqual([]);
 });
@@ -188,7 +188,7 @@ test("同速ミニゲーム：引き分け → 次ラウンド", async ({ page, 
   expect(await page.locator(".slot-filled").count()).toBe(6);
   await page.getByRole("button", { name: "これで けつい！" }).click();
 
-  await expect(page.locator(".battle-turn")).toContainText("TURN 1/6");
+  await expect(page.locator(".battle-turn")).toContainText("TURN 1");
 
   // P1 選択（spd: 3 のラプラス）
   const selectable = page.locator(".battle-card-selectable");

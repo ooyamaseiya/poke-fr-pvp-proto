@@ -1,6 +1,5 @@
 // バランス係数の単一出力源。全バランス値はこのオブジェクトのみから参照する。
 export const BALANCE_CONFIG = {
-  maxTurns: 6,
   maxGimmickUses: 2,
   gimmickAtkBonus: 20,
   atkMultiplier: 0.55,
@@ -20,8 +19,6 @@ export const BALANCE_CONFIG = {
     MISS: 1.0,
   },
 };
-
-export const MAX_TURNS = BALANCE_CONFIG.maxTurns;
 
 export const INITIAL_ANIM_STATE = {
   phase: "idle",

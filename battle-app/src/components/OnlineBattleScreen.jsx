@@ -344,7 +344,6 @@ export default function OnlineBattleScreen({
   const oppHasSelected = !!oppSide?.hasSelected;
   const status = roomState?.status;
   const turn = roomState?.turn ?? 1;
-  const maxTurns = roomState?.maxTurns ?? 6;
   const p1Ko = roomState?.players?.P1?.koCount ?? 0;
   const p2Ko = roomState?.players?.P2?.koCount ?? 0;
 
@@ -387,7 +386,6 @@ export default function OnlineBattleScreen({
       myField: displayMyField,
       gimmickUses: mySide?.gimmickUses,
       turn,
-      maxTurns,
       myPlayer,
       battleResult: battleResultData,
     });
@@ -418,7 +416,6 @@ export default function OnlineBattleScreen({
       showMyReplaceModal,
       waitingOppReplace,
       turn,
-      maxTurns,
       variant: myVariant,
       t,
       battleResult: battleResultData,
@@ -435,7 +432,6 @@ export default function OnlineBattleScreen({
     waitingOppReplace,
     battleResultData?.winner,
     turn,
-    maxTurns,
     myVariant,
     t,
   ]);
@@ -483,7 +479,7 @@ export default function OnlineBattleScreen({
       <header className="battle-header online-battle-header">
         <div className="online-battle-header-row">
           <span className="battle-turn">
-            TURN {turn}/{maxTurns}
+            TURN {turn}
           </span>
           <span className="online-room-code">ROOM: {roomCode}</span>
           <span className="online-me-badge">{t("battle.meBadge", { player: myPlayer })}</span>

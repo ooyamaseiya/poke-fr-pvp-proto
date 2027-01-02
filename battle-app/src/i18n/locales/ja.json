@@ -188,9 +188,8 @@
     "returnTitleBtn": "タイトルへ もどる"
   },
   "splash": {
-    "turnSub": "TURN {turn}/{maxTurns}",
+    "turnSub": "TURN {turn}",
     "turnNumber": "{turn} ターン目！",
-    "finalTurn": "さいしゅう ターン！",
     "waitOpponent": "あいての せんたくまち…",
     "replaceYour": "こうたい タイム！",
     "replaceSub": "つぎの ポケモンを えらぼう！",

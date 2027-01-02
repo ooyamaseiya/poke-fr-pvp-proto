@@ -3,7 +3,7 @@
 // 実サーバー（3001 / 8001）を一切起動しない状態で、モックサーバー経由で
 // レジューム機能を検証する。
 //   1. CPU対戦のリロード → ルームコード入力復帰：直前ターンの演出を
-//      再再生せず TURN 2/6 から継続（localStorage にセッション保存）
+//      再再生せず TURN 2 から継続（localStorage にセッション保存）
 //   2. PVP のチーム登録後のリロード → ロビー復帰：登録済みチームのため
 //      「パーティを とうろくする」ボタンではなく待機メッセージ表示
 //   3. 存在しないルーム（404）の復帰：エラー表示 ＋ localStorage からセッション削除
@@ -48,7 +48,7 @@ function readSessions(page) {
   }, SESSION_KEY);
 }
 
-// CPUルーム作成 → パーティ（6体）登録 → オンラインバトル画面到達（TURN 1/6）
+// CPUルーム作成 → パーティ（6体）登録 → オンラインバトル画面到達（TURN 1）
 async function createCpuRoomWithTeam(page) {
   await page.getByRole("button", { name: "CPUと たいせん" }).click();
   await page.getByText("パーティを とうろくする").click();
@@ -57,7 +57,7 @@ async function createCpuRoomWithTeam(page) {
     await page.locator(".pokemon-card").nth(i).click();
   }
   await page.getByRole("button", { name: "これで けつい！" }).click();
-  await expect(page.locator(".battle-turn")).toContainText("TURN 1/6");
+  await expect(page.locator(".battle-turn")).toContainText("TURN 1");
 }
 
 test.beforeEach(async ({ request }) => {
@@ -65,7 +65,7 @@ test.beforeEach(async ({ request }) => {
   await request.post(`${BATTLE_BASE}/__mock/reset`);
 });
 
-// TURN 2/6 まで進めるため固定ダメージ 10（KO なし）で 1 ターン分（約10秒）＋
+// TURN 2 まで進めるため固定ダメージ 10（KO なし）で 1 ターン分（約10秒）＋
 // リロード・復帰の待ちを含む所要時間を緩和する
 test.setTimeout(180_000);
 
@@ -75,7 +75,7 @@ test("CPU対戦のリロード → ルームコード入力復帰（演出再再
 }) => {
   const pageErrors = trackPageErrors(page);
 
-  // fixedDamage=10：ターン1で KO せず TURN 2/6 へ継続
+  // fixedDamage=10：ターン1で KO せず TURN 2 へ継続
   await request.post(`${BATTLE_BASE}/__mock/config`, {
     data: { fixedDamage: 10 },
   });
@@ -86,13 +86,13 @@ test("CPU対戦のリロード → ルームコード入力復帰（演出再再
     /\d{4}/,
   )[0];
 
-  // ターン1：P1 選択 → OK → CPU 自動応答 → TURN 2/6
+  // ターン1：P1 選択 → OK → CPU 自動応答 → TURN 2
   const selectable = page.locator(".battle-card-selectable");
   await expect(selectable.first()).toBeVisible();
   await selectable.first().click();
   await expect(page.locator(".battle-confirm-ok")).toBeVisible();
   await page.locator(".battle-confirm-ok").click();
-  await expect(page.locator(".battle-turn")).toContainText("TURN 2/6");
+  await expect(page.locator(".battle-turn")).toContainText("TURN 2");
 
   // リロード → ロビー：セッションがあるため復帰ボタン表示
   await page.reload({ waitUntil: "networkidle" });
@@ -105,9 +105,9 @@ test("CPU対戦のリロード → ルームコード入力復帰（演出再再
   await page.locator(".lobby-code-input").fill(code);
   await page.getByRole("button", { name: "さんか する" }).click();
 
-  // TURN 2/6 に復帰し、直前ターン（TURN 1）の演出は再再生されない：
+  // TURN 2 に復帰し、直前ターン（TURN 1）の演出は再再生されない：
   // 再再生されるなら約10秒以上カードが選択不可になるため 5秒以内に選択可能
-  await expect(page.locator(".battle-turn")).toContainText("TURN 2/6");
+  await expect(page.locator(".battle-turn")).toContainText("TURN 2");
   await expect(selectable.first()).toBeVisible({ timeout: 5_000 });
 
   expect(pageErrors).toEqual([]);

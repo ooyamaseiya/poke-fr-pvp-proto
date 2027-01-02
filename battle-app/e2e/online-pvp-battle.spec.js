@@ -9,7 +9,7 @@
 //   4. P1・P2 それぞれパーティ 6 体登録 → 双方 OnlineBattleScreen
 //   5. P1 が先に攻撃確定 → P1「あいての せんたくを まwaiting…」/
 //      P2「あいては せんたくずみ！」
-//   6. P2 も攻撃確定 → 両画面でターン演出完走 → TURN 2/6 同期遷移
+//   6. P2 も攻撃確定 → 両画面でターン演出完走 → TURN 2 同期遷移
 // モックサーバーと Vite は playwright.config.js の webServer により自動起動される。
 
 import { test, expect } from "@playwright/test";
@@ -84,9 +84,9 @@ test("オンライン 2人対戦：2コンテキスト同期（入室・3人目4
   await registerTeam(p2);
 
   await expect(p1.locator(".battle-turn")).toBeVisible();
-  await expect(p1.locator(".battle-turn")).toContainText("TURN 1/6");
+  await expect(p1.locator(".battle-turn")).toContainText("TURN 1");
   await expect(p1.locator(".online-me-badge")).toContainText("あなた: P1");
-  await expect(p2.locator(".battle-turn")).toContainText("TURN 1/6");
+  await expect(p2.locator(".battle-turn")).toContainText("TURN 1");
   await expect(p2.locator(".online-me-badge")).toContainText("あなた: P2");
 
   // ---- 5. P1 が先に攻撃確定 ----
@@ -100,14 +100,14 @@ test("オンライン 2人対戦：2コンテキスト同期（入室・3人目4
   // P2 側：「あいては せんたくずみ！」が反映される（1秒ポーリングで検知）
   await expect(p2.locator(".battle-message p")).toContainText("あいては せんたくずみ！");
 
-  // ---- 6. P2 も攻撃確定 → 両画面で TURN 2/6 へ同期遷移 ----
+  // ---- 6. P2 も攻撃確定 → 両画面で TURN 2 へ同期遷移 ----
   await p2.locator(".battle-card-selectable").first().click();
   await expect(p2.locator(".battle-confirm-ok")).toBeVisible();
   await p2.locator(".battle-confirm-ok").click();
-  await expect(p1.locator(".battle-turn")).toContainText("TURN 2/6", {
+  await expect(p1.locator(".battle-turn")).toContainText("TURN 2", {
     timeout: 30_000,
   });
-  await expect(p2.locator(".battle-turn")).toContainText("TURN 2/6", {
+  await expect(p2.locator(".battle-turn")).toContainText("TURN 2", {
     timeout: 30_000,
   });
 

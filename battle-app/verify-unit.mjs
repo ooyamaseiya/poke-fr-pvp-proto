@@ -45,7 +45,6 @@ const {
   determineTurnOrder,
   getEffectiveAttacker,
   hasMegaForm,
-  MAX_TURNS,
   TIEBREAK_CHOICES,
   TIEBREAK_MAX_ROUNDS,
   TIEBREAK_TIMEOUT_MS,
@@ -64,8 +63,6 @@ const P = (hp, maxHp, fainted = false) => ({
 });
 const B = (maxHp) => ({ name: "X", currentHp: maxHp, maxHp, isFainted: false, fatigueTurns: 0 });
 
-// ===================== MAX_TURNS =====================
-check("MAX_TURNS === 6", MAX_TURNS === 6);
 
 // ===================== countAlive =====================
 check(

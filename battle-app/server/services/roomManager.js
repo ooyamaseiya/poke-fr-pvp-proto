@@ -10,7 +10,6 @@ import {
   countAlive,
   resolveTurn,
   getEffectiveAttacker,
-  MAX_TURNS,
 } from './battleEngine.js';
 import { chooseAttackIndex, chooseBenchIndex } from '../cpuAgent.js';
 import {
@@ -159,7 +158,6 @@ export function createRoom(arg) {
     code: generateRoomCode(),
     status: 'WAITING_P2',
     turn: 1,
-    maxTurns: MAX_TURNS,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     pendingReplaces: { P1: false, P2: false },
@@ -298,7 +296,6 @@ export function serializeRoomForPlayer(room, viewer) {
     roomCode: room.code,
     status: room.status,
     turn: room.turn,
-    maxTurns: room.maxTurns,
     mode: room.mode || 'pvp',
     aiLevel: room.aiLevel || 'random',
     updatedAt: room.updatedAt,

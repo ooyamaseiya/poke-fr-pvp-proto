@@ -4,7 +4,7 @@
 // フロントエンドが完走できることを検証する。
 //   1. 存在しないルーム（9999）への参加 → 404 エラー表示
 //   2. /__mock/config で POST /api/rooms に 500 を注入 → エラー表示（クラッシュしない）
-//   3. CPU対戦 1試合完走（fixedDamage=200 で高速決着）→ リザルト → 再戦（TURN 1/6 復帰）
+//   3. CPU対戦 1試合完走（fixedDamage=200 で高速決着）→ リザルト → 再戦（TURN 1 復帰）
 // モックサーバーと Vite は playwright.config.js の webServer により自動起動される。
 
 import { test, expect } from "@playwright/test";
@@ -74,8 +74,8 @@ test("POST /api/rooms 500 注入 → エラー表示（クラッシュしない�
   expect(pageErrors).toEqual([]);
 });
 
-// 完走テストは固定ダメージ（200）で4ターン決着：
-// ターンごとの演出（約5秒）＋リザルト＋再戦を合わせると60秒を超えるため
+// 完走テストは固定ダメージ（200）で1ターン即決着（3 KO）：
+// ターン演出（約5秒）＋リザルト＋再戦を合わせると60秒を超えるため
 // テスト単体のタイムアウトを緩和する。
 test.setTimeout(180_000);
 test("CPU対戦 1試合完走 → リザルト → 再戦", async ({ page, request }) => {
@@ -104,7 +104,7 @@ test("CPU対戦 1試合完走 → リザルト → 再戦", async ({ page, reque
 
   // オンラインバトル画面到達（SELECT フェーズ）
   await expect(page.locator(".battle-message")).toBeVisible();
-  await expect(page.locator(".battle-turn")).toContainText("TURN 1/6");
+  await expect(page.locator(".battle-turn")).toContainText("TURN 1");
 
   // バトル進行ループ（安全ガード付き）
   // 1ターン：SELECT → カード選択 → OK → 演出 → （REPLACE / SELECT / RESULT）
@@ -185,7 +185,7 @@ test("CPU対戦 1試合完走 → リザルト → 再戦", async ({ page, reque
   // 再戦（rematch）の検証
   await page.getByRole("button", { name: "おなじ チームで もういちど" }).click();
   await expect(resultModal).toBeHidden();
-  await expect(page.locator(".battle-turn")).toContainText("TURN 1/6");
+  await expect(page.locator(".battle-turn")).toContainText("TURN 1");
 
   // 全シナリオ通しで pageerror 0 件
   expect(pageErrors).toEqual([]);

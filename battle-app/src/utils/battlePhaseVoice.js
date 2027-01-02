@@ -15,7 +15,6 @@ export function computePhaseVoice({
   myField,
   gimmickUses,
   turn,
-  maxTurns,
   myPlayer,
   battleResult,
 }) {
@@ -34,12 +33,7 @@ export function computePhaseVoice({
       // ターン目番号のボイスは 1〜5 のみ生成済みのため、範囲外は汎用ボイスでフォールバック
       return {
         key: `select:my:${turn}`,
-        voiceKey:
-          turn >= maxTurns
-            ? "turn_final"
-            : turn <= 5
-              ? `turn_my_${turn}`
-              : "turn_my",
+        voiceKey: turn <= 5 ? `turn_my_${turn}` : "turn_my",
       };
     }
     return { key: "", voiceKey: "" };
@@ -80,7 +74,6 @@ export function computePhaseSplash({
   showMyReplaceModal,
   waitingOppReplace,
   turn,
-  maxTurns,
   variant,
   t,
   battleResult,
@@ -89,11 +82,8 @@ export function computePhaseSplash({
   if (status === "SELECT" && !hasSelected) {
     return {
       key: "select:my:" + turn,
-      title:
-        turn >= maxTurns
-          ? t("splash.finalTurn")
-          : t("splash.turnNumber", { turn }),
-      subtitle: t("splash.turnSub", { turn, maxTurns }),
+      title: t("splash.turnNumber", { turn }),
+      subtitle: t("splash.turnSub", { turn }),
       variant,
     };
   }

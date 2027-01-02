@@ -162,10 +162,11 @@ function simulateBattle(tacticP1, tacticP2, focusPokemon) {
 
   const knockoutContributors = new Set();
   let firstPlayerTurn1 = null;
-  let resolutionTurn = BALANCE_CONFIG.maxTurns;
+  let resolutionTurn = null;
   let winner = null;
 
-  for (let turn = 1; turn <= BALANCE_CONFIG.maxTurns; turn++) {
+  const SAFETY_CAP = 200;
+  for (let turn = 1; turn <= SAFETY_CAP; turn++) {
     const p1Sel =
       tacticP1 === "random" ? pickActionable(p1Field) : pickTactical(p1Field, p2Field);
     const p2Sel =
@@ -241,46 +242,56 @@ function simulateBattle(tacticP1, tacticP2, focusPokemon) {
     }
     if (firstKnockouts > 0) knockoutContributors.add(firstPokemon.id);
 
-    // 後攻の攻撃（ひんしならスキップ、ギミックは消費しない）
-    const secondSel = secondPlayer === "P1" ? p1Sel : p2Sel;
-    const secondPokemon = secondPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
-    if (!secondPokemon.isFainted && secondPokemon.currentHp > 0) {
-      if (secondPlayer === "P1") p1Attacked.add(p1Sel);
-      else p2Attacked.add(p2Sel);
-      const secondDefenderField = firstPlayer === "P1" ? p1Field : p2Field;
-      const secondUseGimmick = secondPlayer === "P1" ? p2UseGimmick : p1UseGimmick;
-      const secondChargeMult = secondPlayer === "P1" ? p2ChargeMult : p1ChargeMult;
+    // 先攻攻撃直後の KO 判定：3 KO（または相手全滅）なら後攻をスキップ
+    const firstDefenderAlive = countAlive(
+      secondPlayer === "P1" ? p1Field : p2Field,
+      secondPlayer === "P1" ? p1Bench : p2Bench,
+    );
+    const firstKo = (secondPlayer === "P1" ? p1Team.length : p2Team.length) - firstDefenderAlive;
+    const finishedAfterFirst = firstKo >= 3 || firstDefenderAlive === 0;
 
-      // 後攻も同様にダメージ計算前に変身を即反映する
-      let secondAtk = secondPokemon;
-      if (secondUseGimmick) {
-        const atkField = secondPlayer === "P1" ? p1Field : p2Field;
-        secondAtk = {
-          ...applyMegaEvolution(atkField[secondSel]),
-          hasUsedGimmick: true,
-        };
-        atkField[secondSel] = secondAtk;
+    // 後攻の攻撃（ひんしならスキップ、ギミックは消費しない。先攻で決着済みなら実行しない）
+    if (!finishedAfterFirst) {
+      const secondSel = secondPlayer === "P1" ? p1Sel : p2Sel;
+      const secondPokemon = secondPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
+      if (!secondPokemon.isFainted && secondPokemon.currentHp > 0) {
+        if (secondPlayer === "P1") p1Attacked.add(p1Sel);
+        else p2Attacked.add(p2Sel);
+        const secondDefenderField = firstPlayer === "P1" ? p1Field : p2Field;
+        const secondUseGimmick = secondPlayer === "P1" ? p2UseGimmick : p1UseGimmick;
+        const secondChargeMult = secondPlayer === "P1" ? p2ChargeMult : p1ChargeMult;
+
+        // 後攻も同様にダメージ計算前に変身を即反映する
+        let secondAtk = secondPokemon;
+        if (secondUseGimmick) {
+          const atkField = secondPlayer === "P1" ? p1Field : p2Field;
+          secondAtk = {
+            ...applyMegaEvolution(atkField[secondSel]),
+            hasUsedGimmick: true,
+          };
+          atkField[secondSel] = secondAtk;
+        }
+
+        const beforeSecond = secondDefenderField.map((p) => p.isFainted);
+        const secondRes = computeDamageResult(secondAtk, secondDefenderField, {
+          useGimmick: secondUseGimmick,
+          gimmickChargeMult: secondUseGimmick ? secondChargeMult : 1,
+        });
+        let secondKnockouts = 0;
+        secondRes.nextField.forEach((p, i) => {
+          if (!beforeSecond[i] && p.isFainted) secondKnockouts++;
+        });
+        if (secondPlayer === "P1") p1Field = secondRes.nextField;
+        else p2Field = secondRes.nextField;
+
+        if (secondUseGimmick) {
+          if (secondPlayer === "P1") p1GimmickUses--;
+          else p2GimmickUses--;
+          const field = secondPlayer === "P1" ? p1Field : p2Field;
+          field[secondSel] = { ...field[secondSel], hasUsedGimmick: true };
+        }
+        if (secondKnockouts > 0) knockoutContributors.add(secondPokemon.id);
       }
-
-      const beforeSecond = secondDefenderField.map((p) => p.isFainted);
-      const secondRes = computeDamageResult(secondAtk, secondDefenderField, {
-        useGimmick: secondUseGimmick,
-        gimmickChargeMult: secondUseGimmick ? secondChargeMult : 1,
-      });
-      let secondKnockouts = 0;
-      secondRes.nextField.forEach((p, i) => {
-        if (!beforeSecond[i] && p.isFainted) secondKnockouts++;
-      });
-      if (secondPlayer === "P1") p1Field = secondRes.nextField;
-      else p2Field = secondRes.nextField;
-
-      if (secondUseGimmick) {
-        if (secondPlayer === "P1") p1GimmickUses--;
-        else p2GimmickUses--;
-        const field = secondPlayer === "P1" ? p1Field : p2Field;
-        field[secondSel] = { ...field[secondSel], hasUsedGimmick: true };
-      }
-      if (secondKnockouts > 0) knockoutContributors.add(secondPokemon.id);
     }
 
     // 疲労更新
@@ -291,10 +302,15 @@ function simulateBattle(tacticP1, tacticP2, focusPokemon) {
     replenish(p1Field, p1Bench, tacticP1, p2Field);
     replenish(p2Field, p2Bench, tacticP2, p1Field);
 
-    // 勝敗判定
-    const p1Alive = countAlive(p1Field, p1Bench);
-    const p2Alive = countAlive(p2Field, p2Bench);
-    if (p1Alive === 0 || p2Alive === 0 || turn === BALANCE_CONFIG.maxTurns) {
+    // 勝敗判定：後攻攻撃後（または先攻で決着済み）に KO / 全滅をチェック
+    const secondDefenderAlive = countAlive(
+      firstPlayer === "P1" ? p1Field : p2Field,
+      firstPlayer === "P1" ? p1Bench : p2Bench,
+    );
+    const secondKo = (firstPlayer === "P1" ? p1Team.length : p2Team.length) - secondDefenderAlive;
+    const finishedAfterSecond =
+      finishedAfterFirst || (secondKo >= 3 || secondDefenderAlive === 0);
+    if (finishedAfterSecond) {
       resolutionTurn = turn;
       winner = judgeBattleResult(
         p1Field,
@@ -307,6 +323,9 @@ function simulateBattle(tacticP1, tacticP2, focusPokemon) {
       break;
     }
   }
+
+  // 安全上限到達で未決着の場合は統計上の引き分け扱い
+  if (winner === null) winner = "DRAW";
 
   return {
     winner,

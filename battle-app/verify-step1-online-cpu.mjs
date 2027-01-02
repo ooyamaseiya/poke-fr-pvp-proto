@@ -85,7 +85,7 @@ try {
   await page.getByText("これで けつい！").click();
 
   // ---- 5. バトル画面（CPUモードは即 SELECT） ----
-  await page.waitForSelector("text=TURN 1/6");
+  await page.waitForSelector("text=TURN 1");
   check("BATTLE: 画面表示", true);
 
   // ---- 6. P1 選択（左スロット先発） → 確認 OK → サーバーがターン解決 ----

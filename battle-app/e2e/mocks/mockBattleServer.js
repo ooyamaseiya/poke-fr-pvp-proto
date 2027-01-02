@@ -30,7 +30,6 @@ import {
 // ---------------------------------------------------------------------------
 // 定数
 // ---------------------------------------------------------------------------
-const MAX_TURNS = 6;
 const DEFAULT_FIXED_DAMAGE = 50;
 
 // ---------------------------------------------------------------------------
@@ -337,32 +336,50 @@ function resolveTurn(room, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = fa
   if (secondPlayer === "P1") p1Field = firstAttackRes.nextField;
   else p2Field = firstAttackRes.nextField;
 
-  // 3. 後攻のひんしチェック＆後攻の攻撃（ギミック変身を攻撃前に適用）
-  const secondRaw = secondPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
+  // 勝敗判定用：攻撃側の KO 数（相手 initialTotal - 相手生存数）と相手生存数を算出。
+  // 終了条件は「3 体先に倒した側が勝利」。3 体未満の編成では KO=3 が到達不可なため、
+  // 全滅（生存数 0）をフォールバック終了条件として併記する。
+  const koInfo = (attackerPlayer) => {
+    const defenderPlayer = attackerPlayer === "P1" ? "P2" : "P1";
+    const defenderBench = defenderPlayer === "P1" ? p1Bench : p2Bench;
+    const defenderInitial = defenderPlayer === "P1" ? p1InitialTotal : p2InitialTotal;
+    const alive = countAlive(defenderPlayer === "P1" ? p1Field : p2Field, defenderBench);
+    return { ko: Math.max(0, defenderInitial - alive), alive };
+  };
+
+  // 先攻攻撃の直後に勝敗を判定：先攻が 3 KO（または相手全滅）に達したら
+  // 後攻の攻撃を実行せず即 RESULT（skippedSecond は null）。
+  const firstKoInfo = koInfo(firstPlayer);
+  const finishedAfterFirst = firstKoInfo.ko >= 3 || firstKoInfo.alive === 0;
+
+  // 3. 後攻のひんしチェック＆後攻の攻撃（先攻攻撃で決着済みならスキップ）
   let skippedSecond = null;
-  if (secondRaw.isFainted || secondRaw.currentHp <= 0) {
-    skippedSecond = {
-      player: secondPlayer,
-      pokemonName: secondRaw.name,
-      reason: "FAINTED",
-    };
-  } else {
-    const secondTransform = resolveGimmickTransform(
-      secondPlayer === "P1" ? p1Field : p2Field,
-      secondSel,
-      secondDidUseGimmick
-    );
-    if (secondPlayer === "P1") p1Field = secondTransform.nextField;
-    else p2Field = secondTransform.nextField;
-    if (secondPlayer === "P1") p1Attacked.add(p1Sel);
-    else p2Attacked.add(p2Sel);
-    const secondDefenderField = firstPlayer === "P1" ? p1Field : p2Field;
-    const secondAttackRes = applyFixedDamageAttack(secondTransform.pokemon, secondDefenderField);
-    attacks.push(
-      makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondTransform.pokemon, secondAttackRes, secondDidUseGimmick, secondPlayer === "P1" ? p1GimmickRank : p2GimmickRank, secondTransform)
-    );
-    if (firstPlayer === "P1") p1Field = secondAttackRes.nextField;
-    else p2Field = secondAttackRes.nextField;
+  if (!finishedAfterFirst) {
+    const secondRaw = secondPlayer === "P1" ? p1Field[p1Sel] : p2Field[p2Sel];
+    if (secondRaw.isFainted || secondRaw.currentHp <= 0) {
+      skippedSecond = {
+        player: secondPlayer,
+        pokemonName: secondRaw.name,
+        reason: "FAINTED",
+      };
+    } else {
+      const secondTransform = resolveGimmickTransform(
+        secondPlayer === "P1" ? p1Field : p2Field,
+        secondSel,
+        secondDidUseGimmick
+      );
+      if (secondPlayer === "P1") p1Field = secondTransform.nextField;
+      else p2Field = secondTransform.nextField;
+      if (secondPlayer === "P1") p1Attacked.add(p1Sel);
+      else p2Attacked.add(p2Sel);
+      const secondDefenderField = firstPlayer === "P1" ? p1Field : p2Field;
+      const secondAttackRes = applyFixedDamageAttack(secondTransform.pokemon, secondDefenderField);
+      attacks.push(
+        makeAttackEvent(secondPlayer, firstPlayer, secondSel, firstSel, secondTransform.pokemon, secondAttackRes, secondDidUseGimmick, secondPlayer === "P1" ? p1GimmickRank : p2GimmickRank, secondTransform)
+      );
+      if (firstPlayer === "P1") p1Field = secondAttackRes.nextField;
+      else p2Field = secondAttackRes.nextField;
+    }
   }
 
   // 4. 疲労更新
@@ -370,12 +387,14 @@ function resolveTurn(room, p1Sel, p2Sel, p1UseGimmick = false, p2UseGimmick = fa
   p2Field = updateFatigue(p2Field, p2Attacked);
 
   // 5. 勝敗・交代フェーズ判定
-  const p1Alive = countAlive(p1Field, p1Bench);
-  const p2Alive = countAlive(p2Field, p2Bench);
   let nextStatus;
   let pendingReplaces;
   let battleResult = null;
-  if (p1Alive === 0 || p2Alive === 0 || turn >= MAX_TURNS) {
+  const secondKoInfo = finishedAfterFirst ? null : koInfo(secondPlayer);
+  const finishedAfterSecond =
+    finishedAfterFirst ||
+    (secondKoInfo.ko >= 3 || secondKoInfo.alive === 0);
+  if (finishedAfterSecond) {
     nextStatus = "RESULT";
     pendingReplaces = { P1: false, P2: false };
     battleResult = judgeBattleResult(p1Field, p1Bench, p2Field, p2Bench, p1InitialTotal, p2InitialTotal);
@@ -707,7 +726,6 @@ function serializeRoomForPlayer(room, viewer) {
     roomCode: room.code,
     status: room.status,
     turn: room.turn,
-    maxTurns: room.maxTurns,
     mode: room.mode || "pvp",
     aiLevel: room.aiLevel || "random",
     updatedAt: room.updatedAt,
@@ -840,7 +858,6 @@ export function createMockBattleServer() {
         code: generateRoomCode(),
         status: "WAITING_P2",
         turn: 1,
-        maxTurns: MAX_TURNS,
         createdAt: Date.now(),
         updatedAt: Date.now(),
         pendingReplaces: { P1: false, P2: false },
