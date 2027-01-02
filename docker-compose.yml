@@ -14,7 +14,9 @@ services:
       - "egress-proxy:172.30.20.2"
     environment:
       ORIENT_MODEL_PATH: /app/models/frienda_orient_cls.onnx
-      DEBUG_OCR_SAVE_IMAGES: ${DEBUG_OCR_SAVE_IMAGES:-1}
+      # デバッグ画像保存は毎リクエスト 2 枚の host FS 書き込みになるため本番は
+      # 既定 OFF。デバッグ時だけ .env で 1 に切り替える。
+      DEBUG_OCR_SAVE_IMAGES: ${DEBUG_OCR_SAVE_IMAGES:-0}
       HTTP_PROXY: http://egress-proxy:3128
       HTTPS_PROXY: http://egress-proxy:3128
       NO_PROXY: localhost,127.0.0.1,ocr-server,battle-server,battle-frontend,172.30.20.11,172.30.20.12,172.30.20.13

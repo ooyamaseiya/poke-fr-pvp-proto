@@ -23,13 +23,14 @@ Run:
 import logging
 import os
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import numpy as np
 import cv2
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, UploadFile
 from fastapi.responses import JSONResponse, Response
 
 logger = logging.getLogger("ocr_server")
@@ -46,6 +47,21 @@ ocr_en: "object | None" = None          # rapidocr RapidOCR instance (English mo
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
+# RapidOCR の det は limit_side_len まで min 辺をスケールするため、
+# 既定 736 だと縦長ピック画像が 736x1766 まで拡大されて推論が重い。
+# 448 に下げるだけで検出件数は同等（rec は元画像座標にマップされるため）。
+# ONNX セッションのスレッド数は全コアデフォルトだと 2 エンジンの並列で
+# 競合して逆に遅くなるため、min(4, コア数) を既定にする。
+def _ocr_engine_params(lang_type: str) -> dict:
+    intra = int(os.environ.get("OCR_ORT_THREADS", min(4, os.cpu_count() or 4)))
+    return {
+        "Rec.lang_type": lang_type,
+        "Det.limit_side_len": int(os.environ.get("OCR_DET_LIMIT_SIDE_LEN", 448)),
+        "EngineConfig.onnxruntime.intra_op_num_threads": intra,
+        "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+    }
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Load models exactly once at startup."""
@@ -59,9 +75,15 @@ async def lifespan(app: FastAPI):
 
     if model_path.exists():
         import onnxruntime as ort
+
+        # 224x224 の小モデルのため全コア並列は不要（他推論との競合を避ける）
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 2
+        opts.inter_op_num_threads = 1
         orient_session = ort.InferenceSession(
             str(model_path),
             providers=["CPUExecutionProvider"],
+            sess_options=opts,
         )
         logger.info("ONNX orientation model loaded from %s", model_path)
     else:
@@ -82,7 +104,7 @@ async def lifespan(app: FastAPI):
     if LangRec is not None:
         # 日本語モデル（ポケモン名・技名用）
         try:
-            ocr_jp = RapidOCR(params={"Rec.lang_type": LangRec.JAPAN})
+            ocr_jp = RapidOCR(params=_ocr_engine_params(LangRec.JAPAN))
             logger.info("RapidOCR initialised with LangRec.JAPAN (ocr_jp)")
         except Exception:
             # Fallback for rapidocr versions whose constructor rejects params
@@ -95,7 +117,7 @@ async def lifespan(app: FastAPI):
         # 英語モデル（HP・こうげき等の数値・英字用）
         # 旧バージョンの rapidocr で LangRec.EN がない場合は None（JP のみフォールバック）
         try:
-            ocr_en = RapidOCR(params={"Rec.lang_type": LangRec.EN})
+            ocr_en = RapidOCR(params=_ocr_engine_params(LangRec.EN))
             logger.info("RapidOCR initialised with LangRec.EN (ocr_en)")
         except Exception:
             logger.warning("LangRec.EN unavailable – ocr_en disabled (JP-only fallback)")
@@ -340,16 +362,22 @@ async def health():
 
 
 @app.post("/extract")
-async def extract(image: UploadFile = File(...)):
+def extract(image: UploadFile):
     """Accept a multipart/form-data upload with an `image` field.
 
     Returns orientation + OCR text results as JSON.
+
+    同期的 def エンドポイント：ブロッキング推論をイベントループ上で実行せず
+    FastAPI のスレッドプールにオフロードして並行リクエストを直列化しない。
     """
+    t_start = time.monotonic()
+
     # --- Decode image ---
-    data = await image.read()
+    data = image.file.read()
     bgr_img = decode_image(data)
     if bgr_img is None:
         return JSONResponse(status_code=400, content={"detail": "Failed to decode image"})
+    t_decode = time.monotonic()
 
     # --- Check orientation model ---
     if orient_session is None:
@@ -366,6 +394,7 @@ async def extract(image: UploadFile = File(...)):
     top1_prob = float(probs[sorted_idx[0]])
     top2_cls = int(sorted_idx[1])
     top2_prob = float(probs[sorted_idx[1]])
+    t_orient = time.monotonic()
 
     # --- Stage 2: hybrid OCR with fallback logic ---
     if top1_prob >= 0.70:
@@ -411,9 +440,14 @@ async def extract(image: UploadFile = File(...)):
             upright = upright1
 
         fallback_used = True
+    t_ocr = time.monotonic()
 
     # --- Debug: save latest images + emit a per-request console log block ---
     saved_debug_paths = save_debug_images(bgr_img, upright)
+    t_debug = time.monotonic()
+
+    def _ms(t_end: float, t_begin: float) -> str:
+        return f"{(t_end - t_begin) * 1000:.1f}ms"
 
     log_lines = [
         "================ [OCR /extract] ================",
@@ -421,6 +455,9 @@ async def extract(image: UploadFile = File(...)):
         f"Orientation: predicted_class={predicted_class}, "
         f"confidence={confidence:.4f}, fallback_used={fallback_used}",
         f"  probs: [{', '.join(f'{p:.3f}' for p in probs)}]",
+        f"Timing: decode={_ms(t_decode, t_start)} orient={_ms(t_orient, t_decode)} "
+        f"ocr={_ms(t_ocr, t_orient)} debug_save={_ms(t_debug, t_ocr)} "
+        f"total={_ms(time.monotonic(), t_start)}",
     ]
     if saved_debug_paths:
         log_lines.append(f"Saved debug images: {', '.join(saved_debug_paths)}")
@@ -444,18 +481,23 @@ async def extract(image: UploadFile = File(...)):
 
 
 @app.post("/ocr-upright")
-async def ocr_upright(image: UploadFile = File(...)):
+def ocr_upright(image: UploadFile):
     """Accept a multipart/form-data upload with an `image` field.
 
     Runs hybrid OCR (JP + EN in parallel) on an already-upright image only
     (orientation model NOT required).
     Returns a list of {text, score, lang, box} entries as JSON.
+
+    同期的 def エンドポイント：ブロッキング推論をスレッドプールへオフロードする。
     """
+    t_start = time.monotonic()
+
     # --- Decode image ---
-    data = await image.read()
+    data = image.file.read()
     bgr_img = decode_image(data)
     if bgr_img is None:
         return JSONResponse(status_code=400, content={"detail": "Failed to decode image"})
+    t_decode = time.monotonic()
 
     # --- Hybrid OCR only (Stage 1 orientation is skipped) ---
     if ocr_jp is None:
@@ -465,6 +507,15 @@ async def ocr_upright(image: UploadFile = File(...)):
         )
 
     texts = run_hybrid_ocr(bgr_img)
+
+    logger.info(
+        "[OCR /ocr-upright] input=%dx%d (%d bytes) decode=%.1fms ocr=%.1fms total=%.1fms texts=%d",
+        bgr_img.shape[1], bgr_img.shape[0], len(data),
+        (t_decode - t_start) * 1000,
+        (time.monotonic() - t_decode) * 1000,
+        (time.monotonic() - t_start) * 1000,
+        len(texts),
+    )
     return {"texts": texts}
 
 
