@@ -253,6 +253,20 @@ export function calculateDamage(attacker, defender, options = {}) {
   };
 }
 
+// 試合開始時の先発3体には交代保護をつけない（phase1 仕様）。
+// 交代出しのみ hasSwitchInGuard: true になる
+export function makeField(team) {
+  return team.map((p) => ({
+    ...p,
+    currentHp: p.maxHp,
+    isFainted: false,
+    fatigueTurns: 0,
+    hasSwitchInGuard: false,
+    hasUsedGimmick: false,
+    isMegaEvolved: false,
+  }));
+}
+
 // 全体攻撃：相手の生存ポケモン全員に calculateDamage を適用し、
 // 生存数に応じた分散補正を各被弾に反映する。
 export function computeDamageResult(attacker, defenderField, options = {}) {
