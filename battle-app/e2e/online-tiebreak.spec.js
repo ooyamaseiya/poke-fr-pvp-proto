@@ -135,6 +135,14 @@ test("同速ミニゲーム：TIEBREAK → 手送信 → ターン進行", async
         .catch(() => {});
       continue;
     }
+    // TIEBREAK 中は selCards が空なので、ここで操作しないとサーバーの期限切れ
+    // ランダム補完（あいこ 1/3 の揺らぎ）に依存して flake するため、
+    // CPU 固定「ほのお」に対し「みず」を送信して確定的に先攻確定させる
+    if (await tiebreakModal.isVisible()) {
+      await tiebreakModal.locator(".tiebreak-btn").filter({ hasText: "みず" }).click();
+      await page.waitForFunction(stateTransition, null, { timeout: 30_000 });
+      continue;
+    }
     if ((await selCards.count()) > 0) {
       await selCards.first().click();
       await expect(confirmOk).toBeVisible({ timeout: 5_000 });

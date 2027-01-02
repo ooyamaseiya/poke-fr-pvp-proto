@@ -512,12 +512,12 @@ const T6 = 6;
   })());
 }
 
-// ===================== updateFatigue（攻撃者に疲労2、他は減算） =====================
+// ===================== updateFatigue（攻撃者に疲労1、他は減算） =====================
 {
   const field = [P(100), P(100), P(100)];
   // インデックス0が攻撃
   const next = updateFatigue(field, new Set([0]));
-  check("updateFatigue: 攻撃者は fatigueTurns=2", next[0].fatigueTurns === 2);
+  check("updateFatigue: 攻撃者は fatigueTurns=1", next[0].fatigueTurns === 1);
   check("updateFatigue: 非攻撃者は 0 (減算下限)", next[1].fatigueTurns === 0 && next[2].fatigueTurns === 0);
 }
 

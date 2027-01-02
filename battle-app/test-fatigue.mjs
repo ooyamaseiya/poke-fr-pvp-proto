@@ -31,10 +31,10 @@ function mk(name, { hp = 100, maxHp = 100, isFainted = false, fatigue = 0 } = {}
 
 // --- updateFatigue: 基本ルール ---
 {
-  // 攻撃していないポケモンは減算、攻撃したポケモンは 2 にセット
+  // 攻撃していないポケモンは減算、攻撃したポケモンは 1 にセット
   const field = [mk("A", { fatigue: 2 }), mk("B", { fatigue: 1 }), mk("C", { fatigue: 0 })];
   const out = updateFatigue(field, new Set([0]));
-  check("updateFatigue: 攻撃者(0)は fatigue=2", out[0].fatigueTurns === 2);
+  check("updateFatigue: 攻撃者(0)は fatigue=1", out[0].fatigueTurns === 1);
   check("updateFatigue: 非攻撃者(1) 1->0", out[1].fatigueTurns === 0);
   check("updateFatigue: 非攻撃者(2) 0->0", out[2].fatigueTurns === 0);
 }
@@ -46,10 +46,10 @@ function mk(name, { hp = 100, maxHp = 100, isFainted = false, fatigue = 0 } = {}
   check("updateFatigue: 0 は 0 のまま", out[0].fatigueTurns === 0);
 }
 {
-  // 攻撃者が既に疲労中だった場合も 2 にリセット（選択可能だった前提なので本来0だが、安全に2）
+  // 攻撃者が既に疲労中だった場合も 1 にリセット（選択可能だった前提なので本来0だが、安全に1）
   const field = [mk("A", { fatigue: 1 }), mk("B", { fatigue: 0 })];
   const out = updateFatigue(field, new Set([0]));
-  check("updateFatigue: 攻撃者は必ず2にセット", out[0].fatigueTurns === 2);
+  check("updateFatigue: 攻撃者は必ず1にセット", out[0].fatigueTurns === 1);
 }
 
 // --- preventSoftlock: 詰み防止ルール ---
@@ -89,12 +89,12 @@ function mk(name, { hp = 100, maxHp = 100, isFainted = false, fatigue = 0 } = {}
 {
   // 生存2体、攻撃者が1体。前のターン攻撃者(2)と攻撃済み(0)。
   // T: A(疲労2, 非攻撃), B(疲労0, 攻撃)
-  // 減算: A 2->1, B は攻撃 → 2
-  // 詰み防止: 生存 A=1, B=2 → 全員疲労 → min=1 → A=0, B=1
+  // 減算: A 2->1, B は攻撃 → 1
+  // 詰み防止: 生存 A=1, B=1 → 全員疲労 → min=1 → A=0, B=0
   const field = [mk("A", { fatigue: 2 }), mk("B", { fatigue: 0 })];
   const out = updateFatigue(field, new Set([1]));
   check("updateFatigue+softlock: A(2,非攻)->0", out[0].fatigueTurns === 0);
-  check("updateFatigue+softlock: B(0,攻)->1", out[1].fatigueTurns === 1);
+  check("updateFatigue+softlock: B(0,攻)->0", out[1].fatigueTurns === 0);
   check("updateFatigue+softlock: 最低1体は選択可能", out.some((p) => p.fatigueTurns === 0));
 }
 

@@ -146,14 +146,14 @@ function applyFixedDamageAttack(attacker, defenderField) {
 }
 
 /**
- * 疲労更新（攻撃したポケモンは fatigueTurns=2、それ以外は -1 下限0、詰み防止）。
+ * 疲労更新（攻撃したポケモンは fatigueTurns=1、それ以外は -1 下限0、詰み防止）。
  */
 function updateFatigue(field, attackedSet) {
   const decremented = field.map((p, i) => {
     const wasAttacker = attackedSet.has(i);
     let fatigue = p.fatigueTurns;
     if (!wasAttacker && fatigue > 0) fatigue = Math.max(0, fatigue - 1);
-    if (wasAttacker) fatigue = 2;
+    if (wasAttacker) fatigue = 1;
     return { ...p, fatigueTurns: fatigue };
   });
   // 詰み防止

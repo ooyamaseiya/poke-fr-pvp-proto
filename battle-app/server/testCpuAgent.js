@@ -54,7 +54,7 @@ test('random: 元気な 1体だけを必ず選択する', () => {
   const room = {
     P2: {
       field: [
-        makePokemon('A', { fatigueTurns: 2 }), // 疲労中（候補外）
+        makePokemon('A', { fatigueTurns: 1 }), // 疲労中（候補外）
         makePokemon('B', { isFainted: true }), // ひんし（候補外）
         makePokemon('C'),                      // 元気（唯一の候補）
       ],
@@ -121,7 +121,7 @@ test('normal: 疲労中・ひんしは候補から除外される', () => {
   const room = {
     P2: {
       field: [
-        makePokemon('A', { atk: 500, spd: 10, fatigueTurns: 2 }), // 疲労中 → 除外
+        makePokemon('A', { atk: 500, spd: 10, fatigueTurns: 1 }), // 疲労中 → 除外
         makePokemon('B', { atk: 500, spd: 10, isFainted: true }), // ひんし → 除外
         makePokemon('C', { atk: 100, spd: 3 }),                  // 唯一の候補
       ],

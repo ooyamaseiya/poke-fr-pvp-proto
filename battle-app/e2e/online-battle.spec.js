@@ -206,7 +206,7 @@ test("オーディオトグル：SE / こえ / BGM の aria-pressed 切り替え
 // バトル画面：攻撃実行・演出・疲労
 // ---------------------------------------------------------------------------
 
-test("攻撃実行：演出完了で TURN 2/6、疲労バッジ（💦2）と選択不可", async ({ page }) => {
+test("攻撃実行：演出完了で TURN 2/6、疲労バッジ（💦1）と選択不可", async ({ page }) => {
   const pageErrors = trackPageErrors(page);
   await setupCpuBattle(page);
 
@@ -220,13 +220,13 @@ test("攻撃実行：演出完了で TURN 2/6、疲労バッジ（💦2）と選
     timeout: 30_000,
   });
 
-  // 攻撃した2体（味方ラプラス + 敵=CPUのラプラス）のHUDに疲労マーク（💦2）：
+  // 攻撃した2体（味方ラプラス + 敵=CPUのラプラス）のHUDに疲労マーク（💦1）：
   // 演出完了まで待機：演出中の表示フィールドはダメージのみで疲労は 0。
   // 演出終了後の syncFieldsFromState で疲労付きフィールドが反映されマーク出現。
   await expect(page.locator(".hud-fatigue")).toHaveCount(2, {
     timeout: 30_000,
   });
-  await expect(page.locator(".hud-fatigue").first()).toHaveText("💦2");
+  await expect(page.locator(".hud-fatigue").first()).toHaveText("💦1");
 
   // 疲労中のカードが .battle-card-selectable / .hud-card-selectable から外れて選択不可
   await expect(page.locator(".battle-card-selectable")).toHaveCount(2, {

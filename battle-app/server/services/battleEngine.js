@@ -326,7 +326,7 @@ export function preventSoftlock(field) {
 /**
  * 疲労状態の更新：
  * 1. このターン攻撃していないポケモンで fatigueTurns > 0 なら -1（下限 0）
- * 2. このターン攻撃したポケモン（attackedSet）は fatigueTurns = 2
+ * 2. このターン攻撃したポケモン（attackedSet）は fatigueTurns = 1
  * 3. 詰み防止ルールを適用
  */
 export function updateFatigue(field, attackedSet) {
@@ -335,8 +335,8 @@ export function updateFatigue(field, attackedSet) {
     let fatigue = p.fatigueTurns;
     // 1. 攻撃していないポケモンだけ減らす
     if (!wasAttacker && fatigue > 0) fatigue = Math.max(0, fatigue - 1);
-    // 2. 攻撃したポケモンは 2 にセット
-    if (wasAttacker) fatigue = 2;
+    // 2. 攻撃したポケモンは 1 にセット
+    if (wasAttacker) fatigue = 1;
     return { ...p, fatigueTurns: fatigue };
   });
   // 3. 詰み防止

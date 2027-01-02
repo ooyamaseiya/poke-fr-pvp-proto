@@ -303,13 +303,13 @@ export function preventSoftlock(field) {
   );
 }
 
-// 疲労状態の更新（非攻撃 -1 / 攻撃 2 / 詰み防止）
+// 疲労状態の更新（非攻撃 -1 / 攻撃 1 / 詰み防止）
 export function updateFatigue(field, attacked) {
   const decremented = field.map((p, i) => {
     const wasAttacker = attacked.has(i);
     let fatigue = p.fatigueTurns;
     if (!wasAttacker && fatigue > 0) fatigue = Math.max(0, fatigue - 1);
-    if (wasAttacker) fatigue = 2;
+    if (wasAttacker) fatigue = 1;
     return { ...p, fatigueTurns: fatigue };
   });
   return preventSoftlock(decremented);
